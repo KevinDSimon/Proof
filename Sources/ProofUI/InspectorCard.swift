@@ -13,6 +13,12 @@ public struct InspectorCard<Content: View>: View {
     /// Space between the controls inside a card, and around them.
     public static var controlSpacing: CGFloat { 14 }
     public static var padding: CGFloat { 16 }
+    #if os(macOS)
+    static var headerSpacing: CGFloat { 8 }
+    #else
+    /// Closer on iOS, where iPadOS keeps the inspector narrow and the title needs the room (#335).
+    static var headerSpacing: CGFloat { 4 }
+    #endif
     /// About the grouped form's cards on macOS 26, which these replace.
     public static var cornerRadius: CGFloat { 14 }
     /// The names of controls inside a card: between the primary and secondary label colors, which
@@ -91,12 +97,12 @@ public struct InspectorCard<Content: View>: View {
                     }
                 }
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: Self.headerSpacing) {
                     headerTitle(title)
                         // One line, ahead of the buttons, so "White Balance" doesn't wrap beside Reset.
                         .lineLimit(1)
                         .layoutPriority(1)
-                    Spacer()
+                    Spacer(minLength: 0)
                     headerControls(title)
                 }
             }
@@ -113,17 +119,21 @@ public struct InspectorCard<Content: View>: View {
 
     @ViewBuilder private func headerControls(_ title: String) -> some View {
         if let reset {
+            Group {
+            #if os(macOS)
             // A small bordered button, so it reads as a control beside the title and the switch.
             Button("Reset", action: reset)
-                #if os(macOS)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
-                #else
-                // iOS's disabled bordered button is a near-black fill with unreadable text on
-                // the card's gray; Reset is disabled on most cards, so it must stay legible.
+            #else
+            // An icon, so the title keeps the room in the iPad's narrow inspector, whose width
+            // iPadOS sets (#335). It dims while there is nothing to reset.
+            Button("Reset", systemImage: "arrow.counterclockwise", action: reset)
+                .labelStyle(.iconOnly)
                 .buttonStyle(ResetButtonStyle())
-                #endif
+            #endif
+            }
                 .fixedSize()
                 .disabled(!canReset)
                 .accessibilityLabel("Reset \(title)")
@@ -242,19 +252,15 @@ public struct InspectorPanel<Content: View>: View {
 }
 
 #if !os(macOS)
-/// The cards' Reset on iOS: a light capsule, as the bordered style is when enabled, whose text
-/// dims while there is nothing to reset.
+/// The cards' Reset icon on iOS, white while there is something to reset and dimmed otherwise.
 private struct ResetButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline)
+            .font(.body.weight(.medium))
             .foregroundStyle(isEnabled ? .primary : .tertiary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.24 : 0.12)))
-            // About 30 points tall beside the card's title; taps reach it from 44.
+            .opacity(configuration.isPressed ? 0.5 : 1)
             .minimumTouchTarget()
     }
 }
