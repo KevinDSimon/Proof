@@ -89,12 +89,10 @@ struct PhoneEditor: View {
                 // Presented from the sheet, which is the top presentation while it is up.
                 .errorAlert(library, presentedWhere: { library.isEditing && sheetTop != nil })
                 .sheet(isPresented: history(whileSheetIsUp: true)) { historySheet }
-                .sheet(isPresented: copySettings(whileSheetIsUp: true)) { CopySettingsSheet(library: library) }
                 .sheet(isPresented: export(whileSheetIsUp: true)) { ExportSheet(library: library) }
         }
         .errorAlert(library, presentedWhere: { library.isEditing && sheetTop == nil })
         .sheet(isPresented: history(whileSheetIsUp: false)) { historySheet }
-        .sheet(isPresented: copySettings(whileSheetIsUp: false)) { CopySettingsSheet(library: library) }
         .sheet(isPresented: export(whileSheetIsUp: false)) { ExportSheet(library: library) }
         // Crop, the eyedropper, the touch tools and the sheets from More need their controls,
         // so they keep the phone in portrait.
@@ -160,7 +158,7 @@ struct PhoneEditor: View {
     private var isFullScreen: Bool { verticalSizeClass == .compact }
 
     private var allowsLandscape: Bool {
-        !isInTool && !isInCanvasMode && !library.isHistoryShown && !library.isChoosingSettingsToCopy
+        !isInTool && !isInCanvasMode && !library.isHistoryShown
             && library.photosToExport.isEmpty && !library.exports.isVisible
     }
 
@@ -198,16 +196,11 @@ struct PhoneEditor: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// History, Copy Settings and Export present from the tool's sheet while it is up, since a
+    /// History and Export present from the tool's sheet while it is up, since a
     /// view under a presented sheet can't present another.
     private func history(whileSheetIsUp: Bool) -> Binding<Bool> {
         Binding(get: { library.isHistoryShown && (sheetTop != nil) == whileSheetIsUp },
                 set: { library.isHistoryShown = $0 })
-    }
-
-    private func copySettings(whileSheetIsUp: Bool) -> Binding<Bool> {
-        Binding(get: { library.isEditing && library.isChoosingSettingsToCopy && (sheetTop != nil) == whileSheetIsUp },
-                set: { if !$0 { library.isChoosingSettingsToCopy = false } })
     }
 
     private func export(whileSheetIsUp: Bool) -> Binding<Bool> {
@@ -261,7 +254,7 @@ struct PhoneEditor: View {
                 .disabled(!isEditable)
             }
             Section {
-                Button("Copy Edits", systemImage: "doc.on.doc") { library.chooseSettingsToCopy() }
+                Button("Copy Edits", systemImage: "doc.on.doc") { library.copyEdits() }
                     .disabled(!library.canCopySettings)
                 Button("Paste Edits", systemImage: "doc.on.clipboard") {
                     if let photo { library.pasteSettings(to: [photo]) }

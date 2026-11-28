@@ -1,9 +1,11 @@
+#if os(macOS)
 import ProofKit
 import SwiftUI
 
 /// Edit › Copy: which of the photo's settings to copy, as in Lightroom's Copy Settings. Items are
 /// grouped by inspector card, each card with a checkbox that ticks or clears all of it. The ticks
-/// are remembered for the next copy. iPad and iPhone list the same items with switches (#233).
+/// are remembered for the next copy. Mac only: iPad and iPhone copy the default items at once
+/// (#331).
 public struct CopySettingsSheet: View {
     let library: Library
     @Environment(\.dismiss) private var dismiss
@@ -26,13 +28,8 @@ public struct CopySettingsSheet: View {
     }
 
     public var body: some View {
-        #if os(macOS)
         columnsLayout
             .onAppear(perform: restoreItems)
-        #else
-        listLayout
-            .onAppear(perform: restoreItems)
-        #endif
     }
 
     private func restoreItems() {
@@ -46,7 +43,6 @@ public struct CopySettingsSheet: View {
         dismiss()
     }
 
-    #if os(macOS)
     private var columnsLayout: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
@@ -93,114 +89,25 @@ public struct CopySettingsSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(groupItems, id: \.self) { item in
                     Toggle(Self.title(of: item), isOn: binding(for: item))
-                        .checkboxOnMac()
+                        .toggleStyle(.checkbox)
                 }
             }
         } else if groupItems.count == 1 {
             Toggle(Self.title(of: groupItems[0]), isOn: binding(for: groupItems[0]))
-                .checkboxOnMac()
+                .toggleStyle(.checkbox)
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle(group.map(Self.title(of:)) ?? "", sources: groupItems.map(binding(for:)), isOn: \.self)
-                    .checkboxOnMac()
+                    .toggleStyle(.checkbox)
                 ForEach(groupItems, id: \.self) { item in
                     Toggle(Self.title(of: item), isOn: binding(for: item))
-                        .checkboxOnMac()
+                        .toggleStyle(.checkbox)
                         .padding(.leading, 20)
                 }
             }
         }
     }
 
-    #else
-    /// One list, as in Settings: cards with several items under their title, with a button that
-    /// turns all of them on or off, and the cards with one item gathered in sections of their own
-    /// between them, so no section holds a single switch under its own name.
-    private var listLayout: some View {
-        NavigationStack {
-            List {
-                ForEach(Self.listSections, id: \.self) { section in
-                    Section {
-                        ForEach(section.items, id: \.self) { item in
-                            Toggle(Self.title(of: item), isOn: binding(for: item))
-                                .tint(.highlight)
-                        }
-                    } header: {
-                        if let group = section.card {
-                            cardHeader(group, items: section.items)
-                        }
-                    } footer: {
-                        if section.items.contains(.transform) {
-                            Text(Self.explanation)
-                        }
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .softTopScrollEdge()
-            .background(Color.sheetBackground)
-            .navigationTitle("Copy Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel) { dismiss() }
-                }
-                // Plain, not a confirming role: that takes the highlight as a fill (decision 0041).
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Copy", action: copy)
-                        .disabled(items.isEmpty)
-                }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Turn All On") { items = Set(SettingsItem.allCases) }
-                        .disabled(items.count == SettingsItem.allCases.count)
-                    Spacer()
-                    Button("Turn All Off") { items = [] }
-                        .disabled(items.isEmpty)
-                }
-            }
-        }
-        .presentationBackground(Color.sheetBackground)
-        // iOS draws buttons in the accent color, the highlight, which is for marks of state only.
-        .tint(.white)
-    }
-
-    private struct ListSection: Hashable {
-        /// The card whose title heads the section; `nil` for a section of single items.
-        var card: AdjustmentGroup?
-        var items: [SettingsItem]
-    }
-
-    /// Profile and the sheet's groups in order, with the cards of one item and the tools run
-    /// together between the cards of several.
-    private static let listSections: [ListSection] = {
-        var sections = [ListSection(card: nil, items: [.profile])]
-        for group in SettingsItem.sheetGroups {
-            let groupItems = SettingsItem.items(inSheetGroup: group)
-            if let group, groupItems.count > 1 {
-                sections.append(ListSection(card: group, items: groupItems))
-            } else if sections[sections.count - 1].card == nil {
-                sections[sections.count - 1].items += groupItems
-            } else {
-                sections.append(ListSection(card: nil, items: groupItems))
-            }
-        }
-        return sections
-    }()
-
-    private func cardHeader(_ group: AdjustmentGroup, items groupItems: [SettingsItem]) -> some View {
-        let allOn = Set(groupItems).isSubset(of: items)
-        return HStack {
-            Text(Self.title(of: group))
-            Spacer()
-            Button(allOn ? "Turn Off" : "Turn On") {
-                if allOn { items.subtract(groupItems) } else { items.formUnion(groupItems) }
-            }
-            .font(.subheadline)
-            .textCase(nil)
-            .accessibilityLabel(allOn ? "Turn Off \(Self.title(of: group))" : "Turn On \(Self.title(of: group))")
-        }
-    }
-    #endif
 
     private func binding(for item: SettingsItem) -> Binding<Bool> {
         Binding(
@@ -253,10 +160,4 @@ public struct CopySettingsSheet: View {
     }
 }
 
-#if os(macOS)
-private extension View {
-    func checkboxOnMac() -> some View {
-        toggleStyle(.checkbox)
-    }
-}
 #endif

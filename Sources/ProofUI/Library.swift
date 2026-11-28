@@ -734,6 +734,8 @@ public final class Library {
     public private(set) var copiedSettings: CopiedSettings?
     /// The Copy Settings sheet is open.
     public var isChoosingSettingsToCopy = false
+    /// Counts Copy Edits on iPad and iPhone, so each copy can be confirmed.
+    public private(set) var editsCopiedCount = 0
 
     /// The selected photos in the order shown, for the menu bar's actions on the selection.
     public var selectedPhotosInOrder: [PhotoReference] {
@@ -829,6 +831,15 @@ public final class Library {
         guard !isCropping, let photo = photo ?? browse.selectedPhoto, photo.isEditable, loadEdit(of: photo) else { return }
         copySource = photo
         isChoosingSettingsToCopy = true
+    }
+
+    /// Copy Edits on iPad and iPhone: copies the default items of `photo`, the photo Edit shows by
+    /// default, with no sheet. Choosing the items is left to the Mac (#331).
+    public func copyEdits(from photo: PhotoReference? = nil) {
+        guard !isCropping, let photo = photo ?? browse.selectedPhoto, photo.isEditable, loadEdit(of: photo),
+              let edit = edits[photo] else { return }
+        copiedSettings = CopiedSettings(from: edit.recipe, items: SettingsItem.defaultItems)
+        editsCopiedCount += 1
     }
 
     /// Copies `items` of the edit as the canvas shows it.
