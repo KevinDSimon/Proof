@@ -82,13 +82,13 @@ Open `App/Proof.xcodeproj`, choose the **Proof** scheme and **My Mac**, and choo
 xcodebuild -project App/Proof.xcodeproj -scheme Proof build
 ```
 
-The iPad and iPhone app is the **ProofiOS** scheme. Choose an iPad or iPhone simulator and choose Product › Run. It runs in the simulator only for now; running it on a device needs signing with a developer team (#238). To build it without Xcode's interface:
+The iPad and iPhone app is the **ProofiOS** scheme. Choose an iPad or iPhone simulator and choose Product › Run. The project signs it ad hoc, so it runs in the simulator without a developer team. To run it on your own iPad or iPhone, select the ProofiOS target, open Signing & Capabilities, turn on Automatically manage signing and choose your team, and don't commit that change. Testers get builds through TestFlight; see [docs/releasing.md](docs/releasing.md). To build it without Xcode's interface:
 
 ```bash
 xcodebuild -project App/Proof.xcodeproj -scheme ProofiOS -destination 'generic/platform=iOS Simulator' build
 ```
 
-Release builds for testers are signed and notarized by `scripts/release.sh`; see [docs/releasing.md](docs/releasing.md).
+Release builds are signed by scripts: `scripts/release.sh` signs and notarizes the Mac `.dmg`, `scripts/mac-app-store.sh` uploads the Mac app to App Store Connect, and `scripts/testflight.sh` uploads the iPad and iPhone app. See [docs/releasing.md](docs/releasing.md).
 
 ## Repository layout
 
@@ -103,4 +103,6 @@ Release builds for testers are signed and notarized by `scripts/release.sh`; see
 | `Tests/ProofKitTests` | Tests for ProofKit (Swift Testing) |
 | `docs/` | Architecture, edit file format, release steps, roadmap and decision records |
 | `scripts/release.sh` | Builds a signed, notarized `.dmg` for a release |
+| `scripts/mac-app-store.sh` | Uploads the Mac app to App Store Connect for TestFlight and the Mac App Store |
+| `scripts/testflight.sh` | Uploads the iPad and iPhone app to App Store Connect for TestFlight |
 | `CLAUDE.md` | Rules for AI agents working in this repo |
