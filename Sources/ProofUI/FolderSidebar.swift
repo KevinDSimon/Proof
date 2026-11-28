@@ -5,6 +5,7 @@ import SwiftUI
 public struct FolderSidebar: View {
     @Bindable var library: Library
     @State private var removing: SavedLocation?
+    @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
     public init(library: Library) {
         self.library = library
@@ -12,25 +13,25 @@ public struct FolderSidebar: View {
 
     public var body: some View {
         List(selection: $library.selection) {
-            if !library.locations.isEmpty {
-                SidebarLabel(name: "All Photos", systemImage: "photo.on.rectangle")
-                    .help("Photos from every saved folder and its subfolders")
-                    .tag(SidebarItem.allPhotos)
-                let counts = library.filterCounts
-                ForEach(PhotoFilter.allCases, id: \.self) { filter in
-                    FilterLabel(filter: filter, count: counts[filter] ?? 0)
-                        .tag(SidebarItem.filtered(filter))
-                }
-            }
-            Section("Folders") {
-                ForEach(library.locations) { location in
-                    LocationRow(library: library, location: location) { removing = $0 }
-                }
-            }
+            rows
+                #if os(iOS)
+                // The iPad sidebar's lighter row gray, the inspector cards' own, where the grouped
+                // style would draw iPhone's rows darker than the gray behind them (#335). Only
+                // where a tap opens the row: a row background replaces the iPad sidebar's
+                // selection highlight.
+                .listRowBackground(foldersFollowFiles ? Color.sheetBackground : nil)
+                #endif
         }
         // The same plain color as the grid and the photo's canvas, instead of the sidebar material,
         // so the window reads as one surface.
         .scrollContentBackground(.hidden)
+        #if os(iOS)
+        // Rows on grouped cards, as on iPhone. The iPad sidebar's own style draws them
+        // flat on the interface gray, where they don't read as rows (#335).
+        .listStyle(.insetGrouped)
+        // The grouped style leaves a header's height above the first section, which has none.
+        .contentMargins(.top, 0, for: .scrollContent)
+        #endif
         .softTopScrollEdge()
         .background(Color.interfaceBackground.ignoresSafeArea())
         #if os(iOS)
@@ -59,6 +60,24 @@ public struct FolderSidebar: View {
             Button("Remove", role: .destructive) { library.remove(location) }
         } message: { _ in
             Text("The photos and edits in this folder are not deleted. You can add it again later.")
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if !library.locations.isEmpty {
+            SidebarLabel(name: "All Photos", systemImage: "photo.on.rectangle")
+                .help("Photos from every saved folder and its subfolders")
+                .tag(SidebarItem.allPhotos)
+            let counts = library.filterCounts
+            ForEach(PhotoFilter.allCases, id: \.self) { filter in
+                FilterLabel(filter: filter, count: counts[filter] ?? 0)
+                    .tag(SidebarItem.filtered(filter))
+            }
+        }
+        Section("Folders") {
+            ForEach(library.locations) { location in
+                LocationRow(library: library, location: location) { removing = $0 }
+            }
         }
     }
 }
