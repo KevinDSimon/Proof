@@ -61,8 +61,18 @@ xcodebuild archive \
   | grep -E '^(\*\*|error:|warning: .*sign)' || true
 [[ -d "$archive" ]] || fail "The archive failed. Run the xcodebuild command above without the filter to see why."
 
+app=$archive/Products/Applications/Proof.app
+
+# The Swift packages' resource bundles hold no code, but the archive signs them
+# with the development identity, and the export re-signs only the app around
+# them. App Store Connect then rejects the build (error 90284). Unsigned, they
+# are sealed as resources of the app when the export signs it.
+for bundle in "$app"/Contents/Resources/*.bundle(N); do
+  rm -rf "$bundle/Contents/_CodeSignature"
+done
+
 # App Review rejects a Mac app without the sandbox, so check before uploading.
-entitlements=$(codesign --display --entitlements - --xml "$archive/Products/Applications/Proof.app" 2>/dev/null)
+entitlements=$(codesign --display --entitlements - --xml "$app" 2>/dev/null)
 [[ "$entitlements" == *com.apple.security.app-sandbox* ]] || fail "The archived app isn't sandboxed."
 
 # The build number comes from App/Version.xcconfig, so Xcode isn't allowed to
