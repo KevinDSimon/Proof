@@ -1,6 +1,6 @@
 # Releasing Proof
 
-The Mac app and the iPad and iPhone app are released separately. The Mac app is a `.dmg` on GitHub; the iOS app goes to testers through TestFlight.
+The Mac app and the iPad and iPhone app are released separately. The Mac app is a `.dmg` on GitHub and is also uploaded to the Mac App Store; the iOS app goes to testers through TestFlight. The Mac and iOS apps share one App Store Connect app record, so one purchase covers both (see decision 0061).
 
 ## The Mac app
 
@@ -72,3 +72,30 @@ These steps use the owner's Apple Developer account, so only the owner can do th
 4. On the iPad or iPhone, open TestFlight, choose Proof and tap Install. Open a folder of photos from Files and edit one to check the build.
 
 The app declares that it uses no encryption beyond what iOS provides (`ITSAppUsesNonExemptEncryption` is `NO`), so App Store Connect doesn't ask about export compliance for each build.
+
+## The Mac app on the Mac App Store
+
+The Mac app is uploaded to the same App Store Connect app as the iPad and iPhone app. Both use the bundle identifier `com.kevinsimon.proof`, so App Store Connect treats them as one app with a macOS and an iOS platform, and one purchase covers both. `scripts/mac-app-store.sh` archives, signs for App Store distribution with the owner's team and uploads. The Developer ID `.dmg` above stays available; the two builds are signed differently but are the same app.
+
+### One-time setup
+
+These steps use the owner's Apple Developer account. They come after the iOS setup above.
+
+1. **Add the macOS platform.** At appstoreconnect.apple.com, open Apps › Proof. In the sidebar, click the + next to iOS App (Add Platform) and choose macOS. App Store Connect adds a macOS App section with its own version, build list and TestFlight builds. There is no separate setting for Universal Purchase: the shared bundle identifier links the two.
+2. **Add Mac testers.** In the TestFlight tab, the same internal and external groups can test macOS builds. Testers install TestFlight from the Mac App Store.
+
+### Sending a build to TestFlight for Mac
+
+1. Set the version in `App/Version.xcconfig` as for an iOS build. App Store Connect tracks macOS and iOS build numbers separately, so a build number already used for iOS can be uploaded once for macOS.
+2. Archive, sign and upload:
+
+   ```bash
+   scripts/mac-app-store.sh
+   ```
+
+   The first run creates the Apple Distribution and Mac Installer Distribution certificates and may ask for the login keychain password. If the upload fails, `build/mac-app-store/upload.log` says why.
+3. After processing, the build shows under the macOS App in the TestFlight tab. On a Mac, open TestFlight, choose Proof and click Install.
+
+### Releasing on the App Store
+
+On the macOS App's version page, add Mac screenshots, the description and the build, then click Add for Review. The price and availability set for the app apply to both platforms. The Mac app declares `ITSAppUsesNonExemptEncryption` as `NO`, like the iOS app.
