@@ -9,7 +9,7 @@ On iPad and iPhone, scrolling content meets the navigation bar's glass at its to
 ## Decision
 Every iOS scroll view under a navigation bar uses one modifier, `softTopScrollEdge()` in `ProofUI`, which sets the soft top edge. It does nothing on the Mac, which keeps the edges it sets itself, including the grid's hard edge.
 
-The iPad inspector column keeps its hidden edge. It sits beside the photo, which doesn't scroll and stops at the bar, so a soft blur over the cards alone drew a band across one column only. The cards stop at the bar instead, and the gray behind them still runs under it. On iPhone the inspector isn't shown; the tool sheets take its place and have the soft edge.
+The iPad inspector column keeps its hidden edge. It sits beside the photo, which doesn't scroll and stops at the bar, so a soft blur over the cards alone drew a band across one column only. The cards stop 16 points below the bar instead, level with the photo's margin beside them, and the gray behind them still runs under it (#335). On iPhone the inspector isn't shown; the tool sheets take its place and have the soft edge.
 
 ## Consequences
 - Scrolling under the top bar fades out the same way on every iPad and iPhone screen that scrolls.

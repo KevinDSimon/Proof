@@ -69,8 +69,8 @@ struct ContentView: View {
         }
         .onChange(of: library.isEditing) {
             if library.isEditing { library.isSelectingPhotos = false }
-            // Edit hides the library so the photo has the width, as on the Mac; the sidebar
-            // button brings it back.
+            // Edit is pushed in over the library, as a photo is in Photos: the sidebar is hidden
+            // with its button, and Back is the way out to another folder.
             if library.isEditing {
                 browseColumnVisibility = columnVisibility
                 columnVisibility = .detailOnly
@@ -78,12 +78,17 @@ struct ContentView: View {
                 columnVisibility = browseColumnVisibility
             }
         }
+        // An edge swipe can still bring the sidebar in.
+        .onChange(of: columnVisibility) {
+            if library.isEditing, columnVisibility != .detailOnly { columnVisibility = .detailOnly }
+        }
     }
 
     private var splitView: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             FolderSidebar(library: library)
                 .navigationTitle("Library")
+                .toolbar(removing: library.isEditing ? .sidebarToggle : nil)
         } detail: {
             NavigationStack {
                 grid
@@ -460,45 +465,12 @@ private struct PhotoView: View {
         }
     }
 
+    /// Undo, Redo and History share a group, since all three are the edit's steps. The
+    /// filmstrip's button is apart from them, and the tools that change the photo apart from
+    /// the inspector's button, as on the Mac. Each group is its own glass.
     @ToolbarContentBuilder private var editToolbar: some ToolbarContent {
         undoItems
-        ToolbarItem {
-            Button("Share", systemImage: "square.and.arrow.up") {
-                if let photo = library.browse.selectedPhoto { library.requestExport(of: [photo]) }
-            }
-            .disabled(!isEditable || library.exports.isVisible)
-        }
-        ToolbarItem {
-            // The crop controls take the adjustments' place, so they come up with the tool.
-            Button("Crop", systemImage: "crop") {
-                library.startCropping()
-                library.isInspectorShown = true
-            }
-            .disabled(!isEditable || library.selectedEdit == nil)
-        }
-        ToolbarItem {
-            // Size, Feather and Opacity take the adjustments' place, as Crop's controls do.
-            Button("Spot Removal", systemImage: "bandage") {
-                library.toggleSpotRemoval()
-                library.isInspectorShown = true
-            }
-            .disabled(!isEditable || library.selectedEdit == nil)
-        }
-        ToolbarItem {
-            // The masks and their adjustments take the adjustments' place, as Crop's controls do.
-            Button("Masks", systemImage: "circle.lefthalf.filled") {
-                library.toggleMasks()
-                library.isInspectorShown = true
-            }
-            .disabled(!isEditable || library.selectedEdit == nil)
-        }
-        ToolbarItem {
-            Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip",
-                   systemImage: "rectangle.bottomthird.inset.filled") {
-                library.isFilmstripShown.toggle()
-            }
-        }
-        ToolbarItem {
+        ToolbarItem(placement: .topBarLeading) {
             Button(library.isHistoryShown ? "Hide History" : "Show History",
                    systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") {
                 library.isHistoryShown.toggle()
@@ -512,9 +484,44 @@ private struct PhotoView: View {
                     .presentationCompactAdaptation(.popover)
             }
         }
-        ToolbarItem {
+        ToolbarSpacer(.fixed, placement: .topBarLeading)
+        ToolbarItem(placement: .topBarLeading) {
+            Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip",
+                   systemImage: "rectangle.bottomthird.inset.filled") {
+                library.isFilmstripShown.toggle()
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Share", systemImage: "square.and.arrow.up") {
+                if let photo = library.browse.selectedPhoto { library.requestExport(of: [photo]) }
+            }
+            .disabled(!isEditable || library.exports.isVisible)
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            // The crop controls take the adjustments' place, so they come up with the tool.
+            Button("Crop", systemImage: "crop") {
+                library.startCropping()
+                library.isInspectorShown = true
+            }
+            .disabled(!isEditable || library.selectedEdit == nil)
+            // Size, Feather and Opacity take the adjustments' place, as Crop's controls do.
+            Button("Spot Removal", systemImage: "bandage") {
+                library.toggleSpotRemoval()
+                library.isInspectorShown = true
+            }
+            .disabled(!isEditable || library.selectedEdit == nil)
+            // The masks and their adjustments take the adjustments' place, as Crop's controls do.
+            Button("Masks", systemImage: "circle.lefthalf.filled") {
+                library.toggleMasks()
+                library.isInspectorShown = true
+            }
+            .disabled(!isEditable || library.selectedEdit == nil)
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
             Button(library.isInspectorShown ? "Hide Adjustments" : "Show Adjustments",
-                   systemImage: "slider.horizontal.3") {
+                   systemImage: "sidebar.trailing") {
                 library.isInspectorShown.toggle()
             }
         }

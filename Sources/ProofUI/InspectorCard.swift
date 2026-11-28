@@ -217,14 +217,18 @@ public struct InspectorPanel<Content: View>: View {
                 content()
             }
             .padding(16)
+            #if !os(macOS)
+            .padding(.top, isInspectorSheet ? 0 : -16)
+            #endif
         }
         #if !os(macOS)
         // On iPad the panel is one column of several under the toolbar, and only it scrolls, so
-        // the soft edge's blur of the cards showed over this column alone. The cards stop at the
-        // bar instead, as the photo beside them does; the gray behind them still runs under it
-        // (decision 0060).
+        // the soft edge's blur of the cards showed over this column alone. The cards stop 16
+        // points below the bar instead, level with the photo's margin beside them; the gray
+        // behind them still runs under it (decision 0060).
         .scrollEdgeEffectHidden(true, for: .top)
         .clipped()
+        .padding(.top, isInspectorSheet ? 0 : 16)
         #endif
         .background((isInspectorSheet ? Color.sheetBackground : Color.interfaceBackground).ignoresSafeArea())
         #if !os(macOS)
