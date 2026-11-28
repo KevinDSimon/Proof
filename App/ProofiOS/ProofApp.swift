@@ -88,6 +88,7 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             FolderSidebar(library: library)
                 .navigationTitle("Library")
+                .toolbarTitleDisplayMode(.inlineLarge)
                 .toolbar(removing: library.isEditing ? .sidebarToggle : nil)
         } detail: {
             NavigationStack {

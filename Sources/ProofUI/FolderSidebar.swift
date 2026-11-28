@@ -31,6 +31,11 @@ public struct FolderSidebar: View {
         // The same plain color as the grid and the photo's canvas, instead of the sidebar material,
         // so the window reads as one surface.
         .scrollContentBackground(.hidden)
+        #if os(iOS)
+        // Rows on the lighter cards, as on iPhone. The iPad sidebar's own style draws them
+        // flat on the interface gray, where they don't read as rows (#335).
+        .listStyle(.insetGrouped)
+        #endif
         .softTopScrollEdge()
         .background(Color.interfaceBackground.ignoresSafeArea())
         #if os(iOS)
