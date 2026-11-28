@@ -35,6 +35,8 @@ public struct FolderSidebar: View {
         // Rows on the lighter cards, as on iPhone. The iPad sidebar's own style draws them
         // flat on the interface gray, where they don't read as rows (#335).
         .listStyle(.insetGrouped)
+        // The grouped style leaves a header's height above the first section, which has none.
+        .contentMargins(.top, 0, for: .scrollContent)
         #endif
         .softTopScrollEdge()
         .background(Color.interfaceBackground.ignoresSafeArea())
