@@ -60,10 +60,16 @@ public struct PhotoContextMenu: View {
         ExportToMenu(library: library, photos: photos,
                      isDisabled: library.isCropping || noneEditable || library.exports.isVisible)
         Divider()
-        // Always from the photo clicked, the one whose settings are in view.
+        // Always from the photo clicked, the one whose settings are in view. iPad and iPhone copy
+        // the default items at once (#331).
+        #if os(macOS)
         Button("Copy Settings…") { library.chooseSettingsToCopy(from: photo) }
             .disabled(library.isCropping || !photo.isEditable)
-        Button("Paste Settings" + (many.isEmpty ? "" : " to\(many)")) {
+        #else
+        Button("Copy Edits") { library.copyEdits(from: photo) }
+            .disabled(library.isCropping || !photo.isEditable)
+        #endif
+        Button(Self.pasteTitle + (many.isEmpty ? "" : " to\(many)")) {
             library.pasteSettings(to: photos)
         }
         .disabled(library.isCropping || library.copiedSettings == nil || noneEditable)
@@ -75,6 +81,12 @@ public struct PhotoContextMenu: View {
         }
         .disabled(toRevert.isEmpty)
     }
+
+    #if os(macOS)
+    private static let pasteTitle = "Paste Settings"
+    #else
+    private static let pasteTitle = "Paste Edits"
+    #endif
 }
 
 /// The rating choices for `photos`, with a rating they all share checked. In the photo menus and

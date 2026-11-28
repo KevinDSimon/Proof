@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// The menu bar on iPad, and the list that holding ⌘ shows, with the Mac's keys for what the
-/// mobile workflow needs: rating and flagging, quick edits, Copy and Paste Settings, zoom and
+/// mobile workflow needs: rating and flagging, quick edits, Copy and Paste Edits, zoom and
 /// sharing (#235, decision 0051). The Mac's other commands, such as the White Balance Selector,
 /// Looks, Flip and the canvas color, stay on the Mac.
 struct ProofCommands: Commands {
@@ -36,7 +36,7 @@ struct ProofCommands: Commands {
                 .keyboardShortcut("x")
             Button("Copy") {
                 if canCopySettings && !Self.isTyping {
-                    library.chooseSettingsToCopy(from: targets.first)
+                    library.copyEdits(from: targets.first)
                 } else {
                     Self.sendToTextField(#selector(UIResponderStandardEditActions.copy(_:)))
                 }
@@ -61,9 +61,9 @@ struct ProofCommands: Commands {
             }
             .keyboardShortcut("a")
             Divider()
-            Button("Copy Settings…") { library.chooseSettingsToCopy(from: targets.first) }
+            Button("Copy Edits") { library.copyEdits(from: targets.first) }
                 .disabled(!canCopySettings)
-            Button("Paste Settings") { library.pasteSettings(to: targets) }
+            Button("Paste Edits") { library.pasteSettings(to: targets) }
                 .disabled(!canPasteSettings)
         }
         CommandGroup(before: .toolbar) {
@@ -202,7 +202,7 @@ struct ProofCommands: Commands {
         return library.selectedPhotosInOrder
     }
 
-    /// Copy Settings starts from one photo, as in its touch-and-hold menu.
+    /// Copy Edits starts from one photo, as in its touch-and-hold menu.
     private var canCopySettings: Bool {
         targets.count == 1 && targets[0].isEditable && !library.isCropping
             && (!library.isEditing || library.selectedEdit != nil)

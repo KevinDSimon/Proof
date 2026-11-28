@@ -36,6 +36,7 @@ struct ContentView: View {
         Group {
             if sizeClass == .compact { compactStack } else { splitView }
         }
+        .modifier(EditsCopiedConfirmation(library: library))
         // Inside the folder picker's view: two presentations on one view can keep one from opening.
         .revertConfirmation(library)
         .fileImporter(isPresented: $library.isChoosingFolder, allowedContentTypes: [.folder],
@@ -49,11 +50,6 @@ struct ContentView: View {
         .fileDialogConfirmationLabel(Text(library.folderPickerConfirmation))
         // Edit presents it itself, as a tool's sheet may be up.
         .errorAlert(library, presentedWhere: { !library.isEditing })
-        // Browse presents these; Edit presents Copy Settings itself, as the inspector's sheet may be up.
-        .sheet(isPresented: Binding(get: { library.isChoosingSettingsToCopy && !library.isEditing },
-                                    set: { if !$0 { library.isChoosingSettingsToCopy = false } })) {
-            CopySettingsSheet(library: library)
-        }
         .sheet(isPresented: Binding(get: { library.infoSheetPhoto != nil },
                                     set: { if !$0 { library.infoSheetPhoto = nil } })) {
             if let photo = library.infoSheetPhoto {
@@ -216,9 +212,9 @@ struct ContentView: View {
                 }
                 .disabled(photos.isEmpty)
                 Spacer()
-                // Copy Settings starts from one photo, in its touch-and-hold menu; the paste goes
+                // Copy Edits starts from one photo, in its touch-and-hold menu; the paste goes
                 // to every photo selected.
-                Button("Paste Settings", systemImage: "doc.on.clipboard") { library.pasteSettings(to: photos) }
+                Button("Paste Edits", systemImage: "doc.on.clipboard") { library.pasteSettings(to: photos) }
                     .disabled(library.copiedSettings == nil || !photos.contains(where: \.isEditable))
             }
         } else if library.selection != nil, !library.isEditing {
@@ -416,13 +412,11 @@ private struct PhotoView: View {
             // Presented from the sheet, which is the top presentation while it is up.
             .errorAlert(library, presentedWhere: { library.isEditing && sheetTop != nil })
             .sheet(isPresented: compactHistory(whileSheetIsUp: true)) { historySheet }
-            .sheet(isPresented: copySettings(whileSheetIsUp: true)) { CopySettingsSheet(library: library) }
             .sheet(isPresented: export(whileSheetIsUp: true)) { ExportSheet(library: library) }
         }
-        // While the inspector's sheet is down, History and Copy Settings present from here.
+        // While the inspector's sheet is down, History and Export present from here.
         .errorAlert(library, presentedWhere: { library.isEditing && sheetTop == nil })
         .sheet(isPresented: compactHistory(whileSheetIsUp: false)) { historySheet }
-        .sheet(isPresented: copySettings(whileSheetIsUp: false)) { CopySettingsSheet(library: library) }
         .sheet(isPresented: export(whileSheetIsUp: false)) { ExportSheet(library: library) }
         .onChange(of: sizeClass) { if sizeClass != .compact { sheetTop = nil } }
         // A phone in landscape has room for the photo only above a small sheet.
@@ -554,12 +548,6 @@ private struct PhotoView: View {
     private func compactHistory(whileSheetIsUp: Bool) -> Binding<Bool> {
         Binding(get: { sizeClass == .compact && library.isHistoryShown && (sheetTop != nil) == whileSheetIsUp },
                 set: { library.isHistoryShown = $0 })
-    }
-
-    /// Copy Settings, from the filmstrip's menu, presents from the inspector's sheet while it is up.
-    private func copySettings(whileSheetIsUp: Bool) -> Binding<Bool> {
-        Binding(get: { library.isEditing && library.isChoosingSettingsToCopy && (sheetTop != nil) == whileSheetIsUp },
-                set: { if !$0 { library.isChoosingSettingsToCopy = false } })
     }
 
     private func export(whileSheetIsUp: Bool) -> Binding<Bool> {
