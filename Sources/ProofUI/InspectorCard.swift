@@ -132,6 +132,9 @@ public struct InspectorCard<Content: View>: View {
             Button("Reset", systemImage: "arrow.counterclockwise", action: reset)
                 .labelStyle(.iconOnly)
                 .buttonStyle(ResetButtonStyle())
+                // Its 44-point tap area ends where the switch begins, so a tap meant for one
+                // doesn't land on the other.
+                .padding(.trailing, 8)
             #endif
             }
                 .fixedSize()
