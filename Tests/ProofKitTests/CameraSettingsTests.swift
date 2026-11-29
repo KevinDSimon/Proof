@@ -181,11 +181,12 @@ struct CameraSettingsTests {
         return context?.makeImage()
     }
 
-    /// A TIFF with `xmp` stands in for a RAW file, since RAW files can't be committed.
+    /// A TIFF with `xmp`, named as a DNG, which is TIFF-based, stands in for a RAW file, since
+    /// RAW files can't be committed.
     func makePhoto(xmp: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CameraSettingsTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("L1000002.TIF")
+        let url = folder.appendingPathComponent("L1000002.DNG")
         let image = try #require(Self.gray())
         let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.tiff.identifier as CFString, 1, nil))
         CGImageDestinationAddImageAndMetadata(destination, image, try metadata(xmp), nil)

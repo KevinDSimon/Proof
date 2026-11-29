@@ -161,10 +161,14 @@ public struct FolderContents: Equatable, Sendable {
         type.conforms(to: .rawImage) || type.conforms(to: .jpeg) || type.conforms(to: .heic) || type.conforms(to: .heif)
     }
 
-    /// Whether a file named `name` is a RAW photo, judged by its extension. Only RAW photos open in
-    /// Edit until #239.
+    /// Whether a file named `name` is a RAW photo, judged by its extension.
     public static func isRAW(name: String) -> Bool {
         UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .rawImage) == true
+    }
+
+    /// Whether a file named `name` is one of the formats Proof lists, judged by its extension.
+    public static func isPhoto(name: String) -> Bool {
+        UTType(filenameExtension: (name as NSString).pathExtension).map(isPhoto) ?? false
     }
 
     /// Whether one of `rawNames`, other than `name` itself, has `name`'s name without its

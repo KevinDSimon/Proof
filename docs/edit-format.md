@@ -5,7 +5,11 @@ Proof saves each photo's edit as JSON in a sidecar next to the original, named a
 ```
 L1000957.DNG
 L1000957.DNG.proof
+IMG_0001.JPG
+IMG_0001.JPG.proof
 ```
+
+A JPEG or HEIC photo's sidecar has the same format and process version as a RAW photo's, and a RAW and the JPEG of the same name each have their own. The decoder can't sharpen, reduce noise or apply a lens profile or camera profile to a JPEG or HEIC, so those fields have no effect on one, though they are kept if a sidecar has them, for example after Paste Settings from a RAW photo.
 
 The sidecar travels with the photo when the folder is copied or synced, so a NAS folder carries its edits to every device. When the file is created, deleted, relinked after a rename and reloaded is set out in decision 0007 (`docs/decisions/0007-edit-sidecar-lifecycle.md`).
 
@@ -219,7 +223,7 @@ As Shot is `whiteBalance: "asShot"` with `temperature` and `tint` both `null`, a
 
 Missing crop fields take their default: the whole photo, no straighten, no turn or flips, freeform. The rectangle is expected to lie within the photo once straightened; Proof keeps it there. A crop that changes nothing is written as `null`.
 
-A photo without a sidecar opens with the crop and perspective correction its camera saved in the file, if any: the DNG `DefaultUserCrop` as `crop`, and Leica's perspective control as `transform` (decision 0035). They are ordinary values once saved. Because of this, a sidecar is written when the edit differs from those settings, even if every value in it is neutral, so a photo whose camera crop was removed keeps showing the whole frame.
+A RAW photo without a sidecar opens with the crop and perspective correction its camera saved in the file, if any (a JPEG or HEIC has them applied already, so they aren't read from it): the DNG `DefaultUserCrop` as `crop`, and Leica's perspective control as `transform` (decision 0035). They are ordinary values once saved. Because of this, a sidecar is written when the edit differs from those settings, even if every value in it is neutral, so a photo whose camera crop was removed keeps showing the whole frame.
 
 ## Spots
 

@@ -11,8 +11,12 @@ public struct PhotoReference: Codable, Hashable, Sendable {
         self.name = name
     }
 
-    /// Only RAW photos open in Edit until #239; JPEG and HEIC photos can be browsed and rated.
-    public var isEditable: Bool { FolderContents.isRAW(name: name) }
+    /// Every format Proof lists opens in Edit: RAW, JPEG and HEIC (#239).
+    public var isEditable: Bool { FolderContents.isPhoto(name: name) }
+
+    /// Whether the photo is RAW, judged by its extension. JPEG and HEIC photos have no RAW
+    /// data, so the controls that need it, such as sharpening and the lens profile, aren't shown.
+    public var isRAW: Bool { FolderContents.isRAW(name: name) }
 }
 
 /// A photo as the grid and filmstrip show it: what was read of it and the folder it is in.
@@ -75,7 +79,7 @@ extension StackMark {
             let key = stackKey(photos[start])
             var end = start + 1
             while end < photos.endIndex, stackKey(photos[end]) == key { end += 1 }
-            if end - start > 1, photos[start].id.isEditable {
+            if end - start > 1, photos[start].id.isRAW {
                 marks[photos[start].id] = .first(count: end - start)
                 for photo in photos[(start + 1)..<end] { marks[photo.id] = .member }
             }

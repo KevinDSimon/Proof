@@ -16,7 +16,7 @@ struct PhoneWhiteBalanceRow: View {
         // the eyedropper below them, so the group holds a single control.
         Menu {
             Picker("White Balance", selection: Binding(get: { preset }, set: choose)) {
-                ForEach(PhoneWhiteBalance.menu(showing: preset), id: \.self) {
+                ForEach(PhoneWhiteBalance.menu(showing: preset, isRAW: library.selectedEdit?.isRAW ?? true), id: \.self) {
                     Label($0.title, systemImage: $0.systemImage).tag($0)
                 }
             }

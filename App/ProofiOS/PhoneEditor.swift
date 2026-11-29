@@ -299,7 +299,6 @@ struct PhoneEditor: View {
 
     private var photo: PhotoReference? { library.browse.selectedPhoto }
 
-    /// JPEG and HEIC photos aren't edited until #239.
     private var isEditable: Bool { photo?.isEditable != false }
 }
 
@@ -378,7 +377,7 @@ private struct ToolSheet: View {
     /// line between groups, so what belongs together shows without indenting sliders.
     @ViewBuilder private func sectionContent(_ section: PhoneToolSection) -> some View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
-        let groups = section.groups(in: recipe, range: range)
+        let groups = section.groups(in: recipe, range: range, isRAW: library.selectedEdit?.isRAW ?? true)
         ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
             if index > 0 { Divider() }
             // The heading sits close to its controls; the line and the sheet's spacing set the

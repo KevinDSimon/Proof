@@ -15,30 +15,33 @@ public struct ProfileRow: View {
     public var body: some View {
         let edit = library.selectedEdit
         let profiles = edit?.profiles
-        InspectorField("Profile") {
-            Group {
-                if let edit, let profiles, profiles.offersChoice {
-                    PopUpMenu(title: profiles.label(for: edit.recipe.profile),
-                              items: CameraProfile.allCases.map { profile in
-                                  .action(profiles.label(for: profile), isChecked: profile == edit.recipe.profile) {
-                                      library.changeEdit { $0.profile = profile }
-                                  }
-                              })
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Profile")
-                        .help("The color profile that sets the photo's starting colors")
-                } else if let edit, let profiles {
-                    Text(profiles.label(for: edit.recipe.profile))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .accessibilityLabel("Profile")
-                        .accessibilityValue(profiles.label(for: edit.recipe.profile))
+        // A JPEG or HEIC has no camera profile to show (#239).
+        if edit?.isRAW != false {
+            InspectorField("Profile") {
+                Group {
+                    if let edit, let profiles, profiles.offersChoice {
+                        PopUpMenu(title: profiles.label(for: edit.recipe.profile),
+                                  items: CameraProfile.allCases.map { profile in
+                                      .action(profiles.label(for: profile), isChecked: profile == edit.recipe.profile) {
+                                          library.changeEdit { $0.profile = profile }
+                                      }
+                                  })
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel("Profile")
+                            .help("The color profile that sets the photo's starting colors")
+                    } else if let edit, let profiles {
+                        Text(profiles.label(for: edit.recipe.profile))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Profile")
+                            .accessibilityValue(profiles.label(for: edit.recipe.profile))
+                    }
                 }
+                // Keeps its height while the profiles are read, so the cards below don't jump.
+                .frame(minHeight: 22)
             }
-            // Keeps its height while the profiles are read, so the cards below don't jump.
-            .frame(minHeight: 22)
         }
     }
 }
