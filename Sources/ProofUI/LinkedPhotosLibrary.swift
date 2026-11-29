@@ -11,6 +11,8 @@ enum PhotosLink {
         var unavailable = 0
         /// In a format Proof doesn't list, such as PNG or a video.
         var unsupported = 0
+        /// Shared from the Photos app, but not found in the library (#351).
+        var unmatched = 0
     }
 
     /// Asks for access to the Photos library the first time; afterwards returns what was allowed.
@@ -50,6 +52,26 @@ enum PhotosLink {
             default: .other
             }
             return LinkedPhoto.Resource(kind: kind, fileName: resource.originalFilename)
+        }
+    }
+
+    /// The local identifiers of the photos in the library that `shared` are, for those found
+    /// (`SharedPhotoMatch`), in their order. Only photos Proof may see are searched. Blocks while
+    /// PhotoKit reads the library, so call it off the main thread.
+    static func identifiers(matching shared: [SharedPhoto]) -> [String] {
+        shared.compactMap { photo in
+            guard let date = photo.captureDate else { return nil }
+            let options = PHFetchOptions()
+            let window = SharedPhotoMatch.window(for: photo)
+            options.predicate = NSPredicate(format: "creationDate >= %@ AND creationDate <= %@",
+                                            date.addingTimeInterval(-window) as NSDate, date.addingTimeInterval(window) as NSDate)
+            var candidates: [SharedPhotoMatch.Candidate] = []
+            PHAsset.fetchAssets(with: .image, options: options).enumerateObjects { asset, _, _ in
+                candidates.append(SharedPhotoMatch.Candidate(
+                    id: asset.localIdentifier, creationDate: asset.creationDate,
+                    fileNames: PHAssetResource.assetResources(for: asset).map(\.originalFilename)))
+            }
+            return SharedPhotoMatch.match(photo, among: candidates)
         }
     }
 
