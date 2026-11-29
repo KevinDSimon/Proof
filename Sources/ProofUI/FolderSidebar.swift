@@ -26,6 +26,10 @@ public struct FolderSidebar: View {
                 .listRowBackground(foldersFollowFiles ? Color.sheetBackground : nil)
                 #endif
         }
+        // Made anew when Photos Library appears or goes. The Mac's outline otherwise keeps drawing
+        // the row selected after the selection moves on when it appears already selected, as
+        // when Proof opens with it selected or right after the first photos are linked.
+        .id(library.hasLinkedPhotos)
         // The same plain color as the grid and the photo's canvas, instead of the sidebar material,
         // so the window reads as one surface.
         .scrollContentBackground(.hidden)
