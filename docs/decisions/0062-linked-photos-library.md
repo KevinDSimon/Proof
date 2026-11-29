@@ -1,0 +1,32 @@
+# 0062. Linked photos from the Photos library
+
+Date: 2026-11-29
+Status: Accepted. Extends 0002, 0006, 0049 and 0051.
+
+## Context
+Issue #343. Some cameras' apps, such as Leica FOTOS, save to the Photos library on iPhone. Proof reads only folders, and keeps each photo's edit and rating in sidecars beside it (decisions 0002 and 0022). The Photos library is a database reached through PhotoKit. Proof can't put a file beside a photo there.
+
+The workflow to support: on the go, save photos into Photos, then rate and quick-edit some of them in Proof (decision 0051). Back at the Mac, finish them, and move the originals with their edits and ratings to a folder, such as one on an external drive.
+
+Other apps take one of three approaches:
+- Import a copy into the app's own library (Lightroom mobile, VSCO, Capture One). Every photo is stored twice until the person deletes one copy, and getting files out means exporting.
+- Edit in place and save the edit into Photos as adjustment data (Darkroom, Photomator, RAW Power). Photos shows the edited version everywhere. Every save needs a full-size render, which on iPhone runs into the memory limits of #236, and the edit lives inside Photos rather than in Proof's sidecar format.
+- Link to photos and keep edits elsewhere, as Lightroom Classic's catalog does.
+
+## Decision
+- **Linking.** Add from Photos… links photos picked from the Photos library. Proof never copies them into its own storage, writes to them, or changes them in Photos. Proof shows only linked photos, not the whole library, under a Photos Library item in the sidebar, below All Photos and above the saved folders. Linked photos also appear in All Photos.
+- **Where edits and ratings live.** Each linked photo has an ordinary `.proof` edit and `.xmp` ratings sidecar, in a `Photos Library` folder inside Proof's iCloud Drive folder. Sidecars are named by the photo's cloud identifier (`PHCloudIdentifier`), which is the same on every device signed in to the same iCloud Photos library. The files' contents follow `docs/edit-format.md` and decision 0022 unchanged.
+- **Which file is the photo.** A Photos photo can hold both a RAW and a JPEG. It is one photo in Proof, not a stack. Proof uses the RAW when there is one and the JPEG or HEIC otherwise. Proof always uses the original, never an edit made in Photos. Editing JPEG and HEIC photos follows #239.
+- **Browsing and opening.** Browsing uses thumbnails from Photos and never requests an original. Opening a photo requests its original, downloading it from iCloud if needed, with progress, as decision 0050 does for iCloud Drive. Downloaded originals are kept in Caches with a size limit.
+- **Ratings and favorites.** Ratings and flags live in the `.xmp` sidecar. Proof doesn't read or write Favorite in Photos.
+- **Moving to a folder (Mac).** Photo › Move to Folder… writes each original with its original file name to a folder the person picks, and moves its sidecars beside it, renamed to that file name (decision 0049 names for JPEG and HEIC). A RAW+JPEG photo writes both files, which then form a stack. Proof never overwrites a file; a photo whose name is taken is skipped and listed. Only after a copy is checked does Proof unlink the photo. When the move ends, Proof offers to delete the moved photos from Photos.
+- **Removing and deleting.** Remove from Proof unlinks a photo and moves its sidecars to the Trash; the photo in Photos is untouched. Delete from Photos… is a separate command. The system asks to confirm, and the photo goes to Recently Deleted in Photos for 30 days. A photo deleted in Photos by other means shows as missing, keeping its sidecars until the person removes it from Proof.
+- **Platforms.** Linking, browsing, rating, editing, Remove from Proof and Delete from Photos are on Mac, iPad and iPhone. Move to Folder is on the Mac only.
+
+## Consequences
+- Nothing is stored twice, and edits and ratings use the same format as in folders, so a moved photo opens with its edit and rating in Proof and in other apps that read XMP.
+- The Photos app shows linked photos unedited. Seeing Proof's edit outside Proof needs an export or a move.
+- Proof needs the iCloud Documents capability for its iCloud Drive folder, which changes signing. Without iCloud, linked edits stay on the device that made them.
+- An original that is only in iCloud has to download before it can be edited, as with iCloud Drive files.
+- Photos Library is a second view that isn't a folder on disk, beside All Photos. It changes nothing in Photos except through Delete from Photos.
+- The work is split into #344 (iPad and iPhone), #345 (Mac), #346 (Move to Folder) and #347 (removing and deleting).
