@@ -294,8 +294,6 @@ struct ContentView: View {
                                 // Only once fully open; while sliding it may be narrower.
                                 if width >= 300 { library.infoPanelWidth = width }
                             }
-                    } else if library.browse.selectedPhoto?.isEditable == false {
-                        notEditable
                     } else if library.isCropping {
                         CropInspector(library: library, renderer: renderer)
                     } else if library.isRemovingSpots {
@@ -462,14 +460,6 @@ struct ContentView: View {
         .frame(height: Filmstrip.height)
     }
 
-    /// In place of the photo and the inspector's controls for a JPEG or HEIC, reached from the
-    /// filmstrip in Edit. Edit doesn't open them until #239.
-    private var notEditable: some View {
-        ContentUnavailableView("Can't Edit This Photo Yet", systemImage: "photo",
-                               description: Text("Proof edits RAW photos. JPEG and HEIC photos can be rated and flagged in Browse."))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     @ViewBuilder private var editor: some View {
         Group {
             if let renderer, let url = library.selectedPhotoURL {
@@ -478,9 +468,7 @@ struct ContentView: View {
                     // handles are drawn inside the crop border, and their 12 pt reach fits in the
                     // 16 pt below the photo too.
                     Group {
-                        if library.browse.selectedPhoto?.isEditable == false {
-                            notEditable
-                        } else if library.isSelectedPhotoInCloud {
+                        if library.isSelectedPhotoInCloud {
                             CloudPhotoPreview(url: url, backdrop: library.canvasColor.color)
                         } else {
                             EditCanvas(library: library, url: url, renderer: renderer)

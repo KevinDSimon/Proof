@@ -83,8 +83,8 @@ public struct AdjustmentsInspector: View {
                 // The eyedropper after the pop-up; Custom is listed only while it is chosen.
                 HStack {
                     PopUpMenu(title: basic.whiteBalance.title,
-                              items: WhiteBalancePreset.allCases
-                                  .filter { $0 != .custom || basic.whiteBalance == .custom }
+                              items: WhiteBalancePreset.menu(showing: basic.whiteBalance,
+                                                             isRAW: library.selectedEdit?.isRAW ?? true)
                                   .map { preset in
                                       .action(preset.title, isChecked: preset == basic.whiteBalance) {
                                           if preset == .auto {
@@ -281,7 +281,8 @@ public struct AdjustmentsInspector: View {
             }
             .disabled(library.selectedEdit == nil)
             SelectiveColorCard(library: library)
-            detailCard
+            // A JPEG or HEIC has no sharpening or noise reduction to set (#239).
+            if library.selectedEdit?.isRAW != false { detailCard }
             lensCard
             transformCard
             effectsCard
@@ -372,7 +373,9 @@ public struct AdjustmentsInspector: View {
                 help: "Lines up the red and blue fringes along edges, measured from this photo")
                 .disabled(renderer == nil || library.isAutoAdjusting)
             // A photo without a profile says so instead of showing a switch that can't turn on.
-            if let lens, lens.hasProfile {
+            // A JPEG or HEIC never has one, so it isn't mentioned.
+            let isRAW = edit?.isRAW != false
+            if let lens, lens.hasProfile, isRAW {
                 lensSwitch("Profile Corrections", isOn: Binding(
                     get: { corrections.appliesProfile(for: lens) },
                     set: { value in
@@ -381,7 +384,7 @@ public struct AdjustmentsInspector: View {
                         library.changeEdit { $0.lens.profile = value == lens.profileIsOnByDefault ? nil : value }
                     }),
                     help: "Corrects the lens's distortion and darkened corners with the profile in the photo")
-            } else if let lens {
+            } else if let lens, isRAW {
                 lensRow("Profile", value: "None for this photo")
                     .help(lens.name == nil ? "The photo carries no lens correction data"
                                            : "The photo carries no correction data for this lens")

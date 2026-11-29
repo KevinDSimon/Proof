@@ -250,7 +250,6 @@ struct ContentView: View {
     /// button (#292). Share leads, as in Photos and Select, and Edit ends the bar; the flexible
     /// spacers keep the buttons apart rather than one grouped control.
     @ToolbarContentBuilder private func selectedPhotoToolbar(_ photo: PhotoReference) -> some ToolbarContent {
-        // JPEG and HEIC photos aren't edited until #239; they can still be rated and get Info.
         let isEditable = photo.isEditable
         let rating = library.selectedPhotoMetadata?.rating ?? 0
         ToolbarItem(placement: .bottomBar) {
@@ -573,7 +572,6 @@ private struct PhotoView: View {
         return max(0, photoAreaBottom - sheetTop)
     }
 
-    /// JPEG and HEIC photos, reached from the filmstrip, aren't edited until #239.
     private var isEditable: Bool { library.browse.selectedPhoto?.isEditable != false }
 
     private var photo: some View { EditPhoto(library: library, renderer: renderer) }
@@ -586,11 +584,7 @@ struct EditPhoto: View {
 
     var body: some View {
         if let renderer, let url = library.selectedPhotoURL {
-            if library.browse.selectedPhoto?.isEditable == false {
-                // Reached from the filmstrip; Edit doesn't open them until #239.
-                ContentUnavailableView("Can't Edit This Photo Yet", systemImage: "photo",
-                                       description: Text("Proof edits RAW photos. JPEG and HEIC photos can be rated and flagged."))
-            } else if library.isSelectedPhotoInCloud {
+            if library.isSelectedPhotoInCloud {
                 CloudPhotoPreview(url: url, backdrop: library.canvasColor.color)
                     .padding()
             } else {

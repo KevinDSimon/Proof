@@ -64,6 +64,9 @@ public struct PhotoEdit {
     /// The photo's size in pixels as the camera oriented it, under the edit's profile, which the
     /// crop tool lays out by. `nil` until it has been read from the photo.
     public var size: CGSize? { profiles?.defaults(for: recipe.profile)?.orientedSize }
+    /// Whether the photo is RAW. A JPEG or HEIC has no Detail, lens profile, camera profile or
+    /// light-source white balance presets, which need RAW data, so they aren't shown.
+    public var isRAW = true
 }
 
 /// The saved folders, what has been read of them, which folder, filter and photo are chosen, and
@@ -758,7 +761,6 @@ public final class Library {
     public var canExport: Bool { !isCropping && !exports.isVisible && browse.selectedPhotos.contains(where: \.isEditable) }
 
     /// File › Export…: opens the export sheet for `photos`, every selected photo by default.
-    /// JPEG and HEIC photos are left out until #239.
     public func requestExport(of photos: [PhotoReference]? = nil) {
         guard !isCropping, !exports.isVisible else { return }
         photosToExport = (photos ?? selectedPhotosInOrder).filter(\.isEditable)
@@ -939,9 +941,11 @@ public final class Library {
             let sidecar = try Sidecar.read(for: url)
             let cameraEdit = EditRecipe(asShot: CameraSettings(contentsOf: url))
             let recipe = sidecar?.recipe ?? cameraEdit
-            edits[photo] = PhotoEdit(recipe: recipe, history: EditHistory(recipe, original: cameraEdit), sidecar: sidecar, cameraEdit: cameraEdit)
+            edits[photo] = PhotoEdit(recipe: recipe, history: EditHistory(recipe, original: cameraEdit), sidecar: sidecar, cameraEdit: cameraEdit,
+                                     isRAW: photo.isRAW)
         } catch {
-            edits[photo] = PhotoEdit(recipe: EditRecipe(), history: EditHistory(EditRecipe()), unsaved: .unreadable)
+            edits[photo] = PhotoEdit(recipe: EditRecipe(), history: EditHistory(EditRecipe()), unsaved: .unreadable,
+                                     isRAW: photo.isRAW)
         }
         return true
     }

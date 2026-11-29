@@ -136,7 +136,7 @@ public struct Sidecar: Equatable, Sendable {
         let candidates: [(name: String, original: OriginalFingerprint)] = entries.compactMap { entry in
             let name = entry.lastPathComponent
             guard !names.contains(name + ".proof"),
-                  let values = try? entry.resourceValues(forKeys: keys), FolderContents.isRAW(values),
+                  let values = try? entry.resourceValues(forKeys: keys), FolderContents.isPhoto(values),
                   let size = values.fileSize, sizes.contains(size),
                   let original = OriginalFingerprint(contentsOf: entry) else { return nil }
             return (name, original)

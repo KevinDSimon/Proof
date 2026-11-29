@@ -317,6 +317,14 @@ public enum WhiteBalancePreset: String, Codable, CaseIterable, Sendable {
         case .flash: 5500
         }
     }
+
+    /// The presets a white balance menu lists, in order. Custom isn't chosen, so it is listed only
+    /// while it is what the sliders show. A JPEG or HEIC lists only As Shot, Auto and Custom, as in
+    /// Lightroom: its white balance is relative to the photo as it is, so a light source's Kelvin
+    /// means nothing for it.
+    public static func menu(showing current: WhiteBalancePreset, isRAW: Bool = true) -> [WhiteBalancePreset] {
+        allCases.filter { ($0 != .custom || current == .custom) && (isRAW || $0.temperature == nil) }
+    }
 }
 
 /// A white balance as `CIRAWFilter` takes it: the color temperature of the light in Kelvin,

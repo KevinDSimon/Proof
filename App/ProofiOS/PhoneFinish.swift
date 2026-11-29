@@ -17,8 +17,8 @@ struct PhoneLensSwitches: View {
         let edit = library.selectedEdit
         let corrections = edit?.recipe.lens ?? LensCorrections()
         // Two switches, as in Lightroom on iPhone. A photo without a profile, such as a Leica M
-        // file, shows the switch off and dimmed, and says why.
-        if let lens = edit?.cameraLens {
+        // file, shows the switch off and dimmed, and says why. A JPEG or HEIC never has one.
+        if let lens = edit?.cameraLens, edit?.isRAW != false {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("Enable Lens Corrections", isOn: Binding(
                     get: { corrections.appliesProfile(for: lens) },

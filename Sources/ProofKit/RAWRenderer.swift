@@ -128,8 +128,9 @@ public actor RAWRenderer {
     /// white balance, detail and lens as that profile reads them. Set before the scale is worked
     /// out, since the embedded profile's frame can be a few pixels larger.
     private func decoder(for recipe: EditRecipe) throws -> CIRAWFilter {
-        guard let filter, let profiles, let defaultDecoder else { throw RAWRendererError.noPhotoOpen }
-        profiles.select(recipe.profile, on: filter, default: defaultDecoder)
+        guard let filter, let profiles else { throw RAWRendererError.noPhotoOpen }
+        // A JPEG or HEIC reports no decoder version, and has no profiles to choose between.
+        if let defaultDecoder { profiles.select(recipe.profile, on: filter, default: defaultDecoder) }
         if let defaults = profiles.defaults(for: recipe.profile) {
             nativeSize = defaults.nativeSize
             asShot = defaults.asShot

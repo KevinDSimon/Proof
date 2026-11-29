@@ -20,10 +20,12 @@ public struct CameraSettings: Equatable, Sendable {
         self.transform = transform
     }
 
-    /// Reads the settings saved in `url`. Only the file's header and metadata are read. Blocks on
+    /// Reads the settings saved in `url`. Only the file's header and metadata are read. A JPEG or
+    /// HEIC has none: the camera applied them as it made it, so they would apply twice. Blocks on
     /// file I/O.
     public init(contentsOf url: URL) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+        guard FolderContents.isRAW(name: url.lastPathComponent),
+              let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { self.init(); return }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
         self.init(properties: properties, metadata: CGImageSourceCopyMetadataAtIndex(source, 0, nil))

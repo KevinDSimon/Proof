@@ -47,7 +47,6 @@ public struct PhotoContextMenu: View {
             }
         }
         let many = photos.count > 1 ? " \(photos.count) Photos" : ""
-        // JPEG and HEIC photos aren't exported or edited until #239.
         let noneEditable = !photos.contains(where: \.isEditable)
         Divider()
         // Files on iOS have no path worth copying.

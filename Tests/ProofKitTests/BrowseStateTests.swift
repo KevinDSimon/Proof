@@ -27,13 +27,13 @@ struct BrowseStateTests {
         #expect(state.selectedPhoto == ref(3))
     }
 
-    @Test("A JPEG or HEIC photo stays in Browse until it can be edited")
-    func jpegStaysInBrowse() {
-        var state = BrowseState()
+    @Test("A JPEG or HEIC photo opens in Edit, as a RAW does")
+    func jpegOpensInEdit() {
         for name in ["IMG_1.JPG", "IMG_1.heic"] {
+            var state = BrowseState()
             state.selectedPhoto = PhotoReference(folder: folder, name: name)
             state.edit()
-            #expect(state.mode == .browsing)
+            #expect(state.mode == .editing)
         }
     }
 

@@ -91,8 +91,15 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     /// The segment's controls in groups, top to bottom, each under its heading and set apart
     /// from the next by a line. With Black & White on, the red, green and blue mix takes the
     /// place of Saturation and Vibrance. Selective Color shows the chosen range. A fine-tuning
-    /// slider is in its amount's group, under the amount.
-    public func groups(in recipe: EditRecipe, range: ColorRange) -> [PhoneSheetGroup] {
+    /// slider is in its amount's group, under the amount. A JPEG or HEIC, without `isRAW`, has no
+    /// profile, sharpening or noise reduction to show.
+    public func groups(in recipe: EditRecipe, range: ColorRange, isRAW: Bool = true) -> [PhoneSheetGroup] {
+        let groups = allGroups(in: recipe, range: range)
+        guard !isRAW else { return groups }
+        return groups.filter { !$0.controls.contains(.profile) && !$0.sliders.contains(where: \.needsRAW) }
+    }
+
+    private func allGroups(in recipe: EditRecipe, range: ColorRange) -> [PhoneSheetGroup] {
         switch self {
         case .basic:
             [PhoneSheetGroup(controls: [.blackAndWhite]),
@@ -282,6 +289,10 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether the slider sets something only the RAW decoder does: sharpening and noise
+    /// reduction, which a JPEG or HEIC doesn't have.
+    public var needsRAW: Bool { group == .detail }
+
     public var range: ClosedRange<Double> {
         switch self {
         case .exposure: -5...5
@@ -455,10 +466,9 @@ extension PhoneTool {
 /// White balance in the iPhone Color sheet (#298): the preset menu above Temperature and Tint,
 /// and the eyedropper mode that sets them from a spot on the photo.
 public enum PhoneWhiteBalance {
-    /// The presets the menu lists, in the Mac's order. Custom isn't chosen, so it is listed only
-    /// while it is what the sliders show, as on the Mac.
-    public static func menu(showing current: WhiteBalancePreset) -> [WhiteBalancePreset] {
-        WhiteBalancePreset.allCases.filter { $0 != .custom || current == .custom }
+    /// The presets the menu lists, the same as on the Mac.
+    public static func menu(showing current: WhiteBalancePreset, isRAW: Bool = true) -> [WhiteBalancePreset] {
+        WhiteBalancePreset.menu(showing: current, isRAW: isRAW)
     }
 }
 
