@@ -469,7 +469,7 @@ struct ContentView: View {
                     // 16 pt below the photo too.
                     Group {
                         if library.isSelectedPhotoInCloud {
-                            CloudPhotoPreview(url: url, backdrop: library.canvasColor.color)
+                            CloudPhotoPreview(library: library, url: url)
                         } else {
                             EditCanvas(library: library, url: url, renderer: renderer)
                         }

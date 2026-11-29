@@ -1,3 +1,5 @@
+import Photos
+import PhotosUI
 import ProofKit
 import ProofUI
 import SwiftUI
@@ -34,6 +36,42 @@ extension LibraryPlatform {
         folderName: { url in
             FolderLocation.filesName(of: url, deviceName: UIDevice.current.userInterfaceIdiom == .pad
                                      ? "On My iPad" : "On My iPhone")
+        },
+        photosThumbnail: photosThumbnail,
+        allowMorePhotos: {
+            guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive })
+                    as? UIWindowScene,
+                  var controller = scene.keyWindow?.rootViewController else { return }
+            while let presented = controller.presentedViewController { controller = presented }
+            PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller)
         }
     )
+
+    /// A linked photo's thumbnail from Photos, which may come from iCloud but is never the
+    /// original (decision 0062).
+    @Sendable private static func photosThumbnail(localIdentifier: String, maxPixelSize: Int) async -> CGImage? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject
+        else { return nil }
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .fast
+        let side = CGFloat(maxPixelSize)
+        return await withCheckedContinuation { continuation in
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
+                                                  contentMode: .aspectFit, options: options) { image, _ in
+                continuation.resume(returning: image.flatMap(upright))
+            }
+        }
+    }
+
+    /// The image's pixels turned the way it is shown, since a `CGImage` has no orientation.
+    private static func upright(_ image: UIImage) -> CGImage? {
+        guard image.imageOrientation != .up else { return image.cgImage }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }.cgImage
+    }
 }

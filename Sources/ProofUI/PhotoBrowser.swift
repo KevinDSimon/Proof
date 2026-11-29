@@ -12,7 +12,7 @@ public struct PhotoBrowser: View {
     }
 
     public var body: some View {
-        if library.locations.isEmpty {
+        if library.locations.isEmpty && !library.hasLinkedPhotos {
             ContentUnavailableView {
                 Label("No Folders", systemImage: "folder")
             } description: {
@@ -23,6 +23,14 @@ public struct PhotoBrowser: View {
             }
         } else if library.selection?.isAcrossFolders == true {
             allPhotos
+        } else if library.selection == .folder(LinkedPhotoStore.folder) {
+            if library.visiblePhotos.isEmpty {
+                ContentUnavailableView(emptyTitle, systemImage: "photo",
+                                       description: Text(library.filter.isEmpty ? "There are no photos to show in Photos Library."
+                                                                                : "No photos in Photos Library match the filter."))
+            } else {
+                ThumbnailGrid(library: library, photos: library.shownPhotos, allPhotos: library.listedPhotos)
+            }
         } else if let selection = library.selection?.folder, let location = selectedLocation {
             switch library.status(of: selection.locationID) {
             case .missing:
@@ -85,7 +93,7 @@ public struct PhotoBrowser: View {
     /// Photos from every available location. Locations that can't be reached are left out, and
     /// the subtitle names them.
     @ViewBuilder private var allPhotos: some View {
-        if library.unavailableLocations.count == library.locations.count {
+        if library.unavailableLocations.count == library.locations.count, !library.hasLinkedPhotos {
             ContentUnavailableView("No Folders Available", systemImage: "externaldrive.badge.xmark",
                                    description: Text("Connect the drives or network volumes that hold your folders."))
         } else if !library.visiblePhotos.isEmpty {
@@ -144,7 +152,7 @@ public struct FilterButton: View {
 public extension Library {
     /// The window's title: the selected row in Browse, the photo's name in Edit.
     var windowTitle: String {
-        if isEditing { return browse.selectedPhoto?.name ?? "" }
+        if isEditing { return browse.selectedPhoto.map(displayName(of:)) ?? "" }
         return rowTitle
     }
 

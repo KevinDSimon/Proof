@@ -144,7 +144,7 @@ public struct FolderContents: Equatable, Sendable {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
     }
 
-    private static func readSidecar(_ url: URL) -> PhotoMetadata? {
+    static func readSidecar(_ url: URL) -> PhotoMetadata? {
         (try? Data(contentsOf: url)).flatMap(PhotoMetadata.init(xmp:))
     }
 

@@ -13,6 +13,21 @@ A JPEG or HEIC photo's sidecar has the same format and process version as a RAW 
 
 The sidecar travels with the photo when the folder is copied or synced, so a NAS folder carries its edits to every device. When the file is created, deleted, relinked after a rename and reloaded is set out in decision 0007 (`docs/decisions/0007-edit-sidecar-lifecycle.md`).
 
+### Linked photos
+
+A photo linked from the Photos library (decision 0062) has no folder of its own, so its sidecars are kept in a `Photos Library` folder in the `Documents` folder of Proof's iCloud container, `iCloud.com.kevinsimon.proof`, which syncs it to every device signed in to the same iCloud account. Without iCloud, the folder is `Proof/Photos Library` in Application Support, and the edits stay on that device. The folder isn't shown in the Files app.
+
+The sidecars are named as though a photo called `<key>.<ext>` were in that folder. `<key>` is the first 32 hexadecimal digits of the SHA-256 digest of the photo's `PHCloudIdentifier` string, which is the same on every device with that iCloud Photos library; the identifier itself holds characters such as `/` and differs only in case from others, so it can't be a file name. `<ext>` is the lowercased extension of the original Proof uses: the RAW of a RAW+JPEG photo, otherwise its JPEG or HEIC. For a RAW and a HEIC:
+
+```
+3f2a9c0d1e4b5a6978e0d1c2b3a49586.dng.proof
+3f2a9c0d1e4b5a6978e0d1c2b3a49586.xmp
+8b7e6d5c4a3f2e1d0c9b8a7f6e5d4c3b.heic.proof
+8b7e6d5c4a3f2e1d0c9b8a7f6e5d4c3b.heic.xmp
+```
+
+The files' contents are the same as for a photo in a folder.
+
 ## Example
 
 ```json

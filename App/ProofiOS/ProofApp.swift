@@ -50,6 +50,7 @@ struct ContentView: View {
         .fileDialogConfirmationLabel(Text(library.folderPickerConfirmation))
         // Edit presents it itself, as a tool's sheet may be up.
         .errorAlert(library, presentedWhere: { !library.isEditing })
+        .linkNoticeAlert(library)
         .sheet(isPresented: Binding(get: { library.infoSheetPhoto != nil },
                                     set: { if !$0 { library.infoSheetPhoto = nil } })) {
             if let photo = library.infoSheetPhoto {
@@ -585,7 +586,7 @@ struct EditPhoto: View {
     var body: some View {
         if let renderer, let url = library.selectedPhotoURL {
             if library.isSelectedPhotoInCloud {
-                CloudPhotoPreview(url: url, backdrop: library.canvasColor.color)
+                CloudPhotoPreview(library: library, url: url)
                     .padding()
             } else {
                 EditCanvas(library: library, url: url, renderer: renderer)

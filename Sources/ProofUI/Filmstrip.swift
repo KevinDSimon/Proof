@@ -83,7 +83,7 @@ public struct Filmstrip: View {
                     .resizable()
                     .scaledToFit()
                     .clipShape(.rect(cornerRadius: SelectionOutline.photoCornerRadius))
-                    .ratingBadges(photo.photo.metadata, isEdited: photo.photo.isEdited, isInCloud: photo.photo.isInCloud,
+                    .ratingBadges(photo.photo.metadata, isEdited: photo.photo.isEdited, isInCloud: library.showsInCloud(photo),
                                   isDownloading: library.downloadingPhotos.contains(photo.id), stack: stack,
                                   isStackOpen: library.isStackOpen(photo.id),
                                   toggleStack: { library.toggleStackAnimated(of: photo.id) }, size: 8)
@@ -106,11 +106,11 @@ public struct Filmstrip: View {
             isFocused = true
         }
         .contextMenu { PhotoContextMenu(library: library, photo: photo.id) }
-        .help(photo.name)
+        .help(library.displayName(of: photo.id))
         .accessibilityElement()
-        .accessibilityLabel(RatingBadges.accessibilityLabel(name: photo.name, metadata: photo.photo.metadata,
+        .accessibilityLabel(RatingBadges.accessibilityLabel(name: library.displayName(of: photo.id), metadata: photo.photo.metadata,
                                                                  isEdited: photo.photo.isEdited, stack: stack,
-                                                                 isInCloud: photo.photo.isInCloud))
+                                                                 isInCloud: library.showsInCloud(photo)))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityValue(isCurrent && library.browse.hasMultipleSelection ? "Shown" : "")
         .accessibilityAction(named: isSelected ? "Remove from Selection" : "Add to Selection") {

@@ -11,6 +11,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 **Browse and organize**
 
 - Folders shown as they are on disk, with an All Photos view across every folder you've added
+- On iPad and iPhone, photos added from the Photos library without copying them, to rate and edit in Proof; their edits stay in Proof and sync through iCloud
 - A thumbnail grid and a filmstrip while editing
 - Star ratings, pick and reject flags, and filters that combine them
 - Lightroom's keys for rating and flagging (0–5, P, U, X), on the Mac and on iPad with a keyboard

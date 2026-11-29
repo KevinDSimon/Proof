@@ -1,10 +1,17 @@
+import PhotosUI
 import ProofKit
 import SwiftUI
 
-/// All Photos and the filter rows, then the saved folders and their subfolders, exactly as they are on disk.
+/// All Photos and the filter rows, Photos Library, then the saved folders and their subfolders,
+/// exactly as they are on disk.
 public struct FolderSidebar: View {
     @Bindable var library: Library
     @State private var removing: SavedLocation?
+    #if os(iOS)
+    /// Photos picked in the system's photo picker to link (decision 0062).
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var isPickingPhotos = false
+    #endif
     @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
     public init(library: Library) {
@@ -49,10 +56,31 @@ public struct FolderSidebar: View {
         .toolbar {
             // The sidebar is hidden while editing, and so is its button.
             if !library.isEditing {
+                #if os(iOS)
+                // One button for both places photos come from: a folder in Files, or photos
+                // linked from the Photos library (decision 0062).
+                Menu("Add", systemImage: "plus") {
+                    Button("Add Folder…", systemImage: "folder") { library.requestFolder(.add) }
+                    Button("Add from Photos…", systemImage: "photo.on.rectangle") { isPickingPhotos = true }
+                }
+                #else
                 Button("Add Folder", systemImage: "folder.badge.plus") { library.requestFolder(.add) }
                     .help("Add a folder of photos")
+                #endif
             }
         }
+        #if os(iOS)
+        // The photo library is passed so each picked photo has its identifier there, which is how
+        // it is linked rather than copied.
+        .photosPicker(isPresented: $isPickingPhotos, selection: $pickedPhotos, matching: .images,
+                      preferredItemEncoding: .current, photoLibrary: .shared())
+        .onChange(of: pickedPhotos) {
+            let identifiers = pickedPhotos.compactMap(\.itemIdentifier)
+            guard !identifiers.isEmpty else { return }
+            pickedPhotos = []
+            Task { await library.linkPhotos(identifiers) }
+        }
+        #endif
         .confirmationDialog("Remove “\(removing?.name ?? "")” from Proof?",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible,
@@ -64,14 +92,22 @@ public struct FolderSidebar: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if !library.locations.isEmpty {
+        if !library.locations.isEmpty || library.hasLinkedPhotos {
             SidebarLabel(name: "All Photos", systemImage: "photo.on.rectangle")
-                .help("Photos from every saved folder and its subfolders")
+                .help("Photos from every saved folder and its subfolders, and from Photos Library")
                 .tag(SidebarItem.allPhotos)
             let counts = library.filterCounts
             ForEach(PhotoFilter.allCases, id: \.self) { filter in
                 FilterLabel(filter: filter, count: counts[filter] ?? 0)
                     .tag(SidebarItem.filtered(filter))
+            }
+        }
+        // A group of its own: it holds photos, like the folders, rather than narrowing them.
+        if library.hasLinkedPhotos {
+            Section {
+                SidebarLabel(name: Library.photosLibraryName, systemImage: "photo.stack")
+                    .help("Photos added from the Photos library")
+                    .tag(SidebarItem.folder(LinkedPhotoStore.folder))
             }
         }
         Section("Folders") {
@@ -376,5 +412,24 @@ private struct SidebarLabel: View {
             }
         }
         .badge(count == 0 ? nil : Text(count, format: .number))
+    }
+}
+
+extension View {
+    /// What Proof tells the person after photos are picked to link (`Library.linkNotice`). Apply it
+    /// where it stays on screen once Photos Library is shown, since linking opens it.
+    public func linkNoticeAlert(_ library: Library) -> some View {
+        alert(library.linkNotice?.title ?? "", isPresented: Binding(get: { library.linkNotice != nil },
+                                                                   set: { if !$0 { library.linkNotice = nil } }),
+              presenting: library.linkNotice) { notice in
+            if notice.offersMorePhotos {
+                Button("Allow More Photos…") { library.allowMorePhotos() }
+                Button("Not Now", role: .cancel) {}
+            } else {
+                Button("OK") {}
+            }
+        } message: { notice in
+            Text(notice.message)
+        }
     }
 }
