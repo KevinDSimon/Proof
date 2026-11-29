@@ -17,8 +17,17 @@ struct JPEGEditingTests {
         .appendingPathComponent("References/jpeg-edited.png")
     static let size = CGSize(width: 400, height: 400)
     static let isRecording = ProcessInfo.processInfo.environment["PROOF_RECORD_REFERENCES"] == "1"
+    /// The iOS simulator renders on a software GPU whose pixels differ from a device's by more
+    /// than these comparisons allow, so they run only on a real GPU.
+    static let comparesPixels: Bool = {
+        #if targetEnvironment(simulator)
+        false
+        #else
+        true
+        #endif
+    }()
 
-    @Test("An unedited JPEG renders as the file looks")
+    @Test("An unedited JPEG renders as the file looks", .enabled(if: comparesPixels))
     func unedited() async throws {
         let renderer = try RAWRenderer()
         try await renderer.open(Self.sample)
@@ -28,7 +37,7 @@ struct JPEGEditingTests {
         #expect(largestDifference(pixels(rendered), pixels(file)) <= 2)
     }
 
-    @Test("A HEIC opens and renders as the file looks")
+    @Test("A HEIC opens and renders as the file looks", .enabled(if: comparesPixels))
     func heic() async throws {
         let folder = try temporaryFolder()
         let url = folder.appendingPathComponent("IMG.HEIC")
@@ -71,7 +80,7 @@ struct JPEGEditingTests {
         #expect(bright.y > neutral.y * 1.3)
     }
 
-    @Test("An edited JPEG matches its reference render", .enabled(if: !isRecording))
+    @Test("An edited JPEG matches its reference render", .enabled(if: comparesPixels && !isRecording))
     func matchesReference() async throws {
         let renderer = try RAWRenderer()
         try await renderer.open(Self.sample)
