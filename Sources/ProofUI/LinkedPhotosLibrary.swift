@@ -20,6 +20,11 @@ enum PhotosLink {
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
 
+    /// Proof hasn't asked for access to the Photos library yet.
+    static var isAccessUndetermined: Bool {
+        PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
+    }
+
     /// The photos with `identifiers`, in their order, with the original each uses. Blocks while
     /// PhotoKit reads the library, so call it off the main thread.
     static func photos(for identifiers: [String]) -> Found {
@@ -110,5 +115,28 @@ struct PhotosLibrarySource: PhotoLibrarySource {
         options.isNetworkAccessAllowed = true
         options.progressHandler = { progress($0) }
         try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+    }
+
+    func find(_ photos: [LinkedPhoto]) -> [String: String]? {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return nil }
+        var found: [String: String] = [:]
+        let byLocal = Dictionary(photos.filter { !$0.localIdentifier.isEmpty }.map { ($0.localIdentifier, $0.cloudIdentifier) },
+                                 uniquingKeysWith: { first, _ in first })
+        PHAsset.fetchAssets(withLocalIdentifiers: Array(byLocal.keys), options: nil).enumerateObjects { asset, _, _ in
+            if let cloud = byLocal[asset.localIdentifier] { found[cloud] = asset.localIdentifier }
+        }
+        let unresolved = photos.filter { found[$0.cloudIdentifier] == nil }.map { PHCloudIdentifier(stringValue: $0.cloudIdentifier) }
+        guard !unresolved.isEmpty else { return found }
+        let mapped = PHPhotoLibrary.shared().localIdentifierMappings(for: unresolved)
+        var byMapped: [String: String] = [:]
+        for cloud in unresolved {
+            if case .success(let local)? = mapped[cloud] { byMapped[local] = cloud.stringValue }
+        }
+        // A mapping can name a photo that has since been deleted, so each is fetched.
+        PHAsset.fetchAssets(withLocalIdentifiers: Array(byMapped.keys), options: nil).enumerateObjects { asset, _, _ in
+            if let cloud = byMapped[asset.localIdentifier] { found[cloud] = asset.localIdentifier }
+        }
+        return found
     }
 }

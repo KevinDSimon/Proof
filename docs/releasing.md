@@ -75,7 +75,7 @@ The app declares that it uses no encryption beyond what iOS provides (`ITSAppUse
 
 ## The Mac app on the Mac App Store
 
-The Mac app is uploaded to the same App Store Connect app as the iPad and iPhone app. Both use the bundle identifier `com.kevinsimon.proof`, so App Store Connect treats them as one app with a macOS and an iOS platform, and one purchase covers both. `scripts/mac-app-store.sh` archives, signs for App Store distribution with the owner's team and uploads. The Developer ID `.dmg` above stays available; the two builds are signed differently but are the same app.
+The Mac app is uploaded to the same App Store Connect app as the iPad and iPhone app. Both use the bundle identifier `com.kevinsimon.proof`, so App Store Connect treats them as one app with a macOS and an iOS platform, and one purchase covers both. `scripts/mac-app-store.sh` archives, signs for App Store distribution with the owner's team and uploads. The Developer ID `.dmg` above stays available; the two builds are signed differently but are the same app. Only the App Store build has Proof's iCloud container (`App/Proof/ProofAppStore.entitlements`), since iCloud needs a provisioning profile, so only there do the edits and ratings of photos linked from the Photos library sync with iPad and iPhone. In the `.dmg` and in builds run from Xcode they stay on that Mac.
 
 ### One-time setup
 

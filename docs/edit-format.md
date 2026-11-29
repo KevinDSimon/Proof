@@ -28,6 +28,18 @@ The sidecars are named as though a photo called `<key>.<ext>` were in that folde
 
 The files' contents are the same as for a photo in a folder.
 
+Beside them, each linked photo has a link record, `<key>.link`, so every device signed in to the same iCloud account lists the photo, even one without an edit or rating yet. It is JSON with the photo's cloud identifier, its original's file name, and when it was taken, if known:
+
+```json
+{
+  "cloudIdentifier" : "A1B2C3D4-…:001:AbCd/Ef+g",
+  "creationDate" : "2026-11-20T09:41:00Z",
+  "originalName" : "L1000725.DNG"
+}
+```
+
+The identifier the photo has in Photos on one device differs on each, so it isn't kept. A device finds the photo in its own library by the cloud identifier; one it can't find shows as missing. Photos linked before link records were kept get one the next time Proof lists them.
+
 ## Example
 
 ```json

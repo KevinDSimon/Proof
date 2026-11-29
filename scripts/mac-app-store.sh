@@ -58,6 +58,7 @@ xcodebuild archive \
   CODE_SIGN_STYLE=Automatic \
   CODE_SIGN_IDENTITY="Apple Development" \
   DEVELOPMENT_TEAM="$team" \
+  CODE_SIGN_ENTITLEMENTS=Proof/ProofAppStore.entitlements \
   | grep -E '^(\*\*|error:|warning: .*sign)' || true
 [[ -d "$archive" ]] || fail "The archive failed. Run the xcodebuild command above without the filter to see why."
 
@@ -74,6 +75,10 @@ done
 # App Review rejects a Mac app without the sandbox, so check before uploading.
 entitlements=$(codesign --display --entitlements - --xml "$app" 2>/dev/null)
 [[ "$entitlements" == *com.apple.security.app-sandbox* ]] || fail "The archived app isn't sandboxed."
+# Linked photos' edits sync through Proof's iCloud container only in this build
+# (#345): iCloud needs a provisioning profile, which local and Developer ID
+# builds don't have.
+[[ "$entitlements" == *iCloud.com.kevinsimon.proof* ]] || fail "The archived app doesn't have Proof's iCloud container."
 
 # The build number comes from App/Version.xcconfig, so Xcode isn't allowed to
 # change it. App Store Connect refuses a macOS build number it has already seen.

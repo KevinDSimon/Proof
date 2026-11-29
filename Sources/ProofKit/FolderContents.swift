@@ -19,12 +19,17 @@ public struct FolderContents: Equatable, Sendable {
         /// The photo is in iCloud and not downloaded to this device. Reading it would download it,
         /// so its thumbnail and metadata wait until it is opened.
         public var isInCloud: Bool
+        /// A photo linked from the Photos library on another device that isn't in this device's
+        /// library (#345).
+        public var isMissing: Bool
 
-        public init(name: String, isEdited: Bool, metadata: PhotoMetadata? = nil, isInCloud: Bool = false) {
+        public init(name: String, isEdited: Bool, metadata: PhotoMetadata? = nil, isInCloud: Bool = false,
+                    isMissing: Bool = false) {
             self.name = name
             self.isEdited = isEdited
             self.metadata = metadata
             self.isInCloud = isInCloud
+            self.isMissing = isMissing
         }
     }
 

@@ -89,6 +89,10 @@ public struct Filmstrip: View {
                                   toggleStack: { library.toggleStackAnimated(of: photo.id) }, size: 8)
                     .stackLayers(library.hiddenStackPhotos(of: photo.id).map { library.editedThumbnails[$0] ?? images[$0] },
                                      inStack: stack != nil, step: 3)
+            } else if photo.photo.isMissing {
+                RoundedRectangle(cornerRadius: SelectionOutline.photoCornerRadius)
+                    .fill(.quaternary)
+                    .overlay { LinkedPhotoTile.missing(size: .body) }
             } else if finished.contains(photo.id) {
                 Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(.secondary)

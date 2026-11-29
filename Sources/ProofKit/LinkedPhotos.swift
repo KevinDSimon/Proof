@@ -7,7 +7,8 @@ import os
 /// and rating are ordinary sidecars in Proof's iCloud folder, and its original is downloaded into
 /// Caches only when it is opened.
 public struct LinkedPhoto: Codable, Hashable, Sendable {
-    /// The photo's identifier in the Photos library on this device.
+    /// The photo's identifier in the Photos library on this device. Empty for a photo linked on
+    /// another device until it is found in this one's library.
     public var localIdentifier: String
     /// The identifier that is the same on every device signed in to the same iCloud Photos
     /// library (`PHCloudIdentifier`). Sidecars are named by it.
@@ -79,11 +80,51 @@ public protocol PhotoLibrarySource: Sendable {
     /// Writes the photo's original, `photo.originalName`, to `url`, downloading it from iCloud if
     /// needed, and reports progress from 0 to 1.
     func writeOriginal(of photo: LinkedPhoto, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws
+    /// The local identifier of each of `photos` in this device's library, by cloud identifier,
+    /// for those found there. `nil` while Proof isn't allowed to see the library, when no photo
+    /// can be said to be missing. Blocks while the library is read.
+    func find(_ photos: [LinkedPhoto]) -> [String: String]?
+}
+
+/// What the sidecar folder keeps of a linked photo, so every device signed in to the same iCloud
+/// account lists it (#345): `<key>.link`, beside its sidecars. The local identifier differs on
+/// each device, so it isn't kept.
+struct LinkRecord: Codable, Equatable {
+    static let pathExtension = "link"
+
+    var cloudIdentifier: String
+    var originalName: String
+    var creationDate: Date?
+
+    init(_ photo: LinkedPhoto) {
+        cloudIdentifier = photo.cloudIdentifier
+        originalName = photo.originalName
+        creationDate = photo.creationDate
+    }
+
+    var photo: LinkedPhoto {
+        LinkedPhoto(localIdentifier: "", cloudIdentifier: cloudIdentifier, originalName: originalName,
+                    creationDate: creationDate)
+    }
+
+    static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+
+    static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
 }
 
 /// The photos linked from the Photos library, where their sidecars are kept and the originals
 /// downloaded when they were opened (decision 0062). The list of links is kept in Application
-/// Support on this device.
+/// Support on this device, and each link also as a `LinkRecord` in the sidecar folder, which is
+/// how photos linked on another device are found.
 ///
 /// A store that is registered takes part in reading and writing files everywhere in Proof: a
 /// sidecar for one of its originals is read and written in the sidecar folder rather than beside
@@ -113,6 +154,8 @@ public final class LinkedPhotoStore: Sendable {
     private struct State {
         var links: [LinkedPhoto]
         var sidecarDirectory: URL
+        /// Cloud identifiers of links not found in this device's library when last listed.
+        var missing: Set<String> = []
     }
 
     /// Reads the links saved at `storeURL`. Sidecars go in `sidecarDirectory` until
@@ -155,7 +198,86 @@ public final class LinkedPhotoStore: Sendable {
         guard !added.isEmpty else { return [] }
         try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(all).write(to: storeURL, options: .atomic)
+        try FileManager.default.createDirectory(at: sidecarDirectory, withIntermediateDirectories: true)
+        for photo in added { try writeRecord(of: photo) }
+        state.withLock { $0.missing.subtract(added.map(\.cloudIdentifier)) }
         return added
+    }
+
+    /// Whether the photo was linked on another device and isn't in this device's library, as when
+    /// it was deleted from Photos there, or this device uses another library.
+    public func isMissing(_ photo: LinkedPhoto) -> Bool {
+        state.withLock { $0.missing.contains(photo.cloudIdentifier) }
+    }
+
+    // MARK: Records
+
+    private func recordURL(of photo: LinkedPhoto, in directory: URL) -> URL {
+        directory.appendingPathComponent(photo.key + "." + LinkRecord.pathExtension)
+    }
+
+    /// Writes the photo's `LinkRecord` with `NSFileCoordinator`, as a sidecar is written.
+    private func writeRecord(of photo: LinkedPhoto) throws {
+        let data = try LinkRecord.encoder.encode(LinkRecord(photo))
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: recordURL(of: photo, in: sidecarDirectory), options: .forReplacing,
+            error: &coordinationError) { url in
+            do { try data.write(to: url, options: .atomic) } catch { writeError = error }
+        }
+        if let error = coordinationError ?? writeError { throw error }
+    }
+
+    private static func readRecord(at url: URL) -> LinkRecord? {
+        var data: Data?
+        var error: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { url in
+            data = try? Data(contentsOf: url)
+        }
+        return data.flatMap { try? LinkRecord.decoder.decode(LinkRecord.self, from: $0) }
+    }
+
+    /// Adds the photos whose records another device wrote to the sidecar folder, and writes the
+    /// records of links made here that have none, such as those linked before records were kept.
+    /// A file iCloud hasn't brought to this device yet is asked for, and read on a later listing.
+    /// Blocks on file I/O.
+    private func readRecords(in entries: [URL], directory: URL) {
+        let manager = FileManager.default
+        var records: [String: LinkRecord] = [:]
+        for entry in entries {
+            let name = entry.lastPathComponent
+            // iOS shows a file in iCloud that isn't on the device as `.<name>.icloud`. Every file in
+            // the folder is small, so all of them are fetched, sidecars too.
+            if name.hasPrefix("."), name.hasSuffix(".icloud") {
+                let fetched = directory.appendingPathComponent(String(name.dropFirst().dropLast(".icloud".count)))
+                try? manager.startDownloadingUbiquitousItem(at: fetched)
+                continue
+            }
+            guard entry.pathExtension == LinkRecord.pathExtension, let record = Self.readRecord(at: entry) else { continue }
+            records[entry.deletingPathExtension().lastPathComponent] = record
+        }
+        let found = records
+        let unrecorded = state.withLock { state in
+            let known = Set(state.links.map(\.cloudIdentifier))
+            let added = found.values.filter { !known.contains($0.cloudIdentifier) }.map(\.photo)
+            if !added.isEmpty { state.links = Self.ordered(state.links + added) }
+            return state.links.filter { found[$0.key] == nil }
+        }
+        for photo in unrecorded { try? writeRecord(of: photo) }
+    }
+
+    /// Asks Photos which links are in this device's library, keeps the local identifier of those
+    /// linked on another device, and notes the rest as missing.
+    private func findInLibrary() {
+        let links = links
+        guard !links.isEmpty, let found = source.find(links) else { return }
+        state.withLock { state in
+            state.missing = Set(links.map(\.cloudIdentifier).filter { found[$0] == nil })
+            for index in state.links.indices {
+                if let local = found[state.links[index].cloudIdentifier] { state.links[index].localIdentifier = local }
+            }
+        }
     }
 
     private static func ordered(_ links: [LinkedPhoto]) -> [LinkedPhoto] {
@@ -205,12 +327,17 @@ public final class LinkedPhotoStore: Sendable {
     }
 
     /// The linked photos as a folder's contents, in their order: whether each has an edit, its
-    /// rating from its XMP sidecar, and whether its original still has to be downloaded. Reads only
-    /// the sidecar folder, never Photos. Blocks on file I/O.
+    /// rating from its XMP sidecar, whether its original still has to be downloaded, and whether
+    /// it is missing from this device's library. Photos linked on another device are added from
+    /// their records. Asks Photos only which photos it has, never for an original. Blocks on file
+    /// I/O and on Photos.
     public func contents() -> FolderContents {
         let directory = sidecarDirectory
         let entries = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        readRecords(in: entries, directory: directory)
+        findInLibrary()
+        let missing = state.withLock(\.missing)
         var byName: [String: [URL]] = [:]
         for entry in entries { byName[entry.lastPathComponent.lowercased(), default: []].append(entry) }
         let photos = links.map { link in
@@ -218,7 +345,7 @@ public final class LinkedPhotoStore: Sendable {
             let xmp = PhotoMetadata.sidecarKeys(for: name, besideRAW: false).flatMap { byName[$0] ?? [] }
             return FolderContents.Photo(name: name, isEdited: byName[(name + ".proof").lowercased()] != nil,
                                         metadata: FolderContents.newestSidecar(of: xmp).flatMap(FolderContents.readSidecar),
-                                        isInCloud: !isDownloaded(link))
+                                        isInCloud: !isDownloaded(link), isMissing: missing.contains(link.cloudIdentifier))
         }
         return FolderContents(subfolders: [], photos: photos)
     }

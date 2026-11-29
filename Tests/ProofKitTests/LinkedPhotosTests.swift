@@ -8,9 +8,31 @@ import Testing
 private final class FakeLibrary: PhotoLibrarySource {
     private let counts = OSAllocatedUnfairLock(initialState: (thumbnails: 0, originals: 0))
     let originalBytes: Int
+    enum Held {
+        /// Every photo it is asked about, by the local identifier it was linked with.
+        case all
+        /// Only these, local identifier by cloud identifier.
+        case only([String: String])
+        /// Proof isn't allowed to see the library.
+        case notAllowed
+    }
+
+    private let held = OSAllocatedUnfairLock(initialState: Held.all)
 
     init(originalBytes: Int = 1000) {
         self.originalBytes = originalBytes
+    }
+
+    func hold(_ photos: Held) {
+        held.withLock { $0 = photos }
+    }
+
+    func find(_ linked: [LinkedPhoto]) -> [String: String]? {
+        switch held.withLock({ $0 }) {
+        case .all: Dictionary(linked.map { ($0.cloudIdentifier, $0.localIdentifier) }, uniquingKeysWith: { a, _ in a })
+        case .only(let photos): photos.filter { cloud, _ in linked.contains { $0.cloudIdentifier == cloud } }
+        case .notAllowed: nil
+        }
     }
 
     var thumbnailRequests: Int { counts.withLock(\.thumbnails) }
@@ -86,7 +108,8 @@ struct LinkedPhotosTests {
         try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: original)
         try XMPSidecar.save(PhotoMetadata(rating: 2, flag: .unflagged), for: store.originalURL(of: heic))
 
-        let sidecars = Set(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Sidecars").path))
+        let sidecars = Set(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Sidecars").path)
+            .filter { !$0.hasSuffix(".link") })
         let base = (raw.name as NSString).deletingPathExtension
         #expect(sidecars == [raw.name + ".proof", base + ".xmp", heic.name + ".xmp"])
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Originals").path))
@@ -180,5 +203,58 @@ struct LinkedPhotosTests {
         #expect(!store.isDownloaded(raw))
         #expect(store.isDownloaded(heic))
         #expect(store.isDownloaded(third))
+    }
+
+    // MARK: Other devices
+
+    /// Another device signed in to the same iCloud account: its own list of links, empty, and the
+    /// same sidecar folder.
+    private func otherDevice(_ library: FakeLibrary) -> LinkedPhotoStore {
+        LinkedPhotoStore(storeURL: root.appendingPathComponent("other.json"),
+                         originalsDirectory: root.appendingPathComponent("Other Originals"),
+                         sidecarDirectory: root.appendingPathComponent("Sidecars"), source: library)
+    }
+
+    @Test("Photos linked on one device are listed on another, by their records in the sidecar folder")
+    func linkedElsewhere() throws {
+        try store.link([raw, heic])
+        try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .unflagged), for: store.originalURL(of: raw))
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Sidecars").path)
+        #expect(names.filter { $0.hasSuffix(".link") }.sorted() == [heic, raw].map { $0.key + ".link" }.sorted())
+
+        let library = FakeLibrary()
+        library.hold(.only([raw.cloudIdentifier: "Mac/raw", heic.cloudIdentifier: "Mac/heic"]))
+        let other = otherDevice(library)
+        let contents = other.contents()
+        #expect(contents.photos.map(\.name) == [heic.name, raw.name])
+        #expect(contents.photos.last?.metadata?.rating == 4)
+        #expect(contents.photos.allSatisfy { !$0.isMissing })
+        #expect(other.link(named: raw.name)?.originalName == "L1000725.DNG")
+        #expect(other.link(named: raw.name)?.localIdentifier == "Mac/raw")
+    }
+
+    @Test("Links saved before records were kept get their records when listed")
+    func recordsForEarlierLinks() throws {
+        try store.link([raw])
+        let record = root.appendingPathComponent("Sidecars/\(raw.key).link")
+        try FileManager.default.removeItem(at: record)
+        _ = makeStore().contents()
+        let data = try Data(contentsOf: record)
+        #expect(try LinkRecord.decoder.decode(LinkRecord.self, from: data) == LinkRecord(raw))
+    }
+
+    @Test("A photo linked on another device that isn't in this library shows as missing, and isn't downloaded")
+    func missingPhoto() async throws {
+        try store.link([raw, heic])
+        let library = FakeLibrary()
+        library.hold(.notAllowed)
+        let other = otherDevice(library)
+        #expect(other.contents().photos.allSatisfy { !$0.isMissing })
+
+        library.hold(.only([heic.cloudIdentifier: "Mac/heic"]))
+        let photos = other.contents().photos
+        #expect(photos.first { $0.name == raw.name }?.isMissing == true)
+        #expect(photos.first { $0.name == heic.name }?.isMissing == false)
+        #expect(other.link(named: raw.name).map(other.isMissing) == true)
     }
 }
