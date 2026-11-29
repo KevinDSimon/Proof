@@ -394,8 +394,10 @@ public final class Library {
                 return folder
             }.value
             linkedPhotos.useSidecarDirectory(folder)
+            isSidecarFolderKnown = true
             await load(LinkedPhotoStore.folder, force: true)
             if selection?.isAcrossFolders == true { readAllPhotos() }
+            linkSharedPhotos()
         }
     }
 
@@ -2290,6 +2292,7 @@ public final class Library {
 
     private func becameActive() {
         recheckLocations()
+        linkSharedPhotos()
         // Folders that aren't watched: those on network volumes, and on iOS every folder.
         reload(contents.keys.filter { !FolderWatcher.reportsChanges || networkLocations.contains($0.locationID) })
     }
@@ -2384,14 +2387,42 @@ public final class Library {
     /// library, and shows Photos Library. Access to the library is asked for the first time. A photo
     /// Proof isn't allowed to see, or in a format it doesn't edit, is left out and the person is told.
     public func linkPhotos(_ identifiers: [String]) async {
-        guard !identifiers.isEmpty, let linkedPhotos else { return }
+        guard !identifiers.isEmpty else { return }
+        await link { PhotosLink.photos(for: identifiers) }
+    }
+
+    /// Whether linked photos' sidecar folder is known yet (`useCloudSidecarFolder`). Shared photos
+    /// wait for it, so none of their sidecars is written to the wrong folder.
+    private var isSidecarFolderKnown = false
+
+    /// Links the photos shared to Proof from the Photos app's share sheet since it was last active
+    /// (#351). The share extension noted each one's file name and capture time, by which it is
+    /// found in the library; one that can't be found is reported.
+    private func linkSharedPhotos() {
+        guard isSidecarFolderKnown, let inbox = SharedPhotoInbox.directory else { return }
+        Task {
+            let shared = await Task.detached { SharedPhotoInbox.take(from: inbox) }.value
+            guard !shared.isEmpty else { return }
+            await link {
+                let matched = PhotosLink.identifiers(matching: shared)
+                var found = PhotosLink.photos(for: matched)
+                found.unmatched = shared.count - matched.count
+                return found
+            }
+        }
+    }
+
+    /// Asks for access to the Photos library the first time, then links what `find` finds, shows
+    /// Photos Library and says what was left out.
+    private func link(_ find: @escaping @Sendable () -> PhotosLink.Found) async {
+        guard let linkedPhotos else { return }
         let access = await PhotosLink.requestAccess()
         guard access == .authorized || access == .limited else {
             linkNotice = LinkNotice(title: "Proof isn't allowed to see your photos",
                                     message: "You can allow it in Settings › Apps › Proof › Photos.")
             return
         }
-        let found = await Task.detached { PhotosLink.photos(for: identifiers) }.value
+        let found = await Task.detached { find() }.value
         do {
             try linkedPhotos.link(found.photos)
         } catch {
@@ -2404,8 +2435,19 @@ public final class Library {
     }
 
     static func notice(for found: PhotosLink.Found, limited: Bool) -> LinkNotice? {
-        let picked = found.photos.count + found.unavailable + found.unsupported
+        let picked = found.photos.count + found.unavailable + found.unsupported + found.unmatched
         func count(_ n: Int) -> String { picked == 1 ? "this photo" : n == 1 ? "1 photo" : "\(n) photos" }
+        // Under Limited access a shared photo that isn't found may be one Proof isn't allowed to see.
+        if found.unavailable + found.unmatched > 0, limited {
+            let missing = found.unavailable + found.unmatched
+            return LinkNotice(title: "Proof can't see \(count(missing))",
+                              message: "You allowed Proof to see only some of your photos. Allow it to see more, then add \(missing == 1 ? "it" : "them") again.",
+                              offersMorePhotos: true)
+        }
+        if found.unmatched > 0 {
+            return LinkNotice(title: "Proof couldn't find \(count(found.unmatched)) in your library",
+                              message: "Add \(found.unmatched == 1 ? "it" : "them") with Add from Photos… instead.")
+        }
         if found.unavailable > 0, limited {
             return LinkNotice(title: "Proof can't see \(count(found.unavailable))",
                               message: "You allowed Proof to see only some of your photos. Allow it to see more, then add \(found.unavailable == 1 ? "it" : "them") again.",
