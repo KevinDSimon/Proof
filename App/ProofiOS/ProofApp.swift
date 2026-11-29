@@ -39,6 +39,7 @@ struct ContentView: View {
         .modifier(EditsCopiedConfirmation(library: library))
         // Inside the folder picker's view: two presentations on one view can keep one from opening.
         .revertConfirmation(library)
+        .removalConfirmation(library)
         .fileImporter(isPresented: $library.isChoosingFolder, allowedContentTypes: [.folder],
                       allowsMultipleSelection: library.folderPickerAllowsSeveral) { result in
             switch result {
@@ -223,6 +224,12 @@ struct ContentView: View {
                 // to every photo selected.
                 Button("Paste Edits", systemImage: "doc.on.clipboard") { library.pasteSettings(to: photos) }
                     .disabled(library.copiedSettings == nil || !photos.contains(where: \.isEditable))
+                // Trailing, as Delete in Photos, where only linked photos are listed.
+                if library.selection == .folder(LinkedPhotoStore.folder) {
+                    Spacer()
+                    Button("Remove", systemImage: "trash") { library.requestRemoval(of: photos) }
+                        .disabled(!library.canRemoveFromProof(photos))
+                }
             }
         } else if library.selection != nil, !library.isEditing {
             ToolbarItem {

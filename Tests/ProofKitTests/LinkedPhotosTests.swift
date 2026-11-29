@@ -6,7 +6,9 @@ import Testing
 
 /// Stands in for PhotoKit, counting what is asked of it.
 private final class FakeLibrary: PhotoLibrarySource {
-    private let counts = OSAllocatedUnfairLock(initialState: (thumbnails: 0, originals: 0))
+    private let counts = OSAllocatedUnfairLock(initialState: (thumbnails: 0, originals: 0, deletes: [[String]]()))
+    /// The person declines the system's alert to delete photos.
+    let declinesDelete = OSAllocatedUnfairLock(initialState: false)
     let originalBytes: Int
     enum Held {
         /// Every photo it is asked about, by the local identifier it was linked with.
@@ -37,6 +39,15 @@ private final class FakeLibrary: PhotoLibrarySource {
 
     var thumbnailRequests: Int { counts.withLock(\.thumbnails) }
     var originalRequests: Int { counts.withLock(\.originals) }
+    /// The cloud identifiers of the photos in each request to delete.
+    var deleteRequests: [[String]] { counts.withLock(\.deletes) }
+
+    struct Declined: Error {}
+
+    func delete(_ photos: [LinkedPhoto]) async throws {
+        counts.withLock { $0.deletes.append(photos.map(\.cloudIdentifier)) }
+        if declinesDelete.withLock({ $0 }) { throw Declined() }
+    }
 
     func thumbnail(of photo: LinkedPhoto, maxPixelSize: Int) async -> CGImage? {
         counts.withLock { $0.thumbnails += 1 }
@@ -79,7 +90,16 @@ struct LinkedPhotosTests {
         LinkedPhotoStore(storeURL: root.appendingPathComponent("linked.json"),
                          originalsDirectory: root.appendingPathComponent("Originals"),
                          sidecarDirectory: root.appendingPathComponent("Sidecars"), source: library,
-                         maxOriginalBytes: maxOriginalBytes)
+                         maxOriginalBytes: maxOriginalBytes, trash: trash(in: root))
+    }
+
+    /// Moves a removed sidecar into the test's own Trash folder, never the Mac's.
+    fileprivate static func trash(in root: URL) -> @Sendable (URL) throws -> Void {
+        { url in
+            let trash = root.appendingPathComponent("Trash")
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(url.lastPathComponent))
+        }
     }
 
     // MARK: Naming
@@ -212,7 +232,8 @@ struct LinkedPhotosTests {
     private func otherDevice(_ library: FakeLibrary) -> LinkedPhotoStore {
         LinkedPhotoStore(storeURL: root.appendingPathComponent("other.json"),
                          originalsDirectory: root.appendingPathComponent("Other Originals"),
-                         sidecarDirectory: root.appendingPathComponent("Sidecars"), source: library)
+                         sidecarDirectory: root.appendingPathComponent("Sidecars"), source: library,
+                         trash: Self.trash(in: root))
     }
 
     @Test("Photos linked on one device are listed on another, by their records in the sidecar folder")
@@ -256,5 +277,104 @@ struct LinkedPhotosTests {
         #expect(photos.first { $0.name == raw.name }?.isMissing == true)
         #expect(photos.first { $0.name == heic.name }?.isMissing == false)
         #expect(other.link(named: raw.name).map(other.isMissing) == true)
+    }
+
+    // MARK: Removing
+
+    private func sidecarNames() throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Sidecars").path)
+            .filter { !$0.hasSuffix(".link") })
+    }
+
+    private func record(of photo: LinkedPhoto) throws -> LinkRecord {
+        try LinkRecord.decoder.decode(LinkRecord.self, from: Data(contentsOf: root.appendingPathComponent("Sidecars/\(photo.key).link")))
+    }
+
+    @Test("Remove from Proof unlinks the photo and moves its sidecars to the Trash, never deleting it in Photos")
+    func removeFromProof() async throws {
+        try store.link([raw, heic])
+        var recipe = EditRecipe()
+        recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        try Sidecar.save(recipe, for: store.originalURL(of: raw), over: nil)
+        try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: store.originalURL(of: raw))
+        try XMPSidecar.save(PhotoMetadata(rating: 2, flag: .unflagged), for: store.originalURL(of: heic))
+        #expect(await store.download(raw))
+
+        let removal = try store.remove([raw])
+        #expect(library.deleteRequests.isEmpty)
+        #expect(store.links == [heic])
+        #expect(makeStore().links == [heic])
+        #expect(try sidecarNames() == [heic.name + ".xmp"])
+        let trashed = Set(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Trash").path))
+        #expect(trashed == [raw.name + ".proof", raw.key + ".xmp"])
+        #expect(!store.isDownloaded(raw))
+        #expect(try record(of: raw).isRemoved == true)
+        #expect(removal.photos == [raw])
+        #expect(store.contents().photos.map(\.name) == [heic.name])
+    }
+
+    @Test("Undo puts a removed photo back with its edit and rating")
+    func undoRemove() throws {
+        try store.link([raw])
+        try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: store.originalURL(of: raw))
+        let removal = try store.remove([raw])
+        try store.restore(removal)
+        #expect(store.links == [raw])
+        #expect(try record(of: raw).isRemoved == nil)
+        #expect(store.contents().photos.first?.metadata?.rating == 4)
+        #expect(library.deleteRequests.isEmpty)
+    }
+
+    @Test("A photo removed on one device is removed on the others, and can be linked again")
+    func removedElsewhere() throws {
+        try store.link([raw, heic])
+        let other = otherDevice(FakeLibrary())
+        #expect(other.contents().photos.count == 2)
+
+        try store.remove([raw])
+        #expect(other.contents().photos.map(\.name) == [heic.name])
+        #expect(other.links.map(\.cloudIdentifier) == [heic.cloudIdentifier])
+        #expect(try record(of: raw).isRemoved == true)
+
+        try other.link([raw])
+        #expect(try record(of: raw).isRemoved == nil)
+        #expect(store.contents().photos.map(\.name) == [heic.name, raw.name])
+    }
+
+    @Test("Delete from Photos deletes the photos there, then removes them from Proof; declining changes nothing")
+    func deleteFromPhotos() async throws {
+        try store.link([raw, heic])
+        library.declinesDelete.withLock { $0 = true }
+        await #expect(throws: FakeLibrary.Declined.self) { try await store.deleteFromLibrary([raw]) }
+        #expect(store.links == [heic, raw])
+
+        library.declinesDelete.withLock { $0 = false }
+        try await store.deleteFromLibrary([raw])
+        #expect(library.deleteRequests == [[raw.cloudIdentifier], [raw.cloudIdentifier]])
+        #expect(store.links == [heic])
+    }
+
+    @Test("A photo missing from the library keeps its sidecars until it is removed, and isn't asked to be deleted")
+    func removeMissing() async throws {
+        try store.link([raw, heic])
+        try XMPSidecar.save(PhotoMetadata(rating: 3, flag: .unflagged), for: store.originalURL(of: raw))
+        library.hold(.only([heic.cloudIdentifier: heic.localIdentifier]))
+        #expect(store.contents().photos.first { $0.name == raw.name }?.isMissing == true)
+        #expect(try sidecarNames() == [raw.key + ".xmp"])
+
+        try await store.deleteFromLibrary([raw])
+        #expect(library.deleteRequests.isEmpty)
+        #expect(store.links == [heic])
+        #expect(try sidecarNames().isEmpty)
+    }
+
+    @Test("A link record written before photos could be removed reads as linked")
+    func recordWithoutRemoved() throws {
+        let json = #"{ "cloudIdentifier" : "C3D4:001:XyZ", "originalName" : "IMG_0042.HEIC" }"#
+        let record = try LinkRecord.decoder.decode(LinkRecord.self, from: Data(json.utf8))
+        #expect(record.isRemoved == nil)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Sidecars"), withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: root.appendingPathComponent("Sidecars/\(heic.key).link"))
+        #expect(store.contents().photos.map(\.name) == [heic.name])
     }
 }

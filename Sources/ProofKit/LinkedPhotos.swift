@@ -84,22 +84,33 @@ public protocol PhotoLibrarySource: Sendable {
     /// for those found there. `nil` while Proof isn't allowed to see the library, when no photo
     /// can be said to be missing. Blocks while the library is read.
     func find(_ photos: [LinkedPhoto]) -> [String: String]?
+    /// Deletes those of `photos` found in this device's library, after the system's own alert,
+    /// into Recently Deleted. Throws when the person doesn't allow it.
+    func delete(_ photos: [LinkedPhoto]) async throws
 }
 
 /// What the sidecar folder keeps of a linked photo, so every device signed in to the same iCloud
 /// account lists it (#345): `<key>.link`, beside its sidecars. The local identifier differs on
-/// each device, so it isn't kept.
+/// each device, so it isn't kept. A photo removed from Proof keeps its record, marked removed, so
+/// other devices remove it too rather than write its record again (#347).
 struct LinkRecord: Codable, Equatable {
     static let pathExtension = "link"
 
     var cloudIdentifier: String
     var originalName: String
     var creationDate: Date?
+    var isRemoved: Bool?
 
-    init(_ photo: LinkedPhoto) {
+    init(_ photo: LinkedPhoto, isRemoved: Bool? = nil) {
         cloudIdentifier = photo.cloudIdentifier
         originalName = photo.originalName
         creationDate = photo.creationDate
+        self.isRemoved = isRemoved
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case cloudIdentifier, originalName, creationDate
+        case isRemoved = "removed"
     }
 
     var photo: LinkedPhoto {
@@ -149,6 +160,7 @@ public final class LinkedPhotoStore: Sendable {
     public let maxOriginalBytes: Int
     private let storeURL: URL
     private let source: any PhotoLibrarySource
+    private let trash: @Sendable (URL) throws -> Void
     private let state: OSAllocatedUnfairLock<State>
 
     private struct State {
@@ -160,9 +172,12 @@ public final class LinkedPhotoStore: Sendable {
 
     /// Reads the links saved at `storeURL`. Sidecars go in `sidecarDirectory` until
     /// `useSidecarDirectory(_:)` says otherwise.
+    /// `trash` moves a removed photo's sidecar to the Trash; tests keep theirs out of it.
     public init(storeURL: URL, originalsDirectory: URL, sidecarDirectory: URL, source: any PhotoLibrarySource,
-                maxOriginalBytes: Int = LinkedPhotoStore.defaultMaxOriginalBytes) {
+                maxOriginalBytes: Int = LinkedPhotoStore.defaultMaxOriginalBytes,
+                trash: @escaping @Sendable (URL) throws -> Void = LinkedPhotoStore.moveToTrash) {
         self.storeURL = storeURL
+        self.trash = trash
         self.originalsDirectory = originalsDirectory
         self.source = source
         self.maxOriginalBytes = maxOriginalBytes
@@ -196,8 +211,7 @@ public final class LinkedPhotoStore: Sendable {
             return (added, state.links)
         }
         guard !added.isEmpty else { return [] }
-        try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(all).write(to: storeURL, options: .atomic)
+        try save(all)
         try FileManager.default.createDirectory(at: sidecarDirectory, withIntermediateDirectories: true)
         for photo in added { try writeRecord(of: photo) }
         state.withLock { $0.missing.subtract(added.map(\.cloudIdentifier)) }
@@ -210,36 +224,135 @@ public final class LinkedPhotoStore: Sendable {
         state.withLock { $0.missing.contains(photo.cloudIdentifier) }
     }
 
+    private func save(_ links: [LinkedPhoto]) throws {
+        try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(links).write(to: storeURL, options: .atomic)
+    }
+
+    // MARK: Removing
+
+    /// What `remove(_:)` took away, which `restore(_:)` puts back.
+    public struct Removal: Sendable {
+        public let photos: [LinkedPhoto]
+        /// The contents of each photo's sidecars, by file name, as they were when removed.
+        let sidecars: [String: Data]
+    }
+
+    /// Unlinks `photos`, marks their records removed so other devices unlink them too, and moves
+    /// their sidecars to the Trash. Nothing is changed in Photos. Blocks on file I/O.
+    @discardableResult
+    public func remove(_ photos: [LinkedPhoto]) throws -> Removal {
+        let removed = Set(photos.map(\.cloudIdentifier))
+        let remaining = state.withLock { state in
+            state.links.removeAll { removed.contains($0.cloudIdentifier) }
+            state.missing.subtract(removed)
+            return state.links
+        }
+        try save(remaining)
+        let manager = FileManager.default
+        let entries = (try? manager.contentsOfDirectory(at: sidecarDirectory, includingPropertiesForKeys: nil)) ?? []
+        var sidecars: [String: Data] = [:]
+        for photo in photos {
+            try writeRecord(of: photo, isRemoved: true)
+            let names = Set(Self.sidecarNames(of: photo))
+            for entry in entries where names.contains(entry.lastPathComponent.lowercased()) {
+                if let data = Self.read(entry) { sidecars[entry.lastPathComponent] = data }
+                try trash(entry)
+            }
+            try? manager.removeItem(at: originalURL(of: photo).deletingLastPathComponent())
+        }
+        return Removal(photos: photos, sidecars: sidecars)
+    }
+
+    /// Deletes `photos` from Photos after the system's own alert, then removes them from Proof as
+    /// `remove(_:)` does. When the person doesn't allow it, throws and changes nothing. Photos
+    /// already missing from this device's library are only removed from Proof.
+    public func deleteFromLibrary(_ photos: [LinkedPhoto]) async throws {
+        let present = photos.filter { !isMissing($0) }
+        if !present.isEmpty { try await source.delete(present) }
+        try remove(photos)
+    }
+
+    /// Undo for `remove(_:)`: links the photos again and writes back their records and sidecars,
+    /// never over a sidecar written since. Blocks on file I/O.
+    public func restore(_ removal: Removal) throws {
+        let all = state.withLock { state in
+            let known = Set(state.links.map(\.cloudIdentifier))
+            state.links = Self.ordered(state.links + removal.photos.filter { !known.contains($0.cloudIdentifier) })
+            return state.links
+        }
+        try save(all)
+        let manager = FileManager.default
+        try manager.createDirectory(at: sidecarDirectory, withIntermediateDirectories: true)
+        for photo in removal.photos { try writeRecord(of: photo) }
+        for (name, data) in removal.sidecars {
+            let url = sidecarDirectory.appendingPathComponent(name)
+            guard !manager.fileExists(atPath: url.path) else { continue }
+            try Self.write(data, to: url)
+        }
+    }
+
+    /// The names of the photo's `.proof` and `.xmp` sidecars, lowercased.
+    private static func sidecarNames(of photo: LinkedPhoto) -> [String] {
+        [(photo.name + ".proof").lowercased()] + PhotoMetadata.sidecarKeys(for: photo.name, besideRAW: false)
+    }
+
+    /// Moves the file to the Trash with `NSFileCoordinator`, or deletes it where there is no
+    /// Trash to move it to.
+    @Sendable public static func moveToTrash(_ url: URL) throws {
+        var coordinationError: NSError?
+        var trashError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forDeleting,
+                                                         error: &coordinationError) { url in
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            } catch CocoaError.fileNoSuchFile {
+            } catch {
+                do { try FileManager.default.removeItem(at: url) } catch { trashError = error }
+            }
+        }
+        if let error = coordinationError ?? trashError { throw error }
+    }
+
     // MARK: Records
 
     private func recordURL(of photo: LinkedPhoto, in directory: URL) -> URL {
         directory.appendingPathComponent(photo.key + "." + LinkRecord.pathExtension)
     }
 
-    /// Writes the photo's `LinkRecord` with `NSFileCoordinator`, as a sidecar is written.
-    private func writeRecord(of photo: LinkedPhoto) throws {
-        let data = try LinkRecord.encoder.encode(LinkRecord(photo))
+    /// Writes the photo's `LinkRecord`.
+    private func writeRecord(of photo: LinkedPhoto, isRemoved: Bool? = nil) throws {
+        try Self.write(LinkRecord.encoder.encode(LinkRecord(photo, isRemoved: isRemoved)),
+                       to: recordURL(of: photo, in: sidecarDirectory))
+    }
+
+    private static func readRecord(at url: URL) -> LinkRecord? {
+        read(url).flatMap { try? LinkRecord.decoder.decode(LinkRecord.self, from: $0) }
+    }
+
+    /// Writes a file in the sidecar folder with `NSFileCoordinator`, as a sidecar is written.
+    private static func write(_ data: Data, to url: URL) throws {
         var coordinationError: NSError?
         var writeError: Error?
-        NSFileCoordinator(filePresenter: nil).coordinate(
-            writingItemAt: recordURL(of: photo, in: sidecarDirectory), options: .forReplacing,
-            error: &coordinationError) { url in
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing,
+                                                         error: &coordinationError) { url in
             do { try data.write(to: url, options: .atomic) } catch { writeError = error }
         }
         if let error = coordinationError ?? writeError { throw error }
     }
 
-    private static func readRecord(at url: URL) -> LinkRecord? {
+    private static func read(_ url: URL) -> Data? {
         var data: Data?
         var error: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { url in
             data = try? Data(contentsOf: url)
         }
-        return data.flatMap { try? LinkRecord.decoder.decode(LinkRecord.self, from: $0) }
+        return data
     }
 
-    /// Adds the photos whose records another device wrote to the sidecar folder, and writes the
-    /// records of links made here that have none, such as those linked before records were kept.
+    /// Adds the photos whose records another device wrote to the sidecar folder, unlinks those
+    /// another device removed, and writes the records of links made here that have none, such as
+    /// those linked before records were kept.
     /// A file iCloud hasn't brought to this device yet is asked for, and read on a later listing.
     /// Blocks on file I/O.
     private func readRecords(in entries: [URL], directory: URL) {
@@ -258,13 +371,19 @@ public final class LinkedPhotoStore: Sendable {
             records[entry.deletingPathExtension().lastPathComponent] = record
         }
         let found = records
-        let unrecorded = state.withLock { state in
+        let (unrecorded, removed, all) = state.withLock { state in
+            let removed = state.links.filter { found[$0.key]?.isRemoved == true }
+            state.links.removeAll { found[$0.key]?.isRemoved == true }
             let known = Set(state.links.map(\.cloudIdentifier))
-            let added = found.values.filter { !known.contains($0.cloudIdentifier) }.map(\.photo)
+            let added = found.values.filter { $0.isRemoved != true && !known.contains($0.cloudIdentifier) }.map(\.photo)
             if !added.isEmpty { state.links = Self.ordered(state.links + added) }
-            return state.links.filter { found[$0.key] == nil }
+            return (state.links.filter { found[$0.key] == nil }, removed, state.links)
         }
         for photo in unrecorded { try? writeRecord(of: photo) }
+        if !removed.isEmpty {
+            try? save(all)
+            for photo in removed { try? manager.removeItem(at: originalURL(of: photo).deletingLastPathComponent()) }
+        }
     }
 
     /// Asks Photos which links are in this device's library, keeps the local identifier of those
