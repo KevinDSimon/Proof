@@ -39,6 +39,12 @@ public struct LibraryPlatform: Sendable {
     /// iOS: names a folder for Info the way the Files app does (`FolderLocation`), as its path is
     /// inside the app's storage (#274). `nil` shows the path, as the Mac does.
     public var folderName: (@MainActor (URL) -> String)?
+    /// A thumbnail of the Photos library photo with the local identifier, at most the size on its
+    /// longer side, for linked photos (decision 0062). PhotoKit hands it over as a UIKit or AppKit
+    /// image. `nil` where Proof doesn't link photos yet.
+    public var photosThumbnail: (@Sendable (_ localIdentifier: String, _ maxPixelSize: Int) async -> CGImage?)?
+    /// With Limited Photos access, shows the system's sheet for choosing more photos Proof may see.
+    public var allowMorePhotos: (@MainActor () -> Void)?
 
     public init(clickModifiers: @escaping @MainActor () -> EventModifiers,
                 beep: @escaping @MainActor () -> Void,
@@ -49,7 +55,9 @@ public struct LibraryPlatform: Sendable {
                 sidewaysDrag: (@MainActor (AnyView, SidewaysDragActions) -> AnyView)? = nil,
                 reducesMotion: @escaping @MainActor () -> Bool = { false },
                 tapSelectsPhoto: @escaping @MainActor () -> Bool = { false },
-                folderName: (@MainActor (URL) -> String)? = nil) {
+                folderName: (@MainActor (URL) -> String)? = nil,
+                photosThumbnail: (@Sendable (_ localIdentifier: String, _ maxPixelSize: Int) async -> CGImage?)? = nil,
+                allowMorePhotos: (@MainActor () -> Void)? = nil) {
         self.clickModifiers = clickModifiers
         self.beep = beep
         self.revealFiles = revealFiles
@@ -60,6 +68,8 @@ public struct LibraryPlatform: Sendable {
         self.reducesMotion = reducesMotion
         self.tapSelectsPhoto = tapSelectsPhoto
         self.folderName = folderName
+        self.photosThumbnail = photosThumbnail
+        self.allowMorePhotos = allowMorePhotos
     }
 }
 

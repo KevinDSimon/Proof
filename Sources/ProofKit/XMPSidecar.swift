@@ -20,6 +20,7 @@ public enum XMPSidecar {
     /// `IMG.xmp` and `IMG.DNG.xmp`, in any capitalization. A JPEG or HEIC beside a RAW of the same
     /// name reads only `IMG.JPG.xmp`. `nil` when there is none. Blocks on file I/O.
     public static func existing(for photo: URL) -> URL? {
+        let photo = SidecarLocation.photoURL(for: photo)
         let folder = photo.deletingLastPathComponent()
         // Listed rather than checked by name, so a sidecar written as `.XMP` keeps its name
         // on disks that ignore case.
@@ -34,7 +35,8 @@ public enum XMPSidecar {
     /// it, and `IMG.JPG.xmp` for a JPEG or HEIC, so a RAW+JPEG pair keeps a rating each
     /// (decision 0049).
     public static func newURL(for photo: URL) -> URL {
-        FolderContents.isRAW(name: photo.lastPathComponent)
+        let photo = SidecarLocation.photoURL(for: photo)
+        return FolderContents.isRAW(name: photo.lastPathComponent)
             ? photo.deletingPathExtension().appendingPathExtension("xmp")
             : photo.appendingPathExtension("xmp")
     }

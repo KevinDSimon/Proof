@@ -1,0 +1,92 @@
+import CoreGraphics
+import Photos
+import ProofKit
+
+/// Linking photos from the Photos library through PhotoKit (decision 0062).
+enum PhotosLink {
+    /// What became of the photos picked to link.
+    struct Found: Sendable {
+        var photos: [LinkedPhoto] = []
+        /// Picked, but outside the photos Proof is allowed to see, or no longer in the library.
+        var unavailable = 0
+        /// In a format Proof doesn't list, such as PNG or a video.
+        var unsupported = 0
+    }
+
+    /// Asks for access to the Photos library the first time; afterwards returns what was allowed.
+    static func requestAccess() async -> PHAuthorizationStatus {
+        await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+    }
+
+    /// The photos with `identifiers`, in their order, with the original each uses. Blocks while
+    /// PhotoKit reads the library, so call it off the main thread.
+    static func photos(for identifiers: [String]) -> Found {
+        var assets: [String: PHAsset] = [:]
+        PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil).enumerateObjects { asset, _, _ in
+            assets[asset.localIdentifier] = asset
+        }
+        let cloud = PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: Array(assets.keys))
+        var found = Found()
+        for identifier in identifiers {
+            guard let asset = assets[identifier], case .success(let cloudIdentifier)? = cloud[identifier] else {
+                found.unavailable += 1
+                continue
+            }
+            guard let original = LinkedPhoto.original(among: resources(of: asset)) else {
+                found.unsupported += 1
+                continue
+            }
+            found.photos.append(LinkedPhoto(localIdentifier: identifier, cloudIdentifier: cloudIdentifier.stringValue,
+                                            originalName: original.fileName, creationDate: asset.creationDate))
+        }
+        return found
+    }
+
+    private static func resources(of asset: PHAsset) -> [LinkedPhoto.Resource] {
+        PHAssetResource.assetResources(for: asset).map { resource in
+            let kind: LinkedPhoto.Resource.Kind = switch resource.type {
+            case .photo: .photo
+            case .alternatePhoto: .alternatePhoto
+            default: .other
+            }
+            return LinkedPhoto.Resource(kind: kind, fileName: resource.originalFilename)
+        }
+    }
+
+    /// The photo on this device: by its local identifier, or by its cloud identifier when it was
+    /// linked on another device.
+    static func asset(of photo: LinkedPhoto) -> PHAsset? {
+        if let asset = PHAsset.fetchAssets(withLocalIdentifiers: [photo.localIdentifier], options: nil).firstObject {
+            return asset
+        }
+        let cloudIdentifier = PHCloudIdentifier(stringValue: photo.cloudIdentifier)
+        guard case .success(let local)? = PHPhotoLibrary.shared().localIdentifierMappings(for: [cloudIdentifier])[cloudIdentifier]
+        else { return nil }
+        return PHAsset.fetchAssets(withLocalIdentifiers: [local], options: nil).firstObject
+    }
+}
+
+/// PhotoKit as the source of linked photos' thumbnails and originals. Turning a thumbnail into a
+/// `CGImage` needs UIKit or AppKit, so each app makes it (`LibraryPlatform.photosThumbnail`).
+struct PhotosLibrarySource: PhotoLibrarySource {
+    enum SourceError: Error {
+        case notFound
+    }
+
+    let makeThumbnail: (@Sendable (_ localIdentifier: String, _ maxPixelSize: Int) async -> CGImage?)?
+
+    func thumbnail(of photo: LinkedPhoto, maxPixelSize: Int) async -> CGImage? {
+        guard let makeThumbnail, let asset = PhotosLink.asset(of: photo) else { return nil }
+        return await makeThumbnail(asset.localIdentifier, maxPixelSize)
+    }
+
+    func writeOriginal(of photo: LinkedPhoto, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard let asset = PhotosLink.asset(of: photo),
+              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.originalFilename == photo.originalName })
+        else { throw SourceError.notFound }
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.progressHandler = { progress($0) }
+        try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+    }
+}

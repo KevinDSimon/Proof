@@ -143,8 +143,27 @@ public final class Library {
         return contents[photo.folder]?.photos.first { $0.name == photo.name }?.isInCloud == true
     }
 
+    /// Whether the grid and filmstrip mark a photo as in iCloud and not on this device. A linked
+    /// photo's original may be on the device in Photos, which PhotoKit doesn't say, so it is
+    /// marked only while it downloads.
+    public func showsInCloud(_ photo: ListedPhoto) -> Bool {
+        photo.photo.isInCloud && photo.folder != LinkedPhotoStore.folder
+    }
+
+    /// What Edit shows while the selected photo downloads: where from, and how far it has come
+    /// where that is known.
+    public var selectedDownload: (label: String, progress: Double?) {
+        guard let photo = browse.selectedPhoto, photo.folder == LinkedPhotoStore.folder else {
+            return ("Downloading from iCloud…", nil)
+        }
+        return ("Downloading from Photos…", downloadProgress[photo] ?? 0)
+    }
+
     /// Photos in iCloud being downloaded because they were opened.
     public private(set) var downloadingPhotos: Set<PhotoReference> = []
+    /// How far the download of each of `downloadingPhotos` has come, from 0 to 1, where the
+    /// system reports it: for linked photos, from Photos.
+    public private(set) var downloadProgress: [PhotoReference: Double] = [:]
 
     /// Downloads the opened photo if it is in iCloud and not on this device, and the photos before
     /// and after it, so moving to them is quick. No other photo is downloaded (decision 0050).
@@ -165,12 +184,30 @@ public final class Library {
               let url = url(ofPhoto: photo.name, in: photo.folder) else { return }
         downloadingPhotos.insert(photo)
         Task {
-            let downloaded = await CloudDownload.download(url)
+            let downloaded = await CloudDownload.download(url) { fraction in
+                Task { @MainActor [weak self] in
+                    guard let self, downloadingPhotos.contains(photo) else { return }
+                    downloadProgress[photo] = fraction
+                }
+            }
             downloadingPhotos.remove(photo)
-            if downloaded {
+            downloadProgress[photo] = nil
+            if downloaded, photo.folder == LinkedPhotoStore.folder {
+                await load(photo.folder, force: true)
+                // Edit waited for the original to read the camera's profiles and lens.
+                // The edit was read before the original was here, without the crop or perspective
+                // its camera saved; read it again unless it has been changed or saved since.
+                if let edit = edits[photo], edit.sidecar == nil, edit.unsaved == nil,
+                   edit.recipe == edit.cameraEdit, edit.history.recipe == edit.cameraEdit {
+                    edits[photo] = nil
+                }
+                if browse.selectedPhoto == photo { openSelectedEdit() }
+            } else if downloaded {
                 refresh(photo.folder)
             } else if reportingFailure {
-                errorMessage = "“\(photo.name)” couldn't be downloaded from iCloud."
+                errorMessage = photo.folder == LinkedPhotoStore.folder
+                    ? "“\(displayName(of: photo))” couldn't be downloaded from Photos."
+                    : "“\(displayName(of: photo))” couldn't be downloaded from iCloud."
             }
         }
     }
@@ -275,6 +312,8 @@ public final class Library {
     }
 
     private let fileAccess: FileAccess?
+    /// Photos linked from the Photos library (decision 0062). `nil` if its folders couldn't be made.
+    public let linkedPhotos: LinkedPhotoStore?
     /// Saved export destinations (decision 0032). `nil` if their file couldn't be read.
     public let exportDestinations: ExportDestinations?
     private var metadataTask: Task<Void, Never>?
@@ -316,6 +355,7 @@ public final class Library {
             try? ExportDestinations(storeURL: URL.applicationSupportDirectory
                 .appendingPathComponent("Proof/export-destinations.json"), fileAccess: $0)
         }
+        linkedPhotos = Self.makeLinkedPhotoStore(platform: platform)
         refreshLocations()
         looks.openFolder = platform.openFolder
         observeSystem()
@@ -324,6 +364,38 @@ public final class Library {
         selection = UserDefaults.standard.data(forKey: Self.selectionKey).flatMap { data in
             (try? JSONDecoder().decode(SidebarItem.self, from: data))
                 ?? (try? JSONDecoder().decode(FileReference.self, from: data)).map(SidebarItem.folder)
+        }
+        useCloudSidecarFolder()
+    }
+
+    private static func makeLinkedPhotoStore(platform: LibraryPlatform) -> LinkedPhotoStore {
+        let support = URL.applicationSupportDirectory.appendingPathComponent("Proof")
+        let store = LinkedPhotoStore(
+            storeURL: support.appendingPathComponent("linked-photos.json"),
+            originalsDirectory: URL.cachesDirectory.appendingPathComponent("Proof/Linked Originals", isDirectory: true),
+            sidecarDirectory: support.appendingPathComponent("Photos Library", isDirectory: true),
+            source: PhotosLibrarySource(makeThumbnail: platform.photosThumbnail))
+        store.register()
+        return store
+    }
+
+    /// Finds Proof's iCloud container off the main thread, as the system asks, and keeps linked
+    /// photos' sidecars there; without iCloud they stay in Application Support on this device.
+    /// Linked photos are listed only once the folder is known, so no sidecar is written to the
+    /// wrong one.
+    private func useCloudSidecarFolder() {
+        guard let linkedPhotos else { return }
+        Task {
+            let folder = await Task.detached {
+                let cloud = FileManager.default.url(forUbiquityContainerIdentifier: nil)?
+                    .appendingPathComponent("Documents/Photos Library", isDirectory: true)
+                let folder = cloud ?? linkedPhotos.sidecarDirectory
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                return folder
+            }.value
+            linkedPhotos.useSidecarDirectory(folder)
+            await load(LinkedPhotoStore.folder, force: true)
+            if selection?.isAcrossFolders == true { readAllPhotos() }
         }
     }
 
@@ -357,8 +429,10 @@ public final class Library {
         }
     }
 
+    /// Linked photos first, as the Photos Library row is above the saved folders.
     private var allListedPhotos: [ListedPhoto] {
-        availableRoots.flatMap { ListedPhoto.photos(under: $0, in: contents) }
+        ListedPhoto.photos(of: LinkedPhotoStore.folder, in: contents)
+            + availableRoots.flatMap { ListedPhoto.photos(under: $0, in: contents) }
     }
 
     /// The filter that applies: a filter row's narrowed by the toolbar's, or the toolbar's.
@@ -431,14 +505,19 @@ public final class Library {
         isAvailable(location.id)
     }
 
+    /// Linked photos are always available, though each may have to be downloaded.
     private func isAvailable(_ id: UUID) -> Bool {
-        if case .available = status(of: id) { true } else { false }
+        if id == LinkedPhotoStore.folder.locationID { return true }
+        if case .available = status(of: id) { return true } else { return false }
     }
 
     /// A folder's name as the sidebar shows it: its own name, or the saved location's.
     public func name(of folder: FileReference) -> String {
-        folder.relativePath.last ?? locations.first { $0.id == folder.locationID }?.name ?? ""
+        if folder == LinkedPhotoStore.folder { return Self.photosLibraryName }
+        return folder.relativePath.last ?? locations.first { $0.id == folder.locationID }?.name ?? ""
     }
+
+    public static let photosLibraryName = "Photos Library"
 
     /// The subfolders of `folder`, in Finder's order, once `folder` has been read.
     public func subfolders(of folder: FileReference) -> [FileReference] {
@@ -447,6 +526,7 @@ public final class Library {
 
     /// Where a folder sits under its saved location, as in "NAS › Albums › Coast".
     public func path(of folder: FileReference) -> String {
+        if folder == LinkedPhotoStore.folder { return Self.photosLibraryName }
         let location = locations.first { $0.id == folder.locationID }?.name
         return ([location].compactMap { $0 } + folder.relativePath).joined(separator: " › ")
     }
@@ -456,13 +536,19 @@ public final class Library {
     /// first, and edits whose sidecar changed on disk are reloaded after (decision 0007).
     public func load(_ folder: FileReference, force: Bool = false) async {
         guard force || contents[folder] == nil else { return }
-        guard let fileAccess, let url = fileAccess.url(for: folder) else { return }
-        // Asking for access isn't worth it for relinking, so folders that can't be written are skipped.
-        let canRelink = fileAccess.canWrite(to: url)
-        let read = await Task.detached {
-            if canRelink { _ = try? Sidecar.relink(in: url) }
-            return try? FolderContents.read(at: url)
-        }.value
+        let read: FolderContents?
+        if folder == LinkedPhotoStore.folder {
+            guard let linkedPhotos else { return }
+            read = await Task.detached { linkedPhotos.contents() }.value
+        } else {
+            guard let fileAccess, let url = fileAccess.url(for: folder) else { return }
+            // Asking for access isn't worth it for relinking, so folders that can't be written are skipped.
+            let canRelink = fileAccess.canWrite(to: url)
+            read = await Task.detached {
+                if canRelink { _ = try? Sidecar.relink(in: url) }
+                return try? FolderContents.read(at: url)
+            }.value
+        }
         contents[folder] = (read ?? FolderContents(subfolders: [], photos: [])).keepingMetadata(from: contents[folder])
         if read == nil { unreadable.insert(folder) } else { unreadable.remove(folder) }
         if .folder(folder) == selection {
@@ -501,6 +587,7 @@ public final class Library {
         isReadingAllPhotos = true
         let roots = availableRoots
         allPhotosTask = Task {
+            await load(LinkedPhotoStore.folder)
             for root in roots { await loadTree(root) }
             guard !Task.isCancelled else { return }
             isReadingAllPhotos = false
@@ -605,7 +692,7 @@ public final class Library {
             await previous?.value
             let result = await Task.detached { try XMPSidecar.save(metadata, for: url) }.result
             if case .failure(let error) = result {
-                errorMessage = "The rating and flag of “\(photo.name)” couldn't be saved. (\(error.localizedDescription))"
+                errorMessage = "The rating and flag of “\(displayName(of: photo))” couldn't be saved. (\(error.localizedDescription))"
             }
         }
     }
@@ -636,7 +723,7 @@ public final class Library {
     public func saveDescription(_ description: PhotoDescription, of photo: PhotoReference) async -> Bool {
         guard let url = url(ofPhoto: photo.name, in: photo.folder) else { return false }
         guard ensureCanWrite(nextTo: url) else {
-            errorMessage = "The description of “\(photo.name)” couldn't be saved, because Proof can't write to its folder yet."
+            errorMessage = "The description of “\(displayName(of: photo))” couldn't be saved, because Proof can't write to its folder yet."
             return false
         }
         let metadata = metadata(of: photo) ?? .unrated
@@ -645,7 +732,7 @@ public final class Library {
             await previous?.value
             let result = await Task.detached { try XMPSidecar.save(description, keeping: metadata, for: url) }.result
             if case .failure(let error) = result {
-                errorMessage = "The description of “\(photo.name)” couldn't be saved. (\(error.localizedDescription))"
+                errorMessage = "The description of “\(displayName(of: photo))” couldn't be saved. (\(error.localizedDescription))"
                 return false
             }
             return true
@@ -980,6 +1067,9 @@ public final class Library {
     private func openSelectedEdit() {
         guard isEditing, let photo = browse.selectedPhoto, photo.isEditable, let url = selectedPhotoURL,
               !openedPhotos.contains(photo), loadEdit(of: photo) else { return }
+        // A linked photo's original isn't on the device until its download ends, which opens it
+        // again to read what the camera recorded.
+        if photo.folder == LinkedPhotoStore.folder, isSelectedPhotoInCloud { return }
         openedPhotos.insert(photo)
         // Off the main thread: it opens the RAW file, which can be slow on a network volume.
         Task {
@@ -1963,8 +2053,8 @@ public final class Library {
         } catch {
             edit.unsaved = .failed
             errorMessage = reverting
-                ? "The edit to “\(photo.name)” couldn't be removed. (\(error.localizedDescription))"
-                : "The edit to “\(photo.name)” couldn't be saved. (\(error.localizedDescription))"
+                ? "The edit to “\(displayName(of: photo))” couldn't be removed. (\(error.localizedDescription))"
+                : "The edit to “\(displayName(of: photo))” couldn't be saved. (\(error.localizedDescription))"
         }
         if let index = contents[photo.folder]?.photos.firstIndex(where: { $0.name == photo.name }) {
             contents[photo.folder]?.photos[index].isEdited = edit.sidecar != nil
@@ -2000,6 +2090,11 @@ public final class Library {
 
     /// The file for a photo listed in `folder`. A saved location that is a single photo is its own folder.
     public func url(ofPhoto name: String, in folder: FileReference) -> URL? {
+        if folder == LinkedPhotoStore.folder {
+            // Where its original is kept once downloaded. Its sidecars are elsewhere (`SidecarLocation`).
+            guard let linkedPhotos, let photo = linkedPhotos.link(named: name) else { return nil }
+            return linkedPhotos.originalURL(of: photo)
+        }
         guard let fileAccess, let folderURL = fileAccess.url(for: folder) else { return nil }
         let isDirectory = (try? folderURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         guard isDirectory else { return folderURL }
@@ -2011,6 +2106,8 @@ public final class Library {
     /// to grant the photo's saved folder again, once (decision 0007), and this returns `false`;
     /// the caller keeps its change in memory until a later call returns `true`.
     public func ensureCanWrite(nextTo photo: URL) -> Bool {
+        // A linked photo's sidecars are in Proof's own folder.
+        if linkedPhotos?.sidecarPhotoURL(forOriginal: photo) != nil { return true }
         guard let fileAccess else { return false }
         if fileAccess.canWrite(to: photo) { return true }
         // The picker opens by itself once per folder; after that the inspector offers it. A
@@ -2257,6 +2354,77 @@ public final class Library {
             for folder in ordered { await load(folder, force: true) }
             if selection?.isAcrossFolders == true { readAllPhotos() }
         }
+    }
+
+    // MARK: Photos Library
+
+    /// Something to tell the person after picking photos to link (decision 0062).
+    public struct LinkNotice: Equatable {
+        public var title: String
+        public var message: String
+        /// Proof has Limited access, and the system can let it see more photos.
+        public var offersMorePhotos = false
+    }
+
+    public var linkNotice: LinkNotice?
+
+    /// Whether any photos are linked, so the sidebar shows Photos Library.
+    public var hasLinkedPhotos: Bool {
+        contents[LinkedPhotoStore.folder]?.photos.isEmpty == false
+    }
+
+    /// How a photo is named to the person: a linked photo by its original's file name, since its
+    /// name in Proof is made from its cloud identifier.
+    public func displayName(of photo: PhotoReference) -> String {
+        guard photo.folder == LinkedPhotoStore.folder else { return photo.name }
+        return linkedPhotos?.link(named: photo.name)?.originalName ?? photo.name
+    }
+
+    /// Links the photos picked in the system's photo picker, by their identifiers in the Photos
+    /// library, and shows Photos Library. Access to the library is asked for the first time. A photo
+    /// Proof isn't allowed to see, or in a format it doesn't edit, is left out and the person is told.
+    public func linkPhotos(_ identifiers: [String]) async {
+        guard !identifiers.isEmpty, let linkedPhotos else { return }
+        let access = await PhotosLink.requestAccess()
+        guard access == .authorized || access == .limited else {
+            linkNotice = LinkNotice(title: "Proof isn't allowed to see your photos",
+                                    message: "You can allow it in Settings › Apps › Proof › Photos.")
+            return
+        }
+        let found = await Task.detached { PhotosLink.photos(for: identifiers) }.value
+        do {
+            try linkedPhotos.link(found.photos)
+        } catch {
+            errorMessage = "Proof couldn't add the photos. (\(error.localizedDescription))"
+            return
+        }
+        await load(LinkedPhotoStore.folder, force: true)
+        if !found.photos.isEmpty { selection = .folder(LinkedPhotoStore.folder) }
+        linkNotice = Self.notice(for: found, limited: access == .limited)
+    }
+
+    static func notice(for found: PhotosLink.Found, limited: Bool) -> LinkNotice? {
+        let picked = found.photos.count + found.unavailable + found.unsupported
+        func count(_ n: Int) -> String { picked == 1 ? "this photo" : n == 1 ? "1 photo" : "\(n) photos" }
+        if found.unavailable > 0, limited {
+            return LinkNotice(title: "Proof can't see \(count(found.unavailable))",
+                              message: "You allowed Proof to see only some of your photos. Allow it to see more, then add \(found.unavailable == 1 ? "it" : "them") again.",
+                              offersMorePhotos: true)
+        }
+        if found.unavailable > 0 {
+            return LinkNotice(title: "Proof couldn't add \(count(found.unavailable))",
+                              message: "It may have been deleted from your library.")
+        }
+        if found.unsupported > 0 {
+            return LinkNotice(title: "Proof couldn't add \(count(found.unsupported))",
+                              message: "Proof edits RAW, JPEG and HEIC photos. Photos in other formats, such as PNG, aren't added.")
+        }
+        return nil
+    }
+
+    /// With Limited access, the system's sheet for choosing more photos Proof may see.
+    public func allowMorePhotos() {
+        platform.allowMorePhotos?()
     }
 
     private func refreshLocations() {

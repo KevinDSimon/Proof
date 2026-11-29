@@ -273,7 +273,7 @@ public struct ThumbnailGrid: View {
                         .resizable()
                         .scaledToFit()
                         .clipShape(.rect(cornerRadius: SelectionOutline.photoCornerRadius))
-                    .ratingBadges(photo.photo.metadata, isEdited: photo.photo.isEdited, isInCloud: photo.photo.isInCloud,
+                    .ratingBadges(photo.photo.metadata, isEdited: photo.photo.isEdited, isInCloud: library.showsInCloud(photo),
                                   isDownloading: library.downloadingPhotos.contains(photo.id), stack: stack,
                                   isStackOpen: library.isStackOpen(photo.id),
                                   toggleStack: { library.toggleStackAnimated(of: photo.id) }, size: 10)
@@ -310,7 +310,7 @@ public struct ThumbnailGrid: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .aspectRatio(1, contentMode: .fit)
-            Text(photo.name)
+            Text(library.displayName(of: photo.id))
                 .font(.caption)
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 // Two lines at the accessibility text sizes, up to the second of them, where a
@@ -360,10 +360,10 @@ public struct ThumbnailGrid: View {
             cellGlobalFrames[photo.id] = nil
         }
         #endif
-        .help(library.selection?.isAcrossFolders == true ? "\(photo.name) in \(library.path(of: photo.folder))" : photo.name)
+        .help(library.selection?.isAcrossFolders == true ? "\(library.displayName(of: photo.id)) in \(library.path(of: photo.folder))" : library.displayName(of: photo.id))
         .accessibilityElement()
-        .accessibilityLabel(RatingBadges.accessibilityLabel(name: photo.name, metadata: photo.photo.metadata,
-                                                                 isEdited: photo.photo.isEdited, stack: stack, isInCloud: photo.photo.isInCloud))
+        .accessibilityLabel(RatingBadges.accessibilityLabel(name: library.displayName(of: photo.id), metadata: photo.photo.metadata,
+                                                                 isEdited: photo.photo.isEdited, stack: stack, isInCloud: library.showsInCloud(photo)))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: "Edit") {
             library.browse.selectedPhoto = photo.id

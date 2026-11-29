@@ -168,8 +168,8 @@ public struct EditRecipe: Codable, Equatable, Sendable {
 
     /// The sidecar URL for an original photo: the full file name plus `.proof`.
     public static func sidecarURL(for original: URL) -> URL {
-        original.deletingLastPathComponent()
-            .appendingPathComponent(original.lastPathComponent + ".proof")
+        let photo = SidecarLocation.photoURL(for: original)
+        return photo.deletingLastPathComponent().appendingPathComponent(photo.lastPathComponent + ".proof")
     }
 }
 
