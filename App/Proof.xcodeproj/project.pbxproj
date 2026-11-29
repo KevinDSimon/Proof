@@ -13,7 +13,33 @@
 		B10000000000000000000013 /* ProofUI in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000014 /* ProofUI */; };
 		B10000000000000000000023 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* AppIcon.icon */; };
 		B10000000000000000000025 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* Assets.xcassets */; };
+		C10000000000000000000010 /* ProofKit in Frameworks */ = {isa = PBXBuildFile; productRef = C10000000000000000000011 /* ProofKit */; };
+		C10000000000000000000015 /* ProofShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C10000000000000000000020 /* ProofShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000000000000000000061 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000060 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C10000000000000000000050;
+			remoteInfo = ProofShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B10000000000000000000043 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C10000000000000000000015 /* ProofShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000020 /* Proof.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Proof.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -21,6 +47,7 @@
 		B10000000000000000000020 /* Proof.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Proof.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000022 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = Proof/AppIcon.icon; sourceTree = "<group>"; };
 		B10000000000000000000024 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Proof/Assets.xcassets; sourceTree = "<group>"; };
+		C10000000000000000000020 /* ProofShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ProofShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -39,6 +66,14 @@
 			);
 			target = B10000000000000000000050 /* ProofiOS */;
 		};
+		C10000000000000000000031 /* Exceptions for "ProofShare" folder in "ProofShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				ProofShare.entitlements,
+			);
+			target = C10000000000000000000050 /* ProofShare */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -56,6 +91,14 @@
 				B10000000000000000000031 /* Exceptions for "ProofiOS" folder in "ProofiOS" target */,
 			);
 			path = ProofiOS;
+			sourceTree = "<group>";
+		};
+		C10000000000000000000030 /* ProofShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C10000000000000000000031 /* Exceptions for "ProofShare" folder in "ProofShare" target */,
+			);
+			path = ProofShare;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -79,6 +122,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000000000000000040 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000000000000000010 /* ProofKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -87,6 +138,8 @@
 			children = (
 				A10000000000000000000030 /* Proof */,
 				B10000000000000000000030 /* ProofiOS */,
+				C10000000000000000000030 /* ProofShare */,
+				B10000000000000000000022 /* AppIcon.icon */,				B10000000000000000000030 /* ProofiOS */,
 				B10000000000000000000022 /* AppIcon.icon */,
 				B10000000000000000000024 /* Assets.xcassets */,
 				A10000000000000000000021 /* Version.xcconfig */,
@@ -99,6 +152,7 @@
 			children = (
 				A10000000000000000000020 /* Proof.app */,
 				B10000000000000000000020 /* Proof.app */,
+				C10000000000000000000020 /* ProofShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -137,10 +191,12 @@
 				B10000000000000000000041 /* Sources */,
 				B10000000000000000000040 /* Frameworks */,
 				B10000000000000000000042 /* Resources */,
+				B10000000000000000000043 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C10000000000000000000062 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				B10000000000000000000030 /* ProofiOS */,
@@ -153,6 +209,29 @@
 			productName = Proof;
 			productReference = B10000000000000000000020 /* Proof.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C10000000000000000000050 /* ProofShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000000000000000000070 /* Build configuration list for PBXNativeTarget "ProofShare" */;
+			buildPhases = (
+				C10000000000000000000041 /* Sources */,
+				C10000000000000000000040 /* Frameworks */,
+				C10000000000000000000042 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C10000000000000000000030 /* ProofShare */,
+			);
+			name = ProofShare;
+			packageProductDependencies = (
+				C10000000000000000000011 /* ProofKit */,
+			);
+			productName = ProofShare;
+			productReference = C10000000000000000000020 /* ProofShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -183,6 +262,7 @@
 			targets = (
 				A10000000000000000000050 /* Proof */,
 				B10000000000000000000050 /* ProofiOS */,
+				C10000000000000000000050 /* ProofShare */,
 			);
 		};
 /* End PBXProject section */
@@ -204,6 +284,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000000000000000042 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -221,7 +308,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000000000000000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C10000000000000000000062 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C10000000000000000000050 /* ProofShare */;
+			targetProxy = C10000000000000000000061 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A10000000000000000000081 /* Debug */ = {
@@ -394,6 +496,64 @@
 			};
 			name = Release;
 		};
+		C10000000000000000000071 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000021 /* Version.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ProofShare/ProofShare.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ProofShare/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Proof;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.kevinsimon.proof.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C10000000000000000000072 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000021 /* Version.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ProofShare/ProofShare.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ProofShare/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Proof;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.kevinsimon.proof.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -424,6 +584,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		C10000000000000000000070 /* Build configuration list for PBXNativeTarget "ProofShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C10000000000000000000071 /* Debug */,
+				C10000000000000000000072 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -449,6 +618,10 @@
 		B10000000000000000000014 /* ProofUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ProofUI;
+		};
+		C10000000000000000000011 /* ProofKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ProofKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
