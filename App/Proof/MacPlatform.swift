@@ -1,4 +1,5 @@
 import AppKit
+import Photos
 import ProofUI
 import SwiftUI
 
@@ -39,8 +40,27 @@ extension LibraryPlatform {
                 MainActor.assumeIsolated { handler(.willTerminate) }
             }
         },
-        reducesMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        reducesMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+        photosThumbnail: photosThumbnail
     )
+
+    /// A linked photo's thumbnail from Photos, which may come from iCloud but is never the
+    /// original (decision 0062).
+    @Sendable private static func photosThumbnail(localIdentifier: String, maxPixelSize: Int) async -> CGImage? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject
+        else { return nil }
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .fast
+        let side = CGFloat(maxPixelSize)
+        return await withCheckedContinuation { continuation in
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
+                                                  contentMode: .aspectFit, options: options) { image, _ in
+                continuation.resume(returning: image?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            }
+        }
+    }
 }
 
 extension DoubleClickCheck {

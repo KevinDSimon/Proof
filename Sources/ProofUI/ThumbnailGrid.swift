@@ -282,6 +282,11 @@ public struct ThumbnailGrid: View {
                         .outlined(layers.isEmpty)
                         .stackLayers(layers, inStack: stack != nil, step: 5)
                         .outlined(!layers.isEmpty)
+                } else if photo.photo.isMissing {
+                    RoundedRectangle(cornerRadius: SelectionOutline.photoCornerRadius)
+                        .fill(.quaternary)
+                        .overlay { LinkedPhotoTile.missing(size: .title2) }
+                        .outlined()
                 } else if photo.photo.isInCloud {
                     // Not downloaded and iCloud has no thumbnail for it (decision 0050).
                     RoundedRectangle(cornerRadius: SelectionOutline.photoCornerRadius)

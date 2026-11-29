@@ -385,6 +385,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Proof;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Proof shows the photos you add from your library, so you can rate and edit them. It doesn't change them in Photos.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -411,6 +412,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Proof;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Proof shows the photos you add from your library, so you can rate and edit them. It doesn't change them in Photos.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

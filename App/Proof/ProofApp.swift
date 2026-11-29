@@ -73,6 +73,7 @@ struct ProofApp: App {
             CommandGroup(after: .newItem) {
                 Button("Add Folder…") { library.requestFolder(.add) }
                     .keyboardShortcut("o")
+                Button("Add from Photos…") { library.isPickingPhotos = true }
                 Divider()
                 // The selected photos, or the selected folder when no photo is selected.
                 Button("Show in Finder") { library.showInFinder(library.selectedFileURLs) }

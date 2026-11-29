@@ -7,11 +7,8 @@ import SwiftUI
 public struct FolderSidebar: View {
     @Bindable var library: Library
     @State private var removing: SavedLocation?
-    #if os(iOS)
     /// Photos picked in the system's photo picker to link (decision 0062).
     @State private var pickedPhotos: [PhotosPickerItem] = []
-    @State private var isPickingPhotos = false
-    #endif
     @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
     public init(library: Library) {
@@ -61,18 +58,20 @@ public struct FolderSidebar: View {
                 // linked from the Photos library (decision 0062).
                 Menu("Add", systemImage: "plus") {
                     Button("Add Folder…", systemImage: "folder") { library.requestFolder(.add) }
-                    Button("Add from Photos…", systemImage: "photo.on.rectangle") { isPickingPhotos = true }
+                    Button("Add from Photos…", systemImage: "photo.on.rectangle") { library.isPickingPhotos = true }
                 }
                 #else
-                Button("Add Folder", systemImage: "folder.badge.plus") { library.requestFolder(.add) }
-                    .help("Add a folder of photos")
+                Menu("Add", systemImage: "plus") {
+                    Button("Add Folder…") { library.requestFolder(.add) }
+                    Button("Add from Photos…") { library.isPickingPhotos = true }
+                }
+                .help("Add a folder of photos, or photos from your Photos library")
                 #endif
             }
         }
-        #if os(iOS)
         // The photo library is passed so each picked photo has its identifier there, which is how
         // it is linked rather than copied.
-        .photosPicker(isPresented: $isPickingPhotos, selection: $pickedPhotos, matching: .images,
+        .photosPicker(isPresented: $library.isPickingPhotos, selection: $pickedPhotos, matching: .images,
                       preferredItemEncoding: .current, photoLibrary: .shared())
         .onChange(of: pickedPhotos) {
             let identifiers = pickedPhotos.compactMap(\.itemIdentifier)
@@ -80,7 +79,6 @@ public struct FolderSidebar: View {
             pickedPhotos = []
             Task { await library.linkPhotos(identifiers) }
         }
-        #endif
         .confirmationDialog("Remove “\(removing?.name ?? "")” from Proof?",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible,

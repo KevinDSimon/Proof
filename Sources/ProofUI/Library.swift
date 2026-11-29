@@ -92,6 +92,7 @@ public final class Library {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(selection), forKey: Self.selectionKey)
             if selection != oldValue {
+                if selection == .folder(LinkedPhotoStore.folder) { askForPhotosAccessIfNeeded() }
                 changedPhotos = []
                 browse = BrowseState()
                 readAllPhotos()
@@ -143,6 +144,13 @@ public final class Library {
         return contents[photo.folder]?.photos.first { $0.name == photo.name }?.isInCloud == true
     }
 
+    /// The selected photo was linked on another device and isn't in this device's Photos library,
+    /// so Edit has nothing to download.
+    public var isSelectedPhotoMissing: Bool {
+        guard let photo = browse.selectedPhoto else { return false }
+        return contents[photo.folder]?.photos.first { $0.name == photo.name }?.isMissing == true
+    }
+
     /// Whether the grid and filmstrip mark a photo as in iCloud and not on this device. A linked
     /// photo's original may be on the device in Photos, which PhotoKit doesn't say, so it is
     /// marked only while it downloads.
@@ -179,8 +187,8 @@ public final class Library {
     /// Downloads a photo that is in iCloud and not on this device, then reads its folder again so
     /// its thumbnail and metadata show.
     private func downloadIfInCloud(_ photo: PhotoReference, reportingFailure: Bool) {
-        guard !downloadingPhotos.contains(photo),
-              contents[photo.folder]?.photos.first(where: { $0.name == photo.name })?.isInCloud == true,
+        guard let listed = contents[photo.folder]?.photos.first(where: { $0.name == photo.name }),
+              !listed.isMissing, !downloadingPhotos.contains(photo), listed.isInCloud,
               let url = url(ofPhoto: photo.name, in: photo.folder) else { return }
         downloadingPhotos.insert(photo)
         Task {
@@ -397,6 +405,7 @@ public final class Library {
             isSidecarFolderKnown = true
             await load(LinkedPhotoStore.folder, force: true)
             if selection?.isAcrossFolders == true { readAllPhotos() }
+            if selection == .folder(LinkedPhotoStore.folder) { askForPhotosAccessIfNeeded() }
             linkSharedPhotos()
         }
     }
@@ -2371,6 +2380,20 @@ public final class Library {
 
     public var linkNotice: LinkNotice?
 
+    /// Whether the system's photo picker is open to link photos (decision 0062).
+    public var isPickingPhotos = false
+
+    /// Photos linked on another device are listed from their records before Proof may see the
+    /// library (#345). Access is asked for when Photos Library is first shown, then they are listed
+    /// again, with those not in this library marked missing.
+    private func askForPhotosAccessIfNeeded() {
+        guard isSidecarFolderKnown, linkedPhotos?.links.isEmpty == false, PhotosLink.isAccessUndetermined else { return }
+        Task {
+            _ = await PhotosLink.requestAccess()
+            await load(LinkedPhotoStore.folder, force: true)
+        }
+    }
+
     /// Whether any photos are linked, so the sidebar shows Photos Library.
     public var hasLinkedPhotos: Bool {
         contents[LinkedPhotoStore.folder]?.photos.isEmpty == false
@@ -2419,7 +2442,7 @@ public final class Library {
         let access = await PhotosLink.requestAccess()
         guard access == .authorized || access == .limited else {
             linkNotice = LinkNotice(title: "Proof isn't allowed to see your photos",
-                                    message: "You can allow it in Settings › Apps › Proof › Photos.")
+                                    message: Self.photosAccessSetting)
             return
         }
         let found = await Task.detached { find() }.value
@@ -2433,6 +2456,12 @@ public final class Library {
         if !found.photos.isEmpty { selection = .folder(LinkedPhotoStore.folder) }
         linkNotice = Self.notice(for: found, limited: access == .limited)
     }
+
+    #if os(macOS)
+    static let photosAccessSetting = "You can allow it in System Settings › Privacy & Security › Photos."
+    #else
+    static let photosAccessSetting = "You can allow it in Settings › Apps › Proof › Photos."
+    #endif
 
     static func notice(for found: PhotosLink.Found, limited: Bool) -> LinkNotice? {
         let picked = found.photos.count + found.unavailable + found.unsupported + found.unmatched
