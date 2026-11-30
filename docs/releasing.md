@@ -83,6 +83,7 @@ These steps use the owner's Apple Developer account. They come after the iOS set
 
 1. **Add the macOS platform.** At appstoreconnect.apple.com, open Apps › Proof. In the sidebar, click the + next to iOS App (Add Platform) and choose macOS. App Store Connect adds a macOS App section with its own version, build list and TestFlight builds. There is no separate setting for Universal Purchase: the shared bundle identifier links the two.
 2. **Add Mac testers.** In the TestFlight tab, the same internal and external groups can test macOS builds. Testers install TestFlight from the Mac App Store.
+3. **Register the Mac that uploads builds.** The Mac App Store build uses iCloud, which needs a Mac App Development provisioning profile, and Apple makes one only for a team with a registered Mac. In System Information › Hardware, copy the Provisioning UDID. At developer.apple.com, open Certificates, Identifiers & Profiles › Devices, click +, choose macOS, and enter a name and that UDID.
 
 ### Sending a build to TestFlight for Mac
 
