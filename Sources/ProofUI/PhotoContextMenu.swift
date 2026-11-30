@@ -79,6 +79,8 @@ public struct PhotoContextMenu: View {
             library.requestRevert(of: photos)
         }
         .disabled(toRevert.isEmpty)
+        Button("Import Lightroom Edits") { library.importLightroomEdits(of: photos) }
+            .disabled(!library.canImportLightroomEdits(photos))
         if library.canRemoveFromProof(photos) {
             Divider()
             #if os(macOS)
