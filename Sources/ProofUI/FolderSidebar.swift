@@ -112,9 +112,11 @@ public struct FolderSidebar: View {
                     .tag(SidebarItem.folder(LinkedPhotoStore.folder))
             }
         }
-        Section("Folders") {
-            ForEach(library.locations) { location in
-                LocationRow(library: library, location: location) { removing = $0 }
+        if !library.locations.isEmpty {
+            Section("Folders") {
+                ForEach(library.locations) { location in
+                    LocationRow(library: library, location: location) { removing = $0 }
+                }
             }
         }
     }
@@ -128,15 +130,6 @@ private struct LocationRow: View {
     @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
     var body: some View {
-        row
-            #if os(iOS)
-            .swipeActions {
-                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(location) }
-            }
-            #endif
-    }
-
-    @ViewBuilder private var row: some View {
         let root = FileReference(locationID: location.id, relativePath: [])
         switch library.status(of: location.id) {
         case .available:
@@ -147,6 +140,7 @@ private struct LocationRow: View {
                 .help("The drive or network volume this folder is on isn't connected.")
                 .tag(SidebarItem.folder(root))
                 .contextMenu { FolderContextMenu(library: library, folder: root, remove: remove) }
+                .removeSwipe(library: library, folder: root, remove: remove)
         case .offline, .missing:
             HStack {
                 folderLabel(location.name)
@@ -164,14 +158,15 @@ private struct LocationRow: View {
             .help("Proof can't find this folder. It was last at \(location.lastKnownURL.path).")
             .tag(SidebarItem.folder(root))
             .contextMenu { FolderContextMenu(library: library, folder: root, remove: remove) }
+            .removeSwipe(library: library, folder: root, remove: remove)
         }
     }
 }
 
 extension LocationRow {
-    /// A saved folder that can't be reached, lined up with the others on iPhone.
+    /// A saved folder that can't be reached, lined up with the others on iPad and iPhone.
     @ViewBuilder func folderLabel(_ name: String) -> some View {
-        if foldersFollowFiles {
+        if FolderRow.arrowLeads {
             PhoneFolderLabel(name: name, isDimmed: true) { DisclosureArrow.placeholder }
         } else {
             SidebarLabel(name: name, isDimmed: true)
@@ -188,15 +183,25 @@ private struct FolderRow: View {
     let remove: (SavedLocation) -> Void
     @State private var isExpanded = false
     @State private var hasExpandedFirst = false
-    /// How far each level of subfolders is indented on iPhone: about one icon column.
+    /// How far each level of subfolders is indented on iPad and iPhone: about one icon column.
     @ScaledMetric private var indent: CGFloat = 40
     /// Set on iPhone (#313). There the tree starts expanded, so subfolders are seen without
     /// finding the disclosure arrow.
     @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
+    /// iPad and iPhone lay folder rows out as in Files, with the disclosure arrow leading the row
+    /// (#313, #365). The Mac keeps the standard sidebar outline.
+    static var arrowLeads: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         Group {
-            if foldersFollowFiles {
+            if Self.arrowLeads {
                 phoneRows
             } else if let contents = library.contents[folder], !contents.subfolders.isEmpty {
                 DisclosureGroup(isExpanded: $isExpanded) {
@@ -209,10 +214,6 @@ private struct FolderRow: View {
                 } label: {
                     label
                 }
-                #if os(iOS)
-                // iOS reads the selection tag from the row, not from the disclosure's label.
-                .tag(SidebarItem.folder(folder))
-                #endif
             } else {
                 label
             }
@@ -241,7 +242,7 @@ private struct FolderRow: View {
             .contextMenu { FolderContextMenu(library: library, folder: folder, remove: remove) }
     }
 
-    /// iPhone's rows, as in Files: the disclosure arrow leads the row, in the icon column the rows
+    /// iPad's and iPhone's rows, as in Files: the disclosure arrow leads the row, in the icon column the rows
     /// above use, and the folder's symbol sits where their names start. A folder without
     /// subfolders leaves the arrow's place empty, so every row lines up, and each level is
     /// indented by one column. `DisclosureGroup` puts the arrow at the trailing end on iPhone,
@@ -269,6 +270,7 @@ private struct FolderRow: View {
         .padding(.leading, CGFloat(folder.relativePath.count) * indent)
         .tag(SidebarItem.folder(folder))
         .contextMenu { FolderContextMenu(library: library, folder: folder, remove: remove) }
+        .removeSwipe(library: library, folder: folder, remove: remove)
         if isExpanded {
             ForEach(subfolders, id: \.self) { subfolder in
                 FolderRow(library: library, folder: subfolder, name: library.name(of: subfolder), remove: remove)
@@ -277,8 +279,28 @@ private struct FolderRow: View {
     }
 }
 
-/// The disclosure arrow that leads a folder row on iPhone (#313), gray rather than the button's
-/// tint, since the highlight is for marks of state only.
+extension View {
+    /// Swiping a saved folder's row offers Remove on iOS. Its subfolders' rows offer nothing,
+    /// since they are part of the saved folder and removing it from one of them would remove
+    /// the folder it is in (#365).
+    @ViewBuilder fileprivate func removeSwipe(library: Library, folder: FileReference,
+                                              remove: @escaping (SavedLocation) -> Void) -> some View {
+        #if os(iOS)
+        if folder.relativePath.isEmpty, let location = library.locations.first(where: { $0.id == folder.locationID }) {
+            swipeActions {
+                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(location) }
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+/// The disclosure arrow that leads a folder row on iPad and iPhone (#313), gray rather than the
+/// button's tint, since the highlight is for marks of state only.
 private struct DisclosureArrow: View {
     let isExpanded: Bool
 
