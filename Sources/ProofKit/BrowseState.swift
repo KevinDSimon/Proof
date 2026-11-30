@@ -128,6 +128,15 @@ public struct BrowseState: Equatable, Sendable {
         selectedPhoto = selectedPhoto == photo && selectedPhotos.count == 1 ? nil : photo
     }
 
+    /// The second tap of a double-tap on a thumbnail in the iPhone grid (#363): selects only that
+    /// photo and opens it in Edit. The first tap has already gone to `tapToSelect`, so the
+    /// selection shows at once, but it deselects a photo that was already the one selected, so
+    /// this selects it again. A photo Proof can't edit stays selected in Browse.
+    public mutating func doubleTapToEdit(_ photo: PhotoReference) {
+        selectedPhoto = photo
+        edit()
+    }
+
     /// Keeps only the photo Edit shows selected.
     public mutating func selectOnlyCurrent() {
         let current = selectedPhoto
