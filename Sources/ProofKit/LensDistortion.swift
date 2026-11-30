@@ -66,6 +66,72 @@ enum LensDistortion {
         ])?.cropped(to: extent) ?? image
     }
 
+    /// The scale that makes a photo of `size` corrected with radius scales `scales`, evenly
+    /// spaced from the center to the corners, fill the frame. Points on the frame's edges lie
+    /// between the half short side and the corners, so the largest scale there decides.
+    static func fillScale(knots scales: [Double], size: CGSize) -> Double {
+        let diagonal = (size.width * size.width + size.height * size.height).squareRoot()
+        guard diagonal > 0, !scales.isEmpty else { return 1 }
+        let nearest = min(size.width, size.height) / diagonal
+        let steps = 64
+        let reach = (0...steps).map { i in
+            EmbeddedLensCorrection.value(of: scales, at: nearest + (1 - nearest) * Double(i) / Double(steps))
+        }.max() ?? 1
+        return reach > 0 ? 1 / reach : 1
+    }
+
+    /// Corrects `image`, the whole uncropped photo, with a camera's distortion table: the pixel
+    /// at a radius, in units of the half diagonal, is read from that radius × its scale in
+    /// `scales`, evenly spaced from the center to the corners. Scaled to fill the frame, as
+    /// the manual correction is.
+    static func apply(knots scales: [Double]?, to image: CIImage) -> CIImage {
+        guard let scales, scales.contains(where: { $0 != 1 }), let tableKernel else { return image }
+        let extent = image.extent
+        guard extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return image }
+        let fill = fillScale(knots: scales, size: extent.size)
+        let center = CGPoint(x: extent.midX, y: extent.midY)
+        let radius = (extent.width * extent.width + extent.height * extent.height).squareRoot() / 2
+        let knots = Knots(scales)
+        // Every scale read is within these, so a rectangle reads from within it scaled by them
+        // about the center.
+        let low = fill * (scales.min() ?? 1), high = fill * (scales.max() ?? 1)
+        func region(for rect: CGRect) -> CGRect {
+            func scaled(_ s: Double) -> CGRect {
+                rect.applying(CGAffineTransform(translationX: -center.x, y: -center.y)
+                    .concatenating(CGAffineTransform(scaleX: s, y: s))
+                    .concatenating(CGAffineTransform(translationX: center.x, y: center.y)))
+            }
+            return rect.union(scaled(low)).union(scaled(high)).insetBy(dx: -4, dy: -4)
+        }
+        return tableKernel.apply(extent: extent, roiCallback: { _, rect in region(for: rect) }, arguments: [
+            image.clampedToExtent(), CIVector(cgPoint: center), Float(radius), Float(fill),
+        ] + knots.vectors)?.cropped(to: extent) ?? image
+    }
+
+    private static let tableKernel: CIKernel? = {
+        let compiled = try? CIKernel.kernels(withMetalString: tableSource)
+        return compiled?.first { $0.name == "proofLensDistortionTable" }
+    }()
+
+    private static let tableSource = """
+    #include <CoreImage/CoreImage.h>
+    using namespace metal;
+
+    extern "C" {
+    namespace coreimage {
+        \(Knots.metalFunction)
+
+        [[stitchable]] float4 proofLensDistortionTable(sampler src, float2 center, float radius, float scale,
+                                                       float4 k0, float4 k1, float4 k2, float4 k3,
+                                                       destination dest) {
+            float2 d = dest.coord() - center;
+            float f = scale * proofKnot(length(d) / radius, k0, k1, k2, k3);
+            return src.sample(src.transform(center + d * f));
+        }
+    }
+    }
+    """
+
     /// Compiled once. `nil` only on a GPU that can't compile Metal at run time, where the
     /// correction then has no effect rather than failing the whole render.
     private static let kernel: CIKernel? = {

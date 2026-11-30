@@ -11,11 +11,49 @@ struct LensCorrectionsTests {
         let offByDefault = CameraLens(hasProfile: true, profileIsOnByDefault: false)
         let none = CameraLens(name: "Summicron-M 1:2/35 ASPH.")
 
-        #expect(LensCorrections().appliesProfile(for: onByDefault))
-        #expect(!LensCorrections().appliesProfile(for: offByDefault))
-        #expect(!LensCorrections(profile: false).appliesProfile(for: onByDefault))
-        #expect(LensCorrections(profile: true).appliesProfile(for: offByDefault))
-        #expect(!LensCorrections(profile: true).appliesProfile(for: none))
+        let version = EditRecipe.currentProcessVersion
+        #expect(LensCorrections().appliesProfile(for: onByDefault, processVersion: version))
+        #expect(!LensCorrections().appliesProfile(for: offByDefault, processVersion: version))
+        #expect(!LensCorrections(profile: false).appliesProfile(for: onByDefault, processVersion: version))
+        #expect(LensCorrections(profile: true).appliesProfile(for: offByDefault, processVersion: version))
+        #expect(!LensCorrections(profile: true).appliesProfile(for: none, processVersion: version))
+    }
+
+    @Test("The camera's corrections apply by default from process version 3, and only where it asks before that")
+    func appliesEmbeddedCorrections() {
+        let sony = CameraLens(name: "FE 16-35mm F4 ZA OSS", embedded: EmbeddedLensCorrection(distortion: [0, -700]))
+        #expect(sony.hasAnyProfile && !sony.hasProfile)
+        #expect(LensCorrections().appliesProfile(for: sony, processVersion: 3))
+        #expect(!LensCorrections(profile: false).appliesProfile(for: sony, processVersion: 3))
+        // An edit saved at 2 rendered without them, and still does unless the switch was turned on.
+        #expect(!LensCorrections().appliesProfile(for: sony, processVersion: 2))
+        #expect(LensCorrections(profile: true).appliesProfile(for: sony, processVersion: 2))
+        #expect(EditRecipe().processVersion >= CameraLens.embeddedProcessVersion)
+    }
+
+    @Test("An edit saved at process version 2 keeps it, so a Sony photo renders without the camera's corrections until they're turned on")
+    func migratesProcessVersion2() throws {
+        let old = #"{"formatVersion": 3, "processVersion": 2, "lens": {"profile": null}}"#
+        let recipe = try JSONDecoder().decode(EditRecipe.self, from: Data(old.utf8))
+        #expect(recipe.processVersion == 2)
+        let sony = CameraLens(embedded: EmbeddedLensCorrection(distortion: [0, -700]))
+        #expect(!recipe.lens.appliesProfile(for: sony, processVersion: recipe.processVersion))
+        let saved = try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(recipe))
+        #expect(saved.processVersion == 2 && saved.lens.profile == nil)
+
+        var turnedOn = recipe
+        turnedOn.lens.profile = true
+        let reread = try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(turnedOn))
+        #expect(reread.lens.appliesProfile(for: sony, processVersion: reread.processVersion))
+    }
+
+    @Test("Apple's profile wins over the camera's corrections, so the two are never applied together")
+    func appleWins() {
+        var lens = CameraLens(hasProfile: true, profileIsOnByDefault: false, embedded: EmbeddedLensCorrection(vignetting: [0, 8192]))
+        #expect(lens.embedded == nil)
+        #expect(!LensCorrections().appliesProfile(for: lens, processVersion: 3))
+        lens.hasProfile = false
+        #expect(lens.embedded == EmbeddedLensCorrection(vignetting: [0, 8192]))
     }
 
     @Test("A file saved before Lens Corrections keeps the decoder's default and stays neutral; a setting survives a round trip")

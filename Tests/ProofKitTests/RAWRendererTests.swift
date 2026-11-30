@@ -351,6 +351,8 @@ struct RAWRendererTests {
 }
 
 let sampleDNG = ProcessInfo.processInfo.environment["PROOF_SAMPLE_DNG"].map(URL.init(fileURLWithPath:))
+/// A Sony ARW whose camera wrote lens correction tables, for the tests of `EmbeddedLensCorrection`.
+let sampleARW = ProcessInfo.processInfo.environment["PROOF_SAMPLE_ARW"].map(URL.init(fileURLWithPath:))
 
 extension EditRecipe {
     static func exposure(_ stops: Double) -> EditRecipe {

@@ -57,6 +57,42 @@ public struct LensVignetting: Codable, Equatable, Sendable {
         ]) ?? image
     }
 
+    /// Brightens `image`, the whole uncropped photo in linear light, by a camera's vignetting
+    /// table: `stops` at radii evenly spaced from the center to the corners, in units of the
+    /// half diagonal. Like the manual correction, it scales each pixel like exposure.
+    static func apply(knots stops: [Double]?, to image: CIImage) -> CIImage {
+        guard let stops, stops.contains(where: { $0 != 0 }), let tableKernel else { return image }
+        let extent = image.extent
+        guard extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return image }
+        let radius = (extent.width * extent.width + extent.height * extent.height).squareRoot() / 2
+        return tableKernel.apply(extent: extent, arguments: [
+            image, CIVector(x: extent.midX, y: extent.midY), Float(radius),
+        ] + Knots(stops).vectors) ?? image
+    }
+
+    private static let tableKernel: CIColorKernel? = {
+        let compiled = try? CIKernel.kernels(withMetalString: tableSource)
+        return compiled?.first { $0.name == "proofLensVignettingTable" } as? CIColorKernel
+    }()
+
+    private static let tableSource = """
+    #include <CoreImage/CoreImage.h>
+    using namespace metal;
+
+    extern "C" {
+    namespace coreimage {
+        \(Knots.metalFunction)
+
+        [[stitchable]] float4 proofLensVignettingTable(sample_t pixel, float2 center, float radius,
+                                                       float4 k0, float4 k1, float4 k2, float4 k3,
+                                                       destination dest) {
+            float stops = proofKnot(length(dest.coord() - center) / radius, k0, k1, k2, k3);
+            return float4(pixel.rgb * exp2(stops), pixel.a);
+        }
+    }
+    }
+    """
+
     /// Compiled once. `nil` only on a GPU that can't compile Metal at run time, where the
     /// correction then has no effect rather than failing the whole render.
     private static let kernel: CIColorKernel? = {

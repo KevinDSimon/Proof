@@ -6,8 +6,10 @@ import Foundation
 public struct EditRecipe: Codable, Equatable, Sendable {
     public static let currentFormatVersion = 3
     /// 2 added `profile`. Edits saved at 1 were decoded with Core Image's default profile, so
-    /// they read as `apple` and render as they did.
-    public static let currentProcessVersion = 2
+    /// they read as `apple` and render as they did. 3 applies the lens corrections a camera wrote
+    /// into the file where Apple has no profile (`CameraLens.embeddedProcessVersion`); edits saved
+    /// before it have them only if Profile Corrections was turned on.
+    public static let currentProcessVersion = 3
 
     public var formatVersion: Int
     public var processVersion: Int

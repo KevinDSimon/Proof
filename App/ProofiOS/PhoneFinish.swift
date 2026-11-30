@@ -20,19 +20,25 @@ struct PhoneLensSwitches: View {
         // file, shows the switch off and dimmed, and says why. A JPEG or HEIC never has one.
         if let lens = edit?.cameraLens, edit?.isRAW != false {
             VStack(alignment: .leading, spacing: 4) {
+                let processVersion = edit?.recipe.processVersion ?? EditRecipe.currentProcessVersion
                 Toggle("Enable Lens Corrections", isOn: Binding(
-                    get: { corrections.appliesProfile(for: lens) },
+                    get: { corrections.appliesProfile(for: lens, processVersion: processVersion) },
                     set: { isOn in
                         switchLensOn()
-                        // Back to the decoder's default rather than a saved value when they
+                        // Back to the photo's default rather than a saved value when they
                         // match, so the edit stays neutral.
-                        library.changeEdit { $0.lens.profile = isOn == lens.profileIsOnByDefault ? nil : isOn }
+                        let isDefault = isOn == lens.profileIsOn(byDefaultAt: processVersion)
+                        library.changeEdit { $0.lens.profile = isDefault ? nil : isOn }
                     }))
                     .tint(.highlight)
-                    .disabled(!lens.hasProfile)
+                    .disabled(!lens.hasAnyProfile)
                     .accessibilityHint("Corrects the lens's distortion and darkened corners with the profile in the photo")
-                if !lens.hasProfile {
+                if !lens.hasAnyProfile {
                     Text("This photo has no lens profile.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if !lens.hasProfile {
+                    Text("Corrected from camera data.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

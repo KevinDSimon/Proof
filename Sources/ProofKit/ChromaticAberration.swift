@@ -212,6 +212,58 @@ public struct ChromaticAberration: Codable, Equatable, Sendable {
             .cropped(to: extent) ?? image
     }
 
+    /// `image`, the decoded photo, with red and blue read at the scales of a camera's tables,
+    /// which change with the distance from the center: `red` and `blue` at radii evenly spaced
+    /// from the center to the corners, in units of the half diagonal.
+    static func apply(red: [Double]?, blue: [Double]?, to image: CIImage) -> CIImage {
+        let red = red ?? [1], blue = blue ?? [1]
+        guard red.contains(where: { $0 != 1 }) || blue.contains(where: { $0 != 1 }), let tableKernel else { return image }
+        let extent = image.extent
+        guard extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return image }
+        let clamped = (red + blue).map { min(max($0, range.lowerBound), range.upperBound) }
+        let center = CGPoint(x: extent.midX, y: extent.midY)
+        let radius = (extent.width * extent.width + extent.height * extent.height).squareRoot() / 2
+        func scaled(_ rect: CGRect, by scale: Double) -> CGRect {
+            rect.applying(CGAffineTransform(translationX: -center.x, y: -center.y)
+                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+                .concatenating(CGAffineTransform(translationX: center.x, y: center.y)))
+        }
+        let low = clamped.min() ?? 1, high = clamped.max() ?? 1
+        return tableKernel.apply(extent: extent, roiCallback: { _, rect in
+            rect.union(scaled(rect, by: low)).union(scaled(rect, by: high)).insetBy(dx: -2, dy: -2)
+        }, arguments: [image.clampedToExtent(), CIVector(cgPoint: center), Float(radius)]
+            + Knots(Array(clamped.prefix(red.count))).vectors + Knots(Array(clamped.suffix(blue.count))).vectors)?
+            .cropped(to: extent) ?? image
+    }
+
+    private static let tableKernel: CIKernel? = {
+        let compiled = try? CIKernel.kernels(withMetalString: tableSource)
+        return compiled?.first { $0.name == "proofChromaticAberrationTable" }
+    }()
+
+    private static let tableSource = """
+    #include <CoreImage/CoreImage.h>
+    using namespace metal;
+
+    extern "C" {
+    namespace coreimage {
+        \(Knots.metalFunction)
+
+        [[stitchable]] float4 proofChromaticAberrationTable(sampler src, float2 center, float radius,
+                                                            float4 r0, float4 r1, float4 r2, float4 r3,
+                                                            float4 b0, float4 b1, float4 b2, float4 b3,
+                                                            destination dest) {
+            float2 d = dest.coord();
+            float distance = length(d - center) / radius;
+            float4 pixel = src.sample(src.transform(d));
+            pixel.r = src.sample(src.transform(center + (d - center) * proofKnot(distance, r0, r1, r2, r3))).r;
+            pixel.b = src.sample(src.transform(center + (d - center) * proofKnot(distance, b0, b1, b2, b3))).b;
+            return pixel;
+        }
+    }
+    }
+    """
+
     /// Compiled once. `nil` only on a GPU that can't compile Metal at run time, where the
     /// correction then has no effect rather than failing the whole render.
     private static let kernel: CIKernel? = {

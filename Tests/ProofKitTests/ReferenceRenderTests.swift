@@ -432,13 +432,84 @@ struct SampleFingerprint: Codable, Equatable {
     }
 
     static let file = referencesFolder.appendingPathComponent("sample.json")
+    static let arwFile = referencesFolder.appendingPathComponent("sample-arw.json")
 
-    static var matchesReferences: Bool {
-        guard let sampleDNG, !isRecording,
+    static var matchesReferences: Bool { matches(sampleDNG, recordedIn: file) }
+
+    /// Whether `sample` is the photo whose fingerprint `file` holds.
+    static func matches(_ sample: URL?, recordedIn file: URL) -> Bool {
+        guard let sample, !isRecording,
               let data = try? Data(contentsOf: file),
               let recorded = try? JSONDecoder().decode(SampleFingerprint.self, from: data)
         else { return false }
-        return (try? SampleFingerprint(of: sampleDNG)) == recorded
+        return (try? SampleFingerprint(of: sample)) == recorded
+    }
+}
+
+/// Reference renders of a Sony ARW with and without the lens corrections its camera wrote
+/// (decision 0063), compared like `ReferenceRenderTests` when `PROOF_SAMPLE_ARW` names the photo
+/// in `sample-arw.json`: an A7R II frame at 16 mm with the FE 16-35mm F4 ZA OSS. To record them,
+/// run `PROOF_SAMPLE_ARW=<photo> PROOF_RECORD_REFERENCES=1 swift test --filter CameraLensReferenceTests`.
+struct CameraLensReferenceTests {
+    static let references: [(name: String, recipe: EditRecipe)] = [
+        ("lens-camera-off", EditRecipe(lens: LensCorrections(profile: false))),
+        ("lens-camera", EditRecipe()),
+    ]
+    static let size = CGSize(width: 600, height: 600)
+
+    @Test("Renders of the sample ARW match the reference renders",
+          .enabled(if: SampleFingerprint.matches(sampleARW, recordedIn: SampleFingerprint.arwFile)))
+    func matchesReferences() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleARW))
+        for reference in Self.references {
+            let actual = try await Self.image(renderer.render(fitting: Self.size, recipe: reference.recipe))
+            let expected = try #require(CIImage(contentsOf: referencesFolder.appendingPathComponent("\(reference.name).png")))
+            #expect(actual.extent == expected.extent, "\(reference.name): size changed")
+            guard actual.extent == expected.extent else { continue }
+            let difference = zip(Self.pixels(actual), Self.pixels(expected)).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+            #expect(difference <= ReferenceRenderTests.tolerance, "\(reference.name): a channel differs by \(difference) steps")
+        }
+    }
+
+    @Test("An edit saved at process version 2 renders the sample ARW as it did, without the camera's corrections",
+          .enabled(if: SampleFingerprint.matches(sampleARW, recordedIn: SampleFingerprint.arwFile)))
+    func processVersion2() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleARW))
+        var old = EditRecipe()
+        old.processVersion = 2
+        let actual = try await Self.image(renderer.render(fitting: Self.size, recipe: old))
+        let expected = try #require(CIImage(contentsOf: referencesFolder.appendingPathComponent("lens-camera-off.png")))
+        let difference = zip(Self.pixels(actual), Self.pixels(expected)).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+        #expect(difference <= ReferenceRenderTests.tolerance)
+    }
+
+    @Test("Record the ARW reference renders", .enabled(if: sampleARW != nil && isRecording))
+    func record() async throws {
+        let url = try #require(sampleARW)
+        let renderer = try RAWRenderer()
+        try await renderer.open(url)
+        for reference in Self.references {
+            let image = try await Self.image(renderer.render(fitting: Self.size, recipe: reference.recipe))
+            try CIContext().writePNGRepresentation(of: image, to: referencesFolder.appendingPathComponent("\(reference.name).png"),
+                                                   format: .RGBA8, colorSpace: RAWRenderer.colorSpace)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(try SampleFingerprint(of: url)).write(to: SampleFingerprint.arwFile)
+    }
+
+    private static func image(_ photo: RenderedPhoto) throws -> CIImage {
+        try #require(CIImage(mtlTexture: photo.texture, options: [.colorSpace: RAWRenderer.colorSpace]))
+    }
+
+    private static func pixels(_ image: CIImage) -> [UInt8] {
+        let width = Int(image.extent.width), height = Int(image.extent.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        CIContext().render(image, toBitmap: &bytes, rowBytes: width * 4, bounds: image.extent,
+                           format: .RGBA8, colorSpace: RAWRenderer.colorSpace)
+        return bytes
     }
 }
 

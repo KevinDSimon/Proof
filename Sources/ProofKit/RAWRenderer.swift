@@ -44,6 +44,8 @@ public actor RAWRenderer {
     private var cameraDetail = CameraDetail(sharpness: 0, luminanceNoiseReduction: 0, detail: 0, colorNoiseReduction: 0)
     /// The open photo's lens profile and its default, read before any render changes the filter's.
     private var cameraLens = CameraLens()
+    /// The lens corrections the open photo's camera wrote into it, read once from the file.
+    private var embeddedLens: EmbeddedLensCorrection?
     /// Separate from `context` and without cached intermediates, so thumbnails of many photos
     /// don't fill GPU memory or evict the open photo's decode.
     private lazy var thumbnailContext = CIContext(mtlCommandQueue: commandQueue, options: [
@@ -113,7 +115,9 @@ public actor RAWRenderer {
         nativeSize = filter.nativeSize
         asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         cameraDetail = CameraDetail(of: filter)
+        embeddedLens = EmbeddedLensCorrection.of(url)
         cameraLens = CameraLens(of: filter)
+        cameraLens.embedded = embeddedLens
         openURL = url
     }
 
@@ -136,6 +140,7 @@ public actor RAWRenderer {
             asShot = defaults.asShot
             cameraDetail = defaults.detail
             cameraLens = defaults.lens
+            cameraLens.embedded = embeddedLens
         }
         return filter
     }
@@ -529,7 +534,7 @@ public actor RAWRenderer {
                                                     crop: recipe.crop, fitting: size))
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: CameraDetail(of: filter),
-                                       cameraLens: CameraLens(of: filter), lut: lut),
+                                       cameraLens: CameraLens(of: filter, embeddedIn: url), lut: lut),
               let thumbnail = thumbnailContext.createCGImage(image, from: image.extent.integral, format: .RGBA8,
                                                              colorSpace: Self.colorSpace)
         else { throw RAWRendererError.renderFailed }
@@ -576,7 +581,7 @@ public actor RAWRenderer {
         filter.scaleFactor = Float(scale)
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         guard var image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: CameraDetail(of: filter),
-                                     cameraLens: CameraLens(of: filter), lut: lut)
+                                     cameraLens: CameraLens(of: filter, embeddedIn: url), lut: lut)
         else { throw RAWRendererError.renderFailed }
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
         // The decoder's scale lands within a pixel or so of the size asked for; the last step makes it exact.
@@ -778,11 +783,15 @@ public actor RAWRenderer {
         recipe.detail.decoded(camera: cameraDetail).apply(to: filter)
         // The lens profile corrects distortion and vignetting as the decoder reads the file.
         // A photo without one is left alone.
-        if cameraLens.hasProfile { filter.isLensCorrectionEnabled = recipe.lens.appliesProfile(for: cameraLens) }
+        let appliesProfile = recipe.lens.appliesProfile(for: cameraLens, processVersion: recipe.processVersion)
+        if cameraLens.hasProfile { filter.isLensCorrectionEnabled = appliesProfile }
         // Set again, unchanged: the `.dng` decoders shrink their size by the scale each time they
         // decode, so a second decode at a scale set once came out half as large.
         filter.scaleFactor = filter.scaleFactor
-        guard let raw = filter.outputImage else { return nil }
+        guard var raw = filter.outputImage else { return nil }
+        // Where Apple has no profile, the corrections the camera wrote take its place, applied
+        // as the decoder would: before everything else (decision 0063).
+        if appliesProfile, let embedded = cameraLens.embedded { raw = embedded.apply(to: raw) }
         // Chromatic aberration next, about the center of the whole photo, where the lens's was.
         let aligned = ChromaticAberration.apply(recipe.lens.chromaticAberration, to: raw)
         // Manual lens vignetting and distortion, for lenses without a profile. Vignetting first,

@@ -49,7 +49,7 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 ```json
 {
   "formatVersion": 3,
-  "processVersion": 2,
+  "processVersion": 3,
   "profile": "embedded",
   "basic": {
     "whiteBalance": "custom", "temperature": 4800, "tint": 12, "exposure": 0.3,
@@ -103,7 +103,7 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 | Field | Meaning |
 | --- | --- |
 | `formatVersion` | Version of this JSON layout. Bumped when fields are renamed or restructured; older files are migrated on read. |
-| `processVersion` | Version of the render pipeline the edit was made with. A newer Proof renders an old edit with the pipeline it was made with, so saved edits never change appearance. Version 2 added `profile`. |
+| `processVersion` | Version of the render pipeline the edit was made with. A newer Proof renders an old edit with the pipeline it was made with, so saved edits never change appearance. Version 2 added `profile`. Version 3 applies the lens corrections a camera wrote into the file where Core Image has no profile for the lens (see `profile` under Lens corrections). |
 | `profile` | The color profile the photo is decoded with: `embedded`, the profile the camera maker wrote into a DNG, or `apple`, Core Image's own profile for the camera. It applies only to a photo that offers both, such as a Leica M11 DNG (see `docs/decisions/0044-camera-profile.md`); a photo with one profile, such as an iPhone ProRAW or a Sony ARW, uses that one whatever this says. New edits write `embedded`. Edits saved at process version 1 have none and read as `apple`, which is how they rendered. |
 | `basic` | Basic panel values. White balance is described below. Exposure is in stops (−5 to +5); the rest run from −100 to +100. Highlights and shadows brighten (positive) or darken (negative) the bright and dark areas of the photo; values outside −100 to +100 render as the nearest end. Contrast steepens (positive) or flattens (negative) the tones around middle gray; whites and blacks raise or lower the tones toward white and toward black, with black and white themselves left in place. These three are clamped the same way. Texture and clarity raise (positive) or lower (negative) local contrast: texture in fine detail a few pixels across, clarity over larger areas, mostly in the midtones. Both are measured against a share of the photo's size, so they look the same at any render size, and are clamped the same way. Files saved before they existed read both as 0. Dehaze removes (positive) or adds (negative) haze, measured against the photo's own haziest area; it is clamped the same way, and files saved before it existed read it as 0. Vibrance raises (positive) or lowers (negative) the strength of muted colors more than vivid ones and leaves grays alone; saturation changes all colors alike, and −100 makes the photo black and white. Both are clamped the same way. |
 | `selectiveColor` | Hue, saturation and brightness for each of eight color ranges, described below. |
@@ -209,7 +209,7 @@ Corrections for the lens, applied as the photo is decoded, before every other ad
 
 | Field | Meaning |
 | --- | --- |
-| `profile` | `true` applies the file's distortion and vignetting correction, `false` leaves the lens uncorrected, and `null` keeps the decoder's default for the photo, which Proof writes whenever the choice matches that default. Ignored for files with no correction, such as Leica M DNGs, which render the same either way. |
+| `profile` | `true` applies the file's distortion and vignetting correction, `false` leaves the lens uncorrected, and `null` keeps the photo's default, which Proof writes whenever the choice matches that default. The correction is the profile Core Image applies as it decodes, where it has one for the photo. Where it has none, it is the distortion, vignetting and chromatic aberration tables the camera wrote into the file, which Proof applies itself in that order, each part only if the camera left it off (Sony ARW; decision 0063). For Core Image's profile the default is the decoder's; for the camera's tables it is on in edits saved at process version 3 or later and off in earlier ones, which rendered without them. Ignored for files with no correction, such as Leica M DNGs, which render the same either way. |
 | `chromaticAberration` | Remove Chromatic Aberration: `red` and `blue` are the scales, about the center of the uncropped photo, at which those channels are read to line up with green. 1 leaves a channel in place; values outside 0.99 to 1.01 render as the nearer end. Proof measures them when the switch is turned on and doesn't measure again on read (decision 0023). `null` while it is off. |
 | `distortion` | -100 to 100. Positive values straighten lines that bow outward (barrel distortion), negative values lines that bow inward (pincushion). The photo is scaled so it fills the frame, with no empty edges. Values outside the range render as the nearer end. `null` at 0 (decision 0024). |
 | `vignetting` | Lens vignetting, about the center of the uncropped photo. `amount`, -100 to 100, brightens (positive) or darkens (negative) the corners, by up to 2 stops; `midpoint`, 0 to 100, default 50, keeps the correction closer to the corners as it rises. `null` at the defaults (decision 0024). |
@@ -307,6 +307,8 @@ Proof stores a fingerprint of the original when it first writes the sidecar, so 
 When Proof reads a folder it can write to and finds a sidecar with no photo of the same name, it renames the sidecar to the one photo without a sidecar whose fingerprint matches all three values. With no match, or more than one, the sidecar is left alone. The fingerprint is never updated after it is written. Sidecars written before Proof stored it have no `original`; they are read the same and get one the next time they are saved, from the photo as it is then.
 
 ## Earlier formats
+
+Process version 2 didn't apply the lens corrections a camera writes into its RAW files. A process version 2 file keeps `processVersion` 2, so with `profile` `null` it renders without them, as it did; turning Profile Corrections on saves `"profile": true`, which applies them.
 
 Process version 1 had no `profile` and always decoded with Core Image's default decoder, Apple's profile for cameras it knows. A process version 1 file is read with `profile` set to `apple` and keeps `processVersion` 1, so it renders as it did; it is saved with `"profile": "apple"`.
 

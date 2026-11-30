@@ -51,7 +51,10 @@ struct AdjustmentGroupTests {
                                       distortion: 20, vignetting: LensVignetting(amount: 40))
         let noLens = recipe.without([.lens])
         #expect(noLens.lens == LensCorrections(profile: false))
-        #expect(!noLens.lens.appliesProfile(for: CameraLens(hasProfile: true, profileIsOnByDefault: true)))
+        #expect(!noLens.lens.appliesProfile(for: CameraLens(hasProfile: true, profileIsOnByDefault: true),
+                                            processVersion: noLens.processVersion))
+        #expect(!noLens.lens.appliesProfile(for: CameraLens(embedded: EmbeddedLensCorrection(distortion: [0, -700])),
+                                            processVersion: noLens.processVersion))
         #expect(noLens.basic == recipe.basic && noLens.vignette == recipe.vignette && noLens.crop == recipe.crop)
         #expect(recipe.without([.effects]).lens == recipe.lens)
         // Lens Corrections starts on, so a photo whose profile applies by default opens as before.

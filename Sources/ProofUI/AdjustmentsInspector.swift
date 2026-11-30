@@ -375,15 +375,22 @@ public struct AdjustmentsInspector: View {
             // A photo without a profile says so instead of showing a switch that can't turn on.
             // A JPEG or HEIC never has one, so it isn't mentioned.
             let isRAW = edit?.isRAW != false
-            if let lens, lens.hasProfile, isRAW {
+            if let lens, lens.hasAnyProfile, isRAW {
+                let processVersion = edit?.recipe.processVersion ?? EditRecipe.currentProcessVersion
                 lensSwitch("Profile Corrections", isOn: Binding(
-                    get: { corrections.appliesProfile(for: lens) },
+                    get: { corrections.appliesProfile(for: lens, processVersion: processVersion) },
                     set: { value in
-                        // Back to the decoder's default rather than a saved value when they match,
+                        // Back to the photo's default rather than a saved value when they match,
                         // so the edit stays neutral.
-                        library.changeEdit { $0.lens.profile = value == lens.profileIsOnByDefault ? nil : value }
+                        let isDefault = value == lens.profileIsOn(byDefaultAt: processVersion)
+                        library.changeEdit { $0.lens.profile = isDefault ? nil : value }
                     }),
-                    help: "Corrects the lens's distortion and darkened corners with the profile in the photo")
+                    help: lens.hasProfile ? "Corrects the lens's distortion and darkened corners with the profile in the photo"
+                                          : "Corrects the lens's distortion, darkened corners and color fringes with the correction data the camera wrote into the photo")
+                // Where the correction comes from when Apple has no profile for the lens.
+                if !lens.hasProfile {
+                    lensRow("Profile", value: "From camera data")
+                }
             } else if let lens, isRAW {
                 lensRow("Profile", value: "None for this photo")
                     .help(lens.name == nil ? "The photo carries no lens correction data"
