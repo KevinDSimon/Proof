@@ -130,15 +130,6 @@ private struct LocationRow: View {
     @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
     var body: some View {
-        row
-            #if os(iOS)
-            .swipeActions {
-                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(location) }
-            }
-            #endif
-    }
-
-    @ViewBuilder private var row: some View {
         let root = FileReference(locationID: location.id, relativePath: [])
         switch library.status(of: location.id) {
         case .available:
@@ -149,6 +140,7 @@ private struct LocationRow: View {
                 .help("The drive or network volume this folder is on isn't connected.")
                 .tag(SidebarItem.folder(root))
                 .contextMenu { FolderContextMenu(library: library, folder: root, remove: remove) }
+                .removeSwipe(library: library, folder: root, remove: remove)
         case .offline, .missing:
             HStack {
                 folderLabel(location.name)
@@ -166,6 +158,7 @@ private struct LocationRow: View {
             .help("Proof can't find this folder. It was last at \(location.lastKnownURL.path).")
             .tag(SidebarItem.folder(root))
             .contextMenu { FolderContextMenu(library: library, folder: root, remove: remove) }
+            .removeSwipe(library: library, folder: root, remove: remove)
         }
     }
 }
@@ -215,8 +208,10 @@ private struct FolderRow: View {
                 // iOS reads the selection tag from the row, not from the disclosure's label.
                 .tag(SidebarItem.folder(folder))
                 #endif
+                .removeSwipe(library: library, folder: folder, remove: remove)
             } else {
                 label
+                    .removeSwipe(library: library, folder: folder, remove: remove)
             }
         }
         .task { await library.load(folder) }
@@ -271,11 +266,32 @@ private struct FolderRow: View {
         .padding(.leading, CGFloat(folder.relativePath.count) * indent)
         .tag(SidebarItem.folder(folder))
         .contextMenu { FolderContextMenu(library: library, folder: folder, remove: remove) }
+        .removeSwipe(library: library, folder: folder, remove: remove)
         if isExpanded {
             ForEach(subfolders, id: \.self) { subfolder in
                 FolderRow(library: library, folder: subfolder, name: library.name(of: subfolder), remove: remove)
             }
         }
+    }
+}
+
+extension View {
+    /// Swiping a saved folder's row offers Remove on iOS. Its subfolders' rows offer nothing,
+    /// since they are part of the saved folder and removing it from one of them would remove
+    /// the folder it is in (#365).
+    @ViewBuilder fileprivate func removeSwipe(library: Library, folder: FileReference,
+                                              remove: @escaping (SavedLocation) -> Void) -> some View {
+        #if os(iOS)
+        if folder.relativePath.isEmpty, let location = library.locations.first(where: { $0.id == folder.locationID }) {
+            swipeActions {
+                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(location) }
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
 
