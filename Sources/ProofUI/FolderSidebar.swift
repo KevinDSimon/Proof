@@ -164,9 +164,9 @@ private struct LocationRow: View {
 }
 
 extension LocationRow {
-    /// A saved folder that can't be reached, lined up with the others on iPhone.
+    /// A saved folder that can't be reached, lined up with the others on iPad and iPhone.
     @ViewBuilder func folderLabel(_ name: String) -> some View {
-        if foldersFollowFiles {
+        if FolderRow.arrowLeads {
             PhoneFolderLabel(name: name, isDimmed: true) { DisclosureArrow.placeholder }
         } else {
             SidebarLabel(name: name, isDimmed: true)
@@ -183,15 +183,25 @@ private struct FolderRow: View {
     let remove: (SavedLocation) -> Void
     @State private var isExpanded = false
     @State private var hasExpandedFirst = false
-    /// How far each level of subfolders is indented on iPhone: about one icon column.
+    /// How far each level of subfolders is indented on iPad and iPhone: about one icon column.
     @ScaledMetric private var indent: CGFloat = 40
     /// Set on iPhone (#313). There the tree starts expanded, so subfolders are seen without
     /// finding the disclosure arrow.
     @Environment(\.foldersFollowFiles) private var foldersFollowFiles
 
+    /// iPad and iPhone lay folder rows out as in Files, with the disclosure arrow leading the row
+    /// (#313, #365). The Mac keeps the standard sidebar outline.
+    static var arrowLeads: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         Group {
-            if foldersFollowFiles {
+            if Self.arrowLeads {
                 phoneRows
             } else if let contents = library.contents[folder], !contents.subfolders.isEmpty {
                 DisclosureGroup(isExpanded: $isExpanded) {
@@ -204,14 +214,8 @@ private struct FolderRow: View {
                 } label: {
                     label
                 }
-                #if os(iOS)
-                // iOS reads the selection tag from the row, not from the disclosure's label.
-                .tag(SidebarItem.folder(folder))
-                #endif
-                .removeSwipe(library: library, folder: folder, remove: remove)
             } else {
                 label
-                    .removeSwipe(library: library, folder: folder, remove: remove)
             }
         }
         .task { await library.load(folder) }
@@ -238,7 +242,7 @@ private struct FolderRow: View {
             .contextMenu { FolderContextMenu(library: library, folder: folder, remove: remove) }
     }
 
-    /// iPhone's rows, as in Files: the disclosure arrow leads the row, in the icon column the rows
+    /// iPad's and iPhone's rows, as in Files: the disclosure arrow leads the row, in the icon column the rows
     /// above use, and the folder's symbol sits where their names start. A folder without
     /// subfolders leaves the arrow's place empty, so every row lines up, and each level is
     /// indented by one column. `DisclosureGroup` puts the arrow at the trailing end on iPhone,
@@ -295,8 +299,8 @@ extension View {
     }
 }
 
-/// The disclosure arrow that leads a folder row on iPhone (#313), gray rather than the button's
-/// tint, since the highlight is for marks of state only.
+/// The disclosure arrow that leads a folder row on iPad and iPhone (#313), gray rather than the
+/// button's tint, since the highlight is for marks of state only.
 private struct DisclosureArrow: View {
     let isExpanded: Bool
 

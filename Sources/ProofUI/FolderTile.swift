@@ -29,8 +29,9 @@ public extension EnvironmentValues {
     /// What opening a subfolder's tile in the grid does. iPhone pushes the subfolder's grid (#313);
     /// elsewhere, when this isn't set, the tile selects the subfolder, and the sidebar shows it.
     @Entry var openSubfolder: ((FileReference) -> Void)? = nil
-    /// Set on iPhone, where the library's folder rows follow Files: the disclosure arrow leads the
-    /// row and the tree starts expanded (#313). The Mac and iPad keep the standard sidebar.
+    /// Set on iPhone, where the folder tree starts expanded and a tap opens the row (#313). iPad
+    /// and iPhone both lead folder rows with the disclosure arrow, as in Files; the Mac keeps the
+    /// standard sidebar.
     @Entry var foldersFollowFiles = false
 }
 
