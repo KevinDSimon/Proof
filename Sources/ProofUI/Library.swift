@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Observation
+import Photos
 import ProofKit
 import SwiftUI
 
@@ -116,6 +117,10 @@ public final class Library {
     public var browse = BrowseState() {
         didSet {
             guard browse.selectedPhoto != oldValue.selectedPhoto || browse.mode != oldValue.mode else { return }
+            if isEditing, oldValue.mode != .editing {
+                undoManager?.removeAllActions(withTarget: self)
+                undoSteps += 1
+            }
             // Moving to another photo in Edit lets the photos that stopped matching leave the filmstrip.
             if isEditing, oldValue.mode == .editing, !changedPhotos.isEmpty {
                 changedPhotos = changedPhotos.filter { $0 == browse.selectedPhoto }
@@ -1014,6 +1019,161 @@ public final class Library {
             edits[photo] = edit
             save(photo, reverting: true)
         }
+    }
+
+    // MARK: Removing linked photos
+
+    /// The window's undo manager, through which Browse's Undo puts removed photos back (#347):
+    /// Edit › Undo on the Mac, ⌘Z and shaking on iPad and iPhone. Each app sets it from its window.
+    /// Edit keeps its own undo history per photo, so opening Edit drops Browse's steps.
+    @ObservationIgnored public weak var undoManager: UndoManager?
+    /// Changes with Browse's undo steps, so menus follow them; `UndoManager` isn't observed.
+    private var undoSteps = 0
+
+    public var canUndoInBrowse: Bool {
+        _ = undoSteps
+        return !isEditing && undoManager?.canUndo == true
+    }
+
+    public var canRedoInBrowse: Bool {
+        _ = undoSteps
+        return !isEditing && undoManager?.canRedo == true
+    }
+
+    /// As in "Undo Remove from Proof".
+    public var undoInBrowseTitle: String {
+        _ = undoSteps
+        return undoManager?.undoMenuItemTitle ?? "Undo"
+    }
+
+    public var redoInBrowseTitle: String {
+        _ = undoSteps
+        return undoManager?.redoMenuItemTitle ?? "Redo"
+    }
+
+    public func undoInBrowse() {
+        guard canUndoInBrowse else { return }
+        undoManager?.undo()
+        undoSteps += 1
+    }
+
+    public func redoInBrowse() {
+        guard canRedoInBrowse else { return }
+        undoManager?.redo()
+        undoSteps += 1
+    }
+
+    /// Whether Remove from Proof… applies to `photos`: all of them are linked from Photos, and
+    /// Browse is showing. Edit is about the photo open in it.
+    public func canRemoveFromProof(_ photos: [PhotoReference]) -> Bool {
+        !isEditing && !photos.isEmpty && photos.allSatisfy { $0.folder == LinkedPhotoStore.folder }
+    }
+
+    /// The photos the removal confirmation is asking about.
+    public private(set) var photosPendingRemoval: [PhotoReference] = []
+    public var isConfirmingRemoval = false {
+        didSet { if !isConfirmingRemoval { photosPendingRemoval = [] } }
+    }
+
+    /// The menu item's title for `count` photos.
+    public static func removeTitle(count: Int) -> String {
+        count > 1 ? "Remove \(count) Photos from Proof…" : "Remove from Proof…"
+    }
+
+    /// Remove from Proof…: asks whether to remove the photos from Proof only, or delete them
+    /// from Photos too.
+    public func requestRemoval(of photos: [PhotoReference]? = nil) {
+        let photos = photos ?? selectedPhotosInOrder
+        guard canRemoveFromProof(photos) else { return }
+        photosPendingRemoval = photos
+        isConfirmingRemoval = true
+    }
+
+    /// Whether any of the photos being asked about is in this device's library, so Delete from
+    /// Photos has something to delete there.
+    public var canDeletePendingFromPhotos: Bool {
+        guard let linkedPhotos else { return false }
+        return pendingLinks.contains { !linkedPhotos.isMissing($0) }
+    }
+
+    private var pendingLinks: [LinkedPhoto] {
+        photosPendingRemoval.compactMap { linkedPhotos?.link(named: $0.name) }
+    }
+
+    /// The confirmation's Remove from Proof: unlinks the photos and moves their sidecars to the
+    /// Trash, as one undo step. Photos is unchanged.
+    public func removePendingPhotos() {
+        let photos = pendingLinks
+        guard let linkedPhotos, !photos.isEmpty else { return }
+        Task {
+            let removed = await Task.detached { Result { try linkedPhotos.remove(photos) } }.value
+            switch removed {
+            case .success(let removal):
+                registerUndo(of: removal)
+            case .failure(let error):
+                errorMessage = "Proof couldn't remove the photos. (\(error.localizedDescription))"
+            }
+            await didChangeLinks(photos)
+        }
+    }
+
+    /// The confirmation's Delete from Photos: the system asks to delete the photos from Photos,
+    /// and only when allowed are they removed from Proof too. They can't be put back with Undo;
+    /// they are in Recently Deleted in Photos.
+    public func deletePendingPhotosFromLibrary() {
+        let photos = pendingLinks
+        guard let linkedPhotos, !photos.isEmpty else { return }
+        Task {
+            do {
+                try await linkedPhotos.deleteFromLibrary(photos)
+            } catch let error as PHPhotosError where error.code == .userCancelled {
+                return
+            } catch {
+                errorMessage = "Proof couldn't delete the photos. (\(error.localizedDescription))"
+            }
+            await didChangeLinks(photos)
+        }
+    }
+
+    private func registerUndo(of removal: LinkedPhotoStore.Removal) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { library in
+            library.registerRedo(of: removal.photos)
+            library.restore(removal)
+        }
+        undoManager.setActionName("Remove from Proof")
+        undoSteps += 1
+    }
+
+    private func registerRedo(of photos: [LinkedPhoto]) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { library in
+            library.photosPendingRemoval = photos.map { PhotoReference(folder: LinkedPhotoStore.folder, name: $0.name) }
+            library.removePendingPhotos()
+            library.photosPendingRemoval = []
+        }
+        undoManager.setActionName("Remove from Proof")
+    }
+
+    private func restore(_ removal: LinkedPhotoStore.Removal) {
+        guard let linkedPhotos else { return }
+        Task {
+            if case .failure(let error) = await Task.detached(operation: { Result { try linkedPhotos.restore(removal) } }).value {
+                errorMessage = "Proof couldn't put the photos back. (\(error.localizedDescription))"
+            }
+            await didChangeLinks(removal.photos)
+            let restored = Set(removal.photos.map(\.name))
+            browse.selectAll(visiblePhotos.filter { $0.id.folder == LinkedPhotoStore.folder && restored.contains($0.id.name) })
+        }
+    }
+
+    /// Lists linked photos again after some were removed or put back, forgetting what was read of
+    /// their edits so a restored photo reads its sidecar anew.
+    private func didChangeLinks(_ photos: [LinkedPhoto]) async {
+        for photo in photos { edits[PhotoReference(folder: LinkedPhotoStore.folder, name: photo.name)] = nil }
+        await load(LinkedPhotoStore.folder, force: true)
+        browse.keep(only: visiblePhotos)
+        undoSteps += 1
     }
 
     /// Photo › Show Original (backslash): the photo without its edit, to compare. Any change to

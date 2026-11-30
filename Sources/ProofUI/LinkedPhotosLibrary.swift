@@ -117,6 +117,14 @@ struct PhotosLibrarySource: PhotoLibrarySource {
         try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
     }
 
+    func delete(_ photos: [LinkedPhoto]) async throws {
+        let assets = photos.compactMap(PhotosLink.asset(of:))
+        guard !assets.isEmpty else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(assets as NSArray)
+        }
+    }
+
     func find(_ photos: [LinkedPhoto]) -> [String: String]? {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { return nil }

@@ -40,6 +40,8 @@ Beside them, each linked photo has a link record, `<key>.link`, so every device 
 
 The identifier the photo has in Photos on one device differs on each, so it isn't kept. A device finds the photo in its own library by the cloud identifier; one it can't find shows as missing. Photos linked before link records were kept get one the next time Proof lists them.
 
+When a photo is removed from Proof (#347), its record stays, with `"removed" : true` added, and its `.proof` and `.xmp` sidecars are moved to the Trash. Another device that lists the record removes the photo too, rather than writing its record again. Linking the photo again, or Undo, writes the record without the field. A record without `removed` is a linked photo, as in every record written before removing existed.
+
 ## Example
 
 ```json

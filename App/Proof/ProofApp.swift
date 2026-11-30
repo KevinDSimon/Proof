@@ -21,14 +21,24 @@ struct ProofApp: App {
         }
         .commands {
             SidebarCommands()
-            // Undo steps through the edit of the photo open in Edit; Browse has nothing to undo.
+            // Undo steps through the edit of the photo open in Edit. In Browse it puts back photos
+            // removed from Proof, through the window's undo manager.
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") { library.undoEdit() }
-                    .keyboardShortcut("z")
-                    .disabled(!library.isEditing || !library.canUndoEdit)
-                Button("Redo") { library.redoEdit() }
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(!library.isEditing || !library.canRedoEdit)
+                if library.isEditing {
+                    Button("Undo") { library.undoEdit() }
+                        .keyboardShortcut("z")
+                        .disabled(!library.canUndoEdit)
+                    Button("Redo") { library.redoEdit() }
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                        .disabled(!library.canRedoEdit)
+                } else {
+                    Button(library.undoInBrowseTitle) { library.undoInBrowse() }
+                        .keyboardShortcut("z")
+                        .disabled(!library.canUndoInBrowse)
+                    Button(library.redoInBrowseTitle) { library.redoInBrowse() }
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                        .disabled(!library.canRedoInBrowse)
+                }
             }
             // ⌘C and ⌘V copy and paste the photos' settings, as in Lightroom, and ⌘A selects every
             // photo shown, except while a field is being typed in. Their titles can't follow the
@@ -145,6 +155,17 @@ struct ProofApp: App {
                     library.requestRevert()
                 }
                 .disabled(toRevert.isEmpty)
+                // ⌘⌫, as Delete in Photos, except while a field is being typed in, where it
+                // deletes to the start of the line.
+                Button(Library.removeTitle(count: library.selectedPhotosInOrder.count)) {
+                    if Self.isTyping {
+                        Self.sendToTextField(#selector(NSResponder.deleteToBeginningOfLine(_:)))
+                    } else {
+                        library.requestRemoval()
+                    }
+                }
+                    .keyboardShortcut(.delete)
+                    .disabled(!library.canRemoveFromProof(library.selectedPhotosInOrder))
                 // Backslash, as in Lightroom. A toggle, so the menu marks it while the original shows.
                 Toggle("Show Original", isOn: Binding(get: { library.browse.isShowingOriginal },
                                                       set: { _ in library.toggleOriginal() }))
@@ -348,6 +369,7 @@ struct ContentView: View {
         } message: {
             Text("Their edits are removed. To bring one back, open it in Edit and choose Undo before quitting Proof.")
         }
+        .removalConfirmation(library)
         .alert("Something Went Wrong", isPresented: Binding(
             get: { library.errorMessage != nil },
             set: { if !$0 { library.errorMessage = nil } }

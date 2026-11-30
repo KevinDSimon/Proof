@@ -20,14 +20,24 @@ struct ProofCommands: Commands {
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(library.isCropping || library.exports.isVisible || !targets.contains(where: \.isEditable))
         }
-        // Undo steps through the edit of the photo open in Edit, as on the Mac.
+        // Undo steps through the edit of the photo open in Edit, and in Browse puts back photos
+        // removed from Proof, as on the Mac.
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { library.undoEdit() }
-                .keyboardShortcut("z")
-                .disabled(!library.isEditing || library.isCropping || !library.canUndoEdit)
-            Button("Redo") { library.redoEdit() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!library.isEditing || library.isCropping || !library.canRedoEdit)
+            if library.isEditing {
+                Button("Undo") { library.undoEdit() }
+                    .keyboardShortcut("z")
+                    .disabled(library.isCropping || !library.canUndoEdit)
+                Button("Redo") { library.redoEdit() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(library.isCropping || !library.canRedoEdit)
+            } else {
+                Button(library.undoInBrowseTitle) { library.undoInBrowse() }
+                    .keyboardShortcut("z")
+                    .disabled(!library.canUndoInBrowse)
+                Button(library.redoInBrowseTitle) { library.redoInBrowse() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!library.canRedoInBrowse)
+            }
         }
         // ⌘C and ⌘V copy and paste the photo's settings, as on the Mac, except while a field is
         // being typed in, where they act on its text.
@@ -123,6 +133,9 @@ struct ProofCommands: Commands {
                 .keyboardShortcut("\\", modifiers: [])
                 .disabled(!library.isEditing || library.isCropping || library.isRemovingSpots || library.isMasking
                           || library.selectedEdit == nil)
+            // No ⌘⌫, which a text field being typed in needs.
+            Button(Library.removeTitle(count: targets.count)) { library.requestRemoval(of: targets) }
+                .disabled(!library.canRemoveFromProof(targets))
             Divider()
             if library.isCropping {
                 Button("Done Cropping") { library.finishCropping() }
