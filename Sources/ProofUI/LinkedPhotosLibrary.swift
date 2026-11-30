@@ -49,14 +49,18 @@ enum PhotosLink {
         return found
     }
 
-    private static func resources(of asset: PHAsset) -> [LinkedPhoto.Resource] {
+    static func resources(of asset: PHAsset) -> [LinkedPhoto.Resource] {
         PHAssetResource.assetResources(for: asset).map { resource in
             let kind: LinkedPhoto.Resource.Kind = switch resource.type {
             case .photo: .photo
             case .alternatePhoto: .alternatePhoto
             default: .other
             }
-            return LinkedPhoto.Resource(kind: kind, fileName: resource.originalFilename)
+            // PhotoKit has no documented property for the size; `fileSize` is read where it is there,
+            // and Move to Folder checks a copy against it.
+            let size = resource.responds(to: NSSelectorFromString("fileSize"))
+                ? (resource.value(forKey: "fileSize") as? NSNumber)?.intValue : nil
+            return LinkedPhoto.Resource(kind: kind, fileName: resource.originalFilename, fileSize: size)
         }
     }
 
@@ -107,14 +111,20 @@ struct PhotosLibrarySource: PhotoLibrarySource {
         return await makeThumbnail(asset.localIdentifier, maxPixelSize)
     }
 
-    func writeOriginal(of photo: LinkedPhoto, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    func writeFile(named name: String, of photo: LinkedPhoto, to url: URL,
+                   progress: @escaping @Sendable (Double) -> Void) async throws {
         guard let asset = PhotosLink.asset(of: photo),
-              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.originalFilename == photo.originalName })
+              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.originalFilename == name })
         else { throw SourceError.notFound }
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
         options.progressHandler = { progress($0) }
         try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+    }
+
+    func files(of photo: LinkedPhoto) -> [LinkedPhoto.Resource]? {
+        guard let asset = PhotosLink.asset(of: photo) else { return nil }
+        return LinkedPhoto.files(among: PhotosLink.resources(of: asset))
     }
 
     func delete(_ photos: [LinkedPhoto]) async throws {

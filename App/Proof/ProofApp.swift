@@ -166,6 +166,8 @@ struct ProofApp: App {
                 }
                     .keyboardShortcut(.delete)
                     .disabled(!library.canRemoveFromProof(library.selectedPhotosInOrder))
+                Button(Library.moveTitle(count: library.selectedPhotosInOrder.count)) { library.requestMove() }
+                    .disabled(!library.canMoveToFolder(library.selectedPhotosInOrder))
                 // Backslash, as in Lightroom. A toggle, so the menu marks it while the original shows.
                 Toggle("Show Original", isOn: Binding(get: { library.browse.isShowingOriginal },
                                                       set: { _ in library.toggleOriginal() }))
@@ -370,6 +372,9 @@ struct ContentView: View {
             Text("Their edits are removed. To bring one back, open it in Edit and choose Undo before quitting Proof.")
         }
         .removalConfirmation(library)
+        .sheet(isPresented: Binding(get: { library.moving != nil }, set: { if !$0 { library.moving = nil } })) {
+            if let moving = library.moving { MoveProgressView(library: library, moving: moving) }
+        }
         .alert("Something Went Wrong", isPresented: Binding(
             get: { library.errorMessage != nil },
             set: { if !$0 { library.errorMessage = nil } }

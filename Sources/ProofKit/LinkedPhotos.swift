@@ -54,10 +54,13 @@ public struct LinkedPhoto: Codable, Hashable, Sendable {
 
         public var kind: Kind
         public var fileName: String
+        /// The file's size in bytes, when Photos says.
+        public var fileSize: Int?
 
-        public init(kind: Kind, fileName: String) {
+        public init(kind: Kind, fileName: String, fileSize: Int? = nil) {
             self.kind = kind
             self.fileName = fileName
+            self.fileSize = fileSize
         }
     }
 
@@ -70,6 +73,17 @@ public struct LinkedPhoto: Codable, Hashable, Sendable {
             ?? originals.first { $0.kind == .photo }
             ?? originals.first
     }
+
+    /// The files Move to Folder writes: the original, then for a RAW+JPEG pair its JPEG or HEIC,
+    /// which form a stack in the folder (decision 0049). Empty when there is no original.
+    public static func files(among resources: [Resource]) -> [Resource] {
+        guard let original = original(among: resources) else { return [] }
+        let pair = resources.first {
+            $0 != original && ($0.kind == .photo || $0.kind == .alternatePhoto)
+                && FolderContents.isPhoto(name: $0.fileName) && !FolderContents.isRAW(name: $0.fileName)
+        }
+        return FolderContents.isRAW(name: original.fileName) ? [original] + (pair.map { [$0] } ?? []) : [original]
+    }
 }
 
 /// What Proof reads from the Photos library. PhotoKit's in the apps; a stand-in in tests.
@@ -77,9 +91,13 @@ public protocol PhotoLibrarySource: Sendable {
     /// A thumbnail of the photo, at most `maxPixelSize` on its longer side, which Photos may fetch
     /// from iCloud. Never the original.
     func thumbnail(of photo: LinkedPhoto, maxPixelSize: Int) async -> CGImage?
-    /// Writes the photo's original, `photo.originalName`, to `url`, downloading it from iCloud if
-    /// needed, and reports progress from 0 to 1.
-    func writeOriginal(of photo: LinkedPhoto, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws
+    /// Writes the photo's file of that name, such as its original, `photo.originalName`, to `url`,
+    /// downloading it from iCloud if needed, and reports progress from 0 to 1.
+    func writeFile(named name: String, of photo: LinkedPhoto, to url: URL,
+                   progress: @escaping @Sendable (Double) -> Void) async throws
+    /// The files of the photo that Move to Folder writes (`LinkedPhoto.files(among:)`). `nil` when
+    /// the photo isn't in this device's library. Blocks while the library is read.
+    func files(of photo: LinkedPhoto) -> [LinkedPhoto.Resource]?
     /// The local identifier of each of `photos` in this device's library, by cloud identifier,
     /// for those found there. `nil` while Proof isn't allowed to see the library, when no photo
     /// can be said to be missing. Blocks while the library is read.
@@ -314,6 +332,131 @@ public final class LinkedPhotoStore: Sendable {
         if let error = coordinationError ?? trashError { throw error }
     }
 
+    // MARK: Moving
+
+    /// What `move(_:to:progress:)` did with each photo.
+    public struct Move: Sendable {
+        /// Written to the folder with their edits and ratings, and unlinked.
+        public var moved: [LinkedPhoto] = []
+        /// Left linked because a file of a name the move needs is in the folder already.
+        public var skipped: [LinkedPhoto] = []
+        /// Left linked because a file couldn't be fetched, written or checked.
+        public var failed: [LinkedPhoto] = []
+    }
+
+    /// Move to Folder (Mac): writes each photo's original, and the JPEG or HEIC of a RAW+JPEG pair,
+    /// to `folder` under their own names, with the `.proof` and `.xmp` sidecars renamed to match
+    /// (decision 0049). A file already in the folder is never overwritten: a photo that would
+    /// need one of its names is skipped. Each file is checked against the size Photos gives
+    /// before the photo is unlinked as `remove(_:)` does; a photo that fails leaves nothing in
+    /// the folder and stays linked. Photos is unchanged. Throws only when unlinking fails.
+    public func move(_ photos: [LinkedPhoto], to folder: URL,
+                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Move {
+        let manager = FileManager.default
+        var result = Move()
+        // Lowercased, as the folder's disk may ignore case.
+        var taken = Set(((try? manager.contentsOfDirectory(atPath: folder.path)) ?? []).map { $0.lowercased() })
+        let sidecars = (try? manager.contentsOfDirectory(at: sidecarDirectory, includingPropertiesForKeys: nil)) ?? []
+        for (index, photo) in photos.enumerated() {
+            let done = Double(index) / Double(photos.count)
+            guard let files = source.files(of: photo), let original = files.first else {
+                result.failed.append(photo)
+                continue
+            }
+            let names = Self.namesTaken(byMoving: files.map(\.fileName))
+            guard taken.isDisjoint(with: names) else {
+                result.skipped.append(photo)
+                continue
+            }
+            let written = await write(files, of: photo, to: folder) { fraction in
+                progress(done + fraction / Double(photos.count))
+            }
+            guard let written,
+                  copySidecars(of: photo, among: sidecars, to: folder.appendingPathComponent(original.fileName))
+            else {
+                for url in written ?? [] { try? manager.removeItem(at: url) }
+                result.failed.append(photo)
+                continue
+            }
+            taken.formUnion(names)
+            result.moved.append(photo)
+        }
+        progress(1)
+        if !result.moved.isEmpty { try remove(result.moved) }
+        return result
+    }
+
+    /// Deletes photos already moved to a folder from Photos, after the system's own alert, into
+    /// Recently Deleted. Throws when the person doesn't allow it.
+    public func deleteMovedFromLibrary(_ photos: [LinkedPhoto]) async throws {
+        try await source.delete(photos)
+    }
+
+    /// Every name in a folder, lowercased, that moving files of these names would write or that
+    /// another app's sidecar for them would have, so no existing file is overwritten or taken up.
+    static func namesTaken(byMoving fileNames: [String]) -> Set<String> {
+        Set(fileNames.flatMap { name in
+            [name.lowercased(), (name + ".proof").lowercased()] + PhotoMetadata.sidecarKeys(for: name, besideRAW: false)
+        })
+    }
+
+    /// Writes each file beside its final name first, so a copy cut short never looks like a photo,
+    /// checks its size, then gives every file its name. Returns the files written, or `nil` with
+    /// nothing left in the folder when one fails.
+    private func write(_ files: [LinkedPhoto.Resource], of photo: LinkedPhoto, to folder: URL,
+                       progress: @escaping @Sendable (Double) -> Void) async -> [URL]? {
+        let manager = FileManager.default
+        var partials: [(partial: URL, final: URL)] = []
+        func discard() { for file in partials { try? manager.removeItem(at: file.partial) } }
+        for (index, file) in files.enumerated() {
+            let partial = folder.appendingPathComponent(".proof-move-" + UUID().uuidString)
+            partials.append((partial, folder.appendingPathComponent(file.fileName)))
+            do {
+                try await source.writeFile(named: file.fileName, of: photo, to: partial) { fraction in
+                    progress((Double(index) + fraction) / Double(files.count))
+                }
+            } catch {
+                discard()
+                return nil
+            }
+            let size = (try? partial.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size > 0, file.fileSize.map({ $0 == size }) ?? true else {
+                discard()
+                return nil
+            }
+        }
+        var named: [URL] = []
+        for file in partials {
+            // Moving never replaces a file, so one that appeared since the folder was listed stays.
+            guard (try? manager.moveItem(at: file.partial, to: file.final)) != nil else {
+                discard()
+                for url in named { try? manager.removeItem(at: url) }
+                return nil
+            }
+            named.append(file.final)
+        }
+        return named
+    }
+
+    /// Copies the photo's `.proof` and newest `.xmp` sidecar beside `original` in its folder, named
+    /// for it, with `NSFileCoordinator`. Returns whether every sidecar it has was copied.
+    private func copySidecars(of photo: LinkedPhoto, among entries: [URL], to original: URL) -> Bool {
+        let proof = entries.first { $0.lastPathComponent.lowercased() == (photo.name + ".proof").lowercased() }
+        let xmpNames = Set(PhotoMetadata.sidecarKeys(for: photo.name, besideRAW: false))
+        let xmp = FolderContents.newestSidecar(of: entries.filter { xmpNames.contains($0.lastPathComponent.lowercased()) })
+        let copies = [(proof, original.deletingLastPathComponent().appendingPathComponent(original.lastPathComponent + ".proof")),
+                      (xmp, XMPSidecar.newURL(for: original))]
+        var written: [URL] = []
+        for case let (sidecar?, destination) in copies {
+            guard let data = Self.read(sidecar), (try? Self.write(data, to: destination)) != nil else {
+                for url in written { try? FileManager.default.removeItem(at: url) }
+                return false
+            }
+            written.append(destination)
+        }
+        return true
+    }
+
     // MARK: Records
 
     private func recordURL(of photo: LinkedPhoto, in directory: URL) -> URL {
@@ -490,7 +633,7 @@ public final class LinkedPhotoStore: Sendable {
             let partial = folder.appendingPathComponent(".download-" + UUID().uuidString)
             do {
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-                try await source.writeOriginal(of: photo, to: partial, progress: progress)
+                try await source.writeFile(named: photo.originalName, of: photo, to: partial, progress: progress)
                 try manager.moveItem(at: partial, to: url)
             } catch {
                 try? manager.removeItem(at: partial)
