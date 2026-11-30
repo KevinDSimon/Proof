@@ -112,9 +112,11 @@ public struct FolderSidebar: View {
                     .tag(SidebarItem.folder(LinkedPhotoStore.folder))
             }
         }
-        Section("Folders") {
-            ForEach(library.locations) { location in
-                LocationRow(library: library, location: location) { removing = $0 }
+        if !library.locations.isEmpty {
+            Section("Folders") {
+                ForEach(library.locations) { location in
+                    LocationRow(library: library, location: location) { removing = $0 }
+                }
             }
         }
     }
