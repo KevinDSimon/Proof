@@ -165,6 +165,63 @@ struct BrowseStateTests {
         #expect(state.selectedPhotos.isEmpty)
     }
 
+    @Test("On iPhone, a double-tap selects a photo on the first tap and opens Edit on the second")
+    func phoneDoubleTapToEdit() {
+        var press = DoublePress<PhotoReference>(interval: 0.35)
+        var state = BrowseState()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        // What the grid does with each tap outside Select.
+        func tap(_ photo: PhotoReference, at seconds: TimeInterval) {
+            if press.press(photo, at: start.addingTimeInterval(seconds)) {
+                state.doubleTapToEdit(photo)
+            } else {
+                state.tapToSelect(photo)
+            }
+        }
+
+        tap(ref(2), at: 0)
+        #expect(state.selectedPhoto == ref(2))
+        #expect(state.mode == .browsing)
+        tap(ref(2), at: 0.2)
+        #expect(state.selectedPhotos == [ref(2)])
+        #expect(state.mode == .editing)
+
+        // Starting from the photo already selected, the first tap deselects it and the second
+        // selects it again and opens it.
+        state.finishEditing()
+        tap(ref(2), at: 1)
+        #expect(state.selectedPhoto == nil)
+        tap(ref(2), at: 1.2)
+        #expect(state.selectedPhoto == ref(2))
+        #expect(state.mode == .editing)
+
+        // Two taps far apart stay single taps: select, then deselect.
+        state.finishEditing()
+        state.selectedPhoto = nil
+        tap(ref(4), at: 2)
+        tap(ref(4), at: 3)
+        #expect(state.selectedPhoto == nil)
+        #expect(state.mode == .browsing)
+
+        // From several selected photos, a double-tap leaves only the tapped one, in Edit.
+        state.selectedPhoto = ref(1)
+        state.toggle(ref(3), in: photos)
+        tap(ref(3), at: 4)
+        tap(ref(3), at: 4.2)
+        #expect(state.selectedPhotos == [ref(3)])
+        #expect(state.mode == .editing)
+    }
+
+    @Test("A double-tap on a photo Proof can't edit leaves it selected in Browse")
+    func phoneDoubleTapOnUneditable() {
+        var state = BrowseState()
+        let image = PhotoReference(folder: folder, name: "IMG_1.PNG")
+        state.tapToSelect(image)
+        state.doubleTapToEdit(image)
+        #expect(state.selectedPhoto == image)
+        #expect(state.mode == .browsing)
+    }
+
     @Test("A tap on one of several selected photos selects only it rather than deselecting it")
     func phoneTapInMultipleSelection() {
         var state = BrowseState(selectedPhoto: ref(2))
