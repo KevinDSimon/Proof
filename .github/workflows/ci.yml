@@ -27,6 +27,16 @@ jobs:
         env:
           SWIFT_BACKTRACE: enable=yes,interactive=no,threads=all
         run: swift test
+      - name: Wait for crash reports
+        if: failure()
+        # The system writes a crash report a few seconds after the crash, and the upload below
+        # ran too soon to find one (#332). The listing shows what was written if the names differ.
+        run: |
+          for _ in $(seq 30); do
+            ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -qE 'ProofKitTests|swiftpm-testing-helper' && break
+            sleep 1
+          done
+          ls -l ~/Library/Logs/DiagnosticReports || true
       - name: Keep crash reports
         if: failure()
         uses: actions/upload-artifact@v4
