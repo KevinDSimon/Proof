@@ -80,6 +80,8 @@ public final class Library {
         case locate(SavedLocation)
         /// A folder saved with a read-only grant, chosen again so Proof can write sidecars in it.
         case grantWrite(SavedLocation)
+        /// Mac: the folder linked photos are moved to (Move to Folder…).
+        case moveLinked([PhotoReference])
     }
 
     public private(set) var locations: [SavedLocation] = []
@@ -1174,6 +1176,93 @@ public final class Library {
         await load(LinkedPhotoStore.folder, force: true)
         browse.keep(only: visiblePhotos)
         undoSteps += 1
+    }
+
+    // MARK: Moving linked photos
+
+    /// Whether Move to Folder… applies to `photos`: as Remove from Proof…, all linked and in Browse.
+    public func canMoveToFolder(_ photos: [PhotoReference]) -> Bool {
+        canRemoveFromProof(photos) && moving == nil
+    }
+
+    public static func moveTitle(count: Int) -> String {
+        count > 1 ? "Move \(count) Photos to Folder…" : "Move to Folder…"
+    }
+
+    /// Move to Folder… (Mac): asks for the folder, then moves the photos there.
+    public func requestMove(of photos: [PhotoReference]? = nil) {
+        let photos = photos ?? selectedPhotosInOrder
+        guard canMoveToFolder(photos) else { return }
+        requestFolder(.moveLinked(photos))
+    }
+
+    /// A move under way or just finished, which the Mac shows in a sheet until Done.
+    public struct Moving: Sendable {
+        public var folderName: String
+        public var total: Int
+        public var fractionDone: Double = 0
+        /// `nil` until the move ends.
+        public var result: LinkedPhotoStore.Move?
+        /// The names of the photos, as their files are named in the folder.
+        public var skippedNames: [String] { result?.skipped.map(\.originalName) ?? [] }
+        public var failedNames: [String] { result?.failed.map(\.originalName) ?? [] }
+        public var movedCount: Int { result?.moved.count ?? 0 }
+    }
+
+    public var moving: Moving?
+
+    /// Writes the photos to `folder` with their edits and ratings and unlinks them, then shows the
+    /// folder in the sidebar, which `chose(_:)` has added to Proof if it wasn't there.
+    private func move(_ photos: [PhotoReference], to folder: URL) {
+        guard let linkedPhotos else { return }
+        let links = photos.compactMap { linkedPhotos.link(named: $0.name) }
+        guard !links.isEmpty else { return }
+        for photo in photos where edits[photo] != nil { save(photo) }
+        moving = Moving(folderName: folder.lastPathComponent, total: links.count)
+        let pendingMetadata = metadataWrite
+        Task {
+            await pendingMetadata?.value
+            // The picker's grant covers the folder even when it sits in a saved folder Proof
+            // could only read.
+            let accessing = folder.startAccessingSecurityScopedResource()
+            let result = await Task.detached {
+                await Result {
+                    try await linkedPhotos.move(links, to: folder) { fraction in
+                        Task { @MainActor [weak self] in self?.moving?.fractionDone = fraction }
+                    }
+                }
+            }.value
+            if accessing { folder.stopAccessingSecurityScopedResource() }
+            switch result {
+            case .success(let move):
+                moving?.result = move
+                moving?.fractionDone = 1
+            case .failure(let error):
+                moving = nil
+                errorMessage = "Proof couldn't finish moving the photos. (\(error.localizedDescription))"
+            }
+            await didChangeLinks(links)
+            if let reference = fileAccess?.reference(for: folder) {
+                contents[reference] = nil
+                selection = .folder(reference)
+                await load(reference, force: true)
+            }
+        }
+    }
+
+    /// The moving sheet's Delete from Photos: the system asks to delete the moved photos from
+    /// Photos, into Recently Deleted. Declining keeps them there.
+    public func deleteMovedPhotosFromLibrary() {
+        guard let linkedPhotos, let moved = moving?.result?.moved, !moved.isEmpty else { return }
+        moving = nil
+        Task {
+            do {
+                try await linkedPhotos.deleteMovedFromLibrary(moved)
+            } catch let error as PHPhotosError where error.code == .userCancelled {
+            } catch {
+                errorMessage = "Proof couldn't delete the photos from Photos. (\(error.localizedDescription))"
+            }
+        }
     }
 
     /// Photo › Show Original (backslash): the photo without its edit, to compare. Any change to
@@ -2308,11 +2397,19 @@ public final class Library {
         case .locate(let location): "Choose where “\(location.name)” is now."
         case .grantWrite(let location):
             "Proof needs permission to save edits in “\(FileAccess.writeGrantFolder(for: location.lastKnownURL).lastPathComponent)”. Your photos are never changed."
+        case .moveLinked(let photos):
+            photos.count == 1
+                ? "Choose a folder for “\(displayName(of: photos[0]))”. Its edit and rating go with it."
+                : "Choose a folder for \(photos.count) photos. Their edits and ratings go with them."
         }
     }
 
     public var folderPickerConfirmation: String {
-        if case .grantWrite = folderRequest { "Grant Access" } else { "Open" }
+        switch folderRequest {
+        case .grantWrite: "Grant Access"
+        case .moveLinked: "Move"
+        default: "Open"
+        }
     }
 
     public func requestFolder(_ request: FolderRequest) {
@@ -2371,6 +2468,10 @@ public final class Library {
                 for photo in unsavedMetadata where photo.folder.locationID == location.id {
                     saveMetadata(of: photo)
                 }
+            case .moveLinked(let photos):
+                try fileAccess.add(url)
+                refreshLocations()
+                move(photos, to: url)
             }
         } catch {
             errorMessage = error.localizedDescription

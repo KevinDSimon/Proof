@@ -81,6 +81,10 @@ public struct PhotoContextMenu: View {
         .disabled(toRevert.isEmpty)
         if library.canRemoveFromProof(photos) {
             Divider()
+            #if os(macOS)
+            Button(Library.moveTitle(count: photos.count)) { library.requestMove(of: photos) }
+                .disabled(!library.canMoveToFolder(photos))
+            #endif
             Button(Library.removeTitle(count: photos.count), role: .destructive) {
                 library.requestRemoval(of: photos)
             }

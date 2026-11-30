@@ -42,6 +42,8 @@ The identifier the photo has in Photos on one device differs on each, so it isn'
 
 When a photo is removed from Proof (#347), its record stays, with `"removed" : true` added, and its `.proof` and `.xmp` sidecars are moved to the Trash. Another device that lists the record removes the photo too, rather than writing its record again. Linking the photo again, or Undo, writes the record without the field. A record without `removed` is a linked photo, as in every record written before removing existed.
 
+When a photo is moved to a folder on the Mac (#346), its sidecars are copied beside its original there and renamed for it, as for any photo in a folder: `<key>.dng.proof` becomes `L1000725.DNG.proof`, and the newest `.xmp` becomes `L1000725.xmp` for a RAW or `IMG_0042.HEIC.xmp` for a JPEG or HEIC (decision 0049). Their contents don't change. The photo is then removed from Proof as above, so its record is marked removed and the sidecars in the iCloud folder go to the Trash.
+
 ## Example
 
 ```json

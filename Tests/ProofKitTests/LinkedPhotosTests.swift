@@ -57,11 +57,24 @@ private final class FakeLibrary: PhotoLibrarySource {
         return context?.makeImage()
     }
 
-    func writeOriginal(of photo: LinkedPhoto, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    func writeFile(named name: String, of photo: LinkedPhoto, to url: URL,
+                   progress: @escaping @Sendable (Double) -> Void) async throws {
         counts.withLock { $0.originals += 1 }
+        if moveFiles.withLock({ $0.failing.contains(name) }) { throw Declined() }
         progress(0.5)
         try Data(repeating: 1, count: originalBytes).write(to: url)
         progress(1)
+    }
+
+    /// For Move to Folder: the JPEG paired with a photo's RAW, by cloud identifier; files whose
+    /// writing fails; and a size Photos reports in place of the size written.
+    let moveFiles = OSAllocatedUnfairLock(initialState: (pairs: [String: String](), failing: Set<String>(), reportedSize: Int?.none))
+
+    func files(of photo: LinkedPhoto) -> [LinkedPhoto.Resource]? {
+        let (pairs, _, reported) = moveFiles.withLock { $0 }
+        let size = reported ?? originalBytes
+        return [LinkedPhoto.Resource(kind: .photo, fileName: photo.originalName, fileSize: size)]
+            + (pairs[photo.cloudIdentifier].map { [LinkedPhoto.Resource(kind: .alternatePhoto, fileName: $0, fileSize: size)] } ?? [])
     }
 }
 
@@ -376,5 +389,122 @@ struct LinkedPhotosTests {
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Sidecars"), withIntermediateDirectories: true)
         try Data(json.utf8).write(to: root.appendingPathComponent("Sidecars/\(heic.key).link"))
         #expect(store.contents().photos.map(\.name) == [heic.name])
+    }
+
+    // MARK: Moving to a folder
+
+    private func makeFolder() throws -> URL {
+        let folder = root.appendingPathComponent("Drive/Shoot")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func names(in folder: URL) throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+    }
+
+    @Test("The files a RAW+JPEG pair moves are the RAW then its JPEG; a JPEG alone moves alone")
+    func filesToMove() {
+        let pair = [LinkedPhoto.Resource(kind: .photo, fileName: "IMG_1.JPG"),
+                    LinkedPhoto.Resource(kind: .alternatePhoto, fileName: "IMG_1.DNG"),
+                    LinkedPhoto.Resource(kind: .other, fileName: "Adjustments.plist")]
+        #expect(LinkedPhoto.files(among: pair).map(\.fileName) == ["IMG_1.DNG", "IMG_1.JPG"])
+        let edited = [LinkedPhoto.Resource(kind: .photo, fileName: "IMG_2.HEIC"),
+                      LinkedPhoto.Resource(kind: .other, fileName: "FullSizeRender.HEIC")]
+        #expect(LinkedPhoto.files(among: edited).map(\.fileName) == ["IMG_2.HEIC"])
+    }
+
+    @Test("Move to Folder writes the original with its own name and its sidecars renamed to match, then unlinks it")
+    func moveRenamesSidecars() async throws {
+        try store.link([raw, heic])
+        var recipe = EditRecipe()
+        recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        try Sidecar.save(recipe, for: store.originalURL(of: raw), over: nil)
+        try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: store.originalURL(of: raw))
+        try XMPSidecar.save(PhotoMetadata(rating: 2, flag: .unflagged), for: store.originalURL(of: heic))
+        let folder = try makeFolder()
+
+        let move = try await store.move([raw, heic], to: folder)
+        #expect(move.moved == [raw, heic])
+        #expect(try names(in: folder) == ["L1000725.DNG", "L1000725.DNG.proof", "L1000725.xmp",
+                                          "IMG_0042.HEIC", "IMG_0042.HEIC.xmp"])
+        let moved = folder.appendingPathComponent("L1000725.DNG")
+        #expect(try Sidecar.read(for: moved)?.recipe == recipe)
+        #expect(XMPSidecar.existing(for: moved).flatMap(FolderContents.readSidecar)?.rating == 4)
+        #expect(store.links.isEmpty)
+        #expect(try record(of: raw).isRemoved == true)
+        #expect(try sidecarNames().isEmpty)
+        #expect(library.deleteRequests.isEmpty)
+    }
+
+    @Test("A RAW+JPEG photo moves both files, which form a stack in the folder")
+    func moveWritesPair() async throws {
+        library.moveFiles.withLock { $0.pairs[raw.cloudIdentifier] = "L1000725.JPG" }
+        try store.link([raw])
+        let folder = try makeFolder()
+        _ = try await store.move([raw], to: folder)
+        #expect(try names(in: folder) == ["L1000725.DNG", "L1000725.JPG"])
+        let contents = try FolderContents.read(at: folder)
+        #expect(contents.photos.map(\.name) == ["L1000725.DNG", "L1000725.JPG"])
+    }
+
+    @Test("A photo whose file name is taken in the folder is skipped, and the file there is left as it was")
+    func moveSkipsTakenNames() async throws {
+        try store.link([raw, heic])
+        let folder = try makeFolder()
+        let existing = folder.appendingPathComponent("l1000725.dng")
+        try Data("theirs".utf8).write(to: existing)
+
+        let move = try await store.move([raw, heic], to: folder)
+        #expect(move.skipped == [raw])
+        #expect(move.moved == [heic])
+        #expect(try Data(contentsOf: existing) == Data("theirs".utf8))
+        #expect(store.links == [raw])
+        // Another app's sidecar for the name counts as taken too.
+        try FileManager.default.removeItem(at: existing)
+        try Data().write(to: folder.appendingPathComponent("L1000725.xmp"))
+        #expect(try await store.move([raw], to: folder).skipped == [raw])
+    }
+
+    @Test("Two photos with the same file name: the second is skipped")
+    func moveSkipsSameNameInMove() async throws {
+        let twin = LinkedPhoto(localIdentifier: "C/L0/001", cloudIdentifier: "E5F6:001:Twin",
+                               originalName: "L1000725.DNG", creationDate: Date(timeIntervalSince1970: 300))
+        try store.link([raw, twin])
+        let move = try await store.move([raw, twin], to: try makeFolder())
+        #expect(move.moved == [raw])
+        #expect(move.skipped == [twin])
+    }
+
+    @Test("Nothing is unlinked or left in the folder when a copy fails or its size doesn't match")
+    func moveFailureUnlinksNothing() async throws {
+        library.moveFiles.withLock {
+            $0.pairs[raw.cloudIdentifier] = "L1000725.JPG"
+            $0.failing = ["L1000725.JPG"]
+        }
+        try store.link([raw, heic])
+        try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: store.originalURL(of: raw))
+        let folder = try makeFolder()
+
+        var move = try await store.move([raw], to: folder)
+        #expect(move.failed == [raw])
+        #expect(try names(in: folder).isEmpty)
+        #expect(store.links == [raw, heic].sorted { $0.creationDate! < $1.creationDate! })
+        #expect(try sidecarNames().contains(raw.key + ".xmp"))
+
+        library.moveFiles.withLock { $0.failing = []; $0.reportedSize = 999 }
+        move = try await store.move([heic], to: folder)
+        #expect(move.failed == [heic])
+        #expect(try names(in: folder).isEmpty)
+        #expect(store.links.count == 2)
+    }
+
+    @Test("Moved photos are deleted from Photos only when asked")
+    func deleteMoved() async throws {
+        try store.link([raw])
+        let move = try await store.move([raw], to: try makeFolder())
+        #expect(library.deleteRequests.isEmpty)
+        try await store.deleteMovedFromLibrary(move.moved)
+        #expect(library.deleteRequests == [[raw.cloudIdentifier]])
     }
 }
