@@ -57,7 +57,7 @@ public struct LookSection: View {
         .onChange(of: look?.lut) { showChosenLook() }
         .task(id: previewKey) {
             guard let previewKey else { return }
-            looks.makePreviews(of: previewKey.url, recipe: previewKey.recipe)
+            looks.makePreviews(of: previewKey)
         }
     }
 
@@ -284,16 +284,11 @@ public struct LookSection: View {
         looks.show(folderOf: path)
     }
 
-    private var previewKey: PreviewKey? {
-        guard let url = library.selectedPhotoURL, let recipe = library.selectedEdit?.recipe else { return nil }
-        var withoutLook = recipe
-        withoutLook.look = nil
-        return PreviewKey(url: url, recipe: withoutLook)
-    }
-
-    private struct PreviewKey: Equatable {
-        var url: URL
-        var recipe: EditRecipe
+    private var previewKey: LookPreviewTarget? {
+        guard let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL,
+              let recipe = library.selectedEdit?.recipe else { return nil }
+        return LookPreviewTarget(url: url, recipe: recipe,
+                                 isDownloading: library.downloadingPhotos.contains(photo))
     }
 
     /// A look or folder in the library, as the rename alert and remove dialog name it.

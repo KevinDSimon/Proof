@@ -25,7 +25,7 @@ public final class LookBrowser {
 
     /// Its own renderer, so previews never wait behind the canvas or evict its decode.
     @ObservationIgnored private let renderer = try? RAWRenderer()
-    @ObservationIgnored private var previewed: (url: URL, recipe: EditRecipe)?
+    @ObservationIgnored private var previewed = LookPreviewRecord()
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     /// Opens a folder in the system's file browser.
     @ObservationIgnored public var openFolder: (URL) -> Void = { _ in }
@@ -45,7 +45,7 @@ public final class LookBrowser {
         onChange?()
         previews = previews.filter { names.contains($0.key) }
         if !folders.contains(shownFolder) { shownFolder = folders.first ?? "" }
-        if let previewed { makePreviews(of: previewed.url, recipe: previewed.recipe, force: true) }
+        if let target = previewed.target { makePreviews(of: target, force: true) }
     }
 
     /// Shows the folder that holds the LUT at `path`.
@@ -114,23 +114,26 @@ public final class LookBrowser {
         openFolder(directory)
     }
 
-    /// Makes the previews of `url` with `recipe`, unless they already show it. The previous
-    /// previews stay until new ones replace them.
-    public func makePreviews(of url: URL, recipe: EditRecipe, force: Bool = false) {
-        var recipe = recipe
-        recipe.look = nil
-        guard force || previewed?.url != url || previewed?.recipe != recipe else { return }
-        if previewed?.url != url { previews = [:] }
-        previewed = (url, recipe)
+    /// Makes the previews of `target`, unless they already show it. The previous previews stay
+    /// until new ones replace them.
+    public func makePreviews(of target: LookPreviewTarget, force: Bool = false) {
+        let photoChanged = previewed.target?.url != target.url
+        guard previewed.begin(target, force: force) else { return }
+        if photoChanged { previews = [:] }
         previewTask?.cancel()
         let names = names
         previewTask = Task { [renderer] in
             // While a slider is dragged, wait for it to rest.
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            guard let renderer,
-                  let base = try? await renderer.thumbnail(of: url, recipe: recipe, maxPixelSize: Self.previewSize),
-                  !Task.isCancelled
-            else { return }
+            guard let renderer else { return }
+            let base = try? await renderer.thumbnail(of: target.url, recipe: target.recipe,
+                                                    maxPixelSize: Self.previewSize)
+            guard !Task.isCancelled else { return }
+            guard let base else {
+                // Such as a photo whose download hasn't finished: try again when asked next.
+                previewed.failed(target)
+                return
+            }
             for name in names {
                 guard let lut = await LUTLibrary.shared.lut(named: name),
                       let image = try? await renderer.applying(lut, to: base),
