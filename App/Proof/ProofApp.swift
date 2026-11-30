@@ -155,6 +155,8 @@ struct ProofApp: App {
                     library.requestRevert()
                 }
                 .disabled(toRevert.isEmpty)
+                Button("Import Lightroom Edits") { library.importLightroomEdits() }
+                    .disabled(!library.canImportLightroomEdits())
                 // ⌘⌫, as Delete in Photos, except while a field is being typed in, where it
                 // deletes to the start of the line.
                 Button(Library.removeTitle(count: library.selectedPhotosInOrder.count)) {
@@ -372,6 +374,7 @@ struct ContentView: View {
             Text("Their edits are removed. To bring one back, open it in Edit and choose Undo before quitting Proof.")
         }
         .removalConfirmation(library)
+        .lightroomImportDialogs(library)
         .sheet(isPresented: Binding(get: { library.moving != nil }, set: { if !$0 { library.moving = nil } })) {
             if let moving = library.moving { MoveProgressView(library: library, moving: moving) }
         }

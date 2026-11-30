@@ -39,6 +39,7 @@ struct ContentView: View {
         .modifier(EditsCopiedConfirmation(library: library))
         // Inside the folder picker's view: two presentations on one view can keep one from opening.
         .revertConfirmation(library)
+        .lightroomImportDialogs(library)
         .removalConfirmation(library)
         .fileImporter(isPresented: $library.isChoosingFolder, allowedContentTypes: [.folder],
                       allowsMultipleSelection: library.folderPickerAllowsSeveral) { result in

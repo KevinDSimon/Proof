@@ -16,6 +16,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Star ratings, pick and reject flags, and filters that combine them
 - Lightroom's keys for rating and flagging (0–5, P, U, X), on the Mac and on iPad with a keyboard
 - Ratings and flags read from and saved to XMP sidecars, so other photo apps see them
+- Lightroom Classic edits saved to XMP imported as a starting point: Basic, white balance, Color Mixer, Black & White, Tone Curve and Crop
 - An Info panel with camera details, and a title, caption, keywords, creator, copyright and location
 - Folders on external and network drives; renamed photos are found again with their edits
 

@@ -1023,6 +1023,102 @@ public final class Library {
         }
     }
 
+    // MARK: Importing Lightroom edits
+
+    /// Photos whose Lightroom edits were read, waiting for the confirmation to replace the Proof
+    /// edits of some of them.
+    private var pendingLightroomEdits: [(photo: PhotoReference, edits: LightroomEdits)] = []
+    private var pendingLightroomSummary = LightroomImportSummary()
+    /// The photos the replace confirmation is asking about.
+    public private(set) var photosWithEditsToReplace: [PhotoReference] = []
+    /// Whether some of the pending photos have no Proof edit, so they can import without the rest.
+    public var canImportOnlyUnedited: Bool { pendingLightroomEdits.count > photosWithEditsToReplace.count }
+    public var isConfirmingLightroomReplace = false {
+        didSet {
+            if !isConfirmingLightroomReplace {
+                pendingLightroomEdits = []
+                photosWithEditsToReplace = []
+            }
+        }
+    }
+    /// The alert closing an import, unless one photo imported with everything in it.
+    public var lightroomImportSummary: LightroomImportSummary?
+    /// Reading the photos' XMP is under way.
+    public private(set) var isReadingLightroomEdits = false
+
+    public func canImportLightroomEdits(_ photos: [PhotoReference]? = nil) -> Bool {
+        !isCropping && !isReadingLightroomEdits && (photos ?? selectedPhotosInOrder).contains(where: \.isEditable)
+    }
+
+    /// Photo › Import Lightroom Edits: reads the Lightroom develop settings of `photos`, every
+    /// selected photo by default, off the main thread, then imports them, asking once first when
+    /// some of the photos have a Proof edit (decision 0063).
+    public func importLightroomEdits(of photos: [PhotoReference]? = nil) {
+        guard canImportLightroomEdits(photos) else { return }
+        let photos = (photos ?? selectedPhotosInOrder).filter(\.isEditable)
+        let files = photos.compactMap { photo in url(ofPhoto: photo.name, in: photo.folder).map { (photo, $0) } }
+        isReadingLightroomEdits = true
+        Task {
+            let results = await Task.detached {
+                files.map { photo, url in (photo, LightroomEdits.read(for: url)) }
+            }.value
+            isReadingLightroomEdits = false
+            var summary = LightroomImportSummary()
+            var found: [(photo: PhotoReference, edits: LightroomEdits)] = []
+            for (photo, result) in results {
+                switch result {
+                case .success(let edits): found.append((photo, edits))
+                case .failure(let skipped): summary.count(skipped)
+                }
+            }
+            summary.noEdits += photos.count - files.count
+            let edited = photosToRevert(among: found.map(\.photo))
+            if edited.isEmpty {
+                applyLightroomEdits(found, summary: summary)
+            } else {
+                pendingLightroomEdits = found
+                pendingLightroomSummary = summary
+                photosWithEditsToReplace = edited
+                isConfirmingLightroomReplace = true
+            }
+        }
+    }
+
+    /// The confirmation's Replace button.
+    public func replaceWithLightroomEdits() {
+        applyLightroomEdits(pendingLightroomEdits, summary: pendingLightroomSummary)
+    }
+
+    /// The confirmation's button that imports only into photos without a Proof edit.
+    public func importLightroomEditsIntoUnedited() {
+        let edited = Set(photosWithEditsToReplace)
+        var summary = pendingLightroomSummary
+        summary.kept += edited.count
+        applyLightroomEdits(pendingLightroomEdits.filter { !edited.contains($0.photo) }, summary: summary)
+    }
+
+    /// Gives each photo the edit made from its Lightroom settings, as one undo step in its own
+    /// history, and saves it.
+    private func applyLightroomEdits(_ found: [(photo: PhotoReference, edits: LightroomEdits)], summary: LightroomImportSummary) {
+        var summary = summary
+        commitTask?.cancel()
+        showEdited()
+        for (photo, edits) in found where loadEdit(of: photo) {
+            commitEdit(of: photo)
+            guard let cameraEdit = self.edits[photo]?.cameraEdit else { continue }
+            self.edits[photo]!.recipe = edits.recipe(from: cameraEdit)
+            commitEdit(of: photo, label: "Import Lightroom Edits")
+            summary.imported += 1
+            if edits.leftOut { summary.leftOut += 1 }
+        }
+        if isEditing, let shown = browse.selectedPhoto, found.contains(where: { $0.photo == shown }),
+           let recipe = selectedEdit?.recipe {
+            let imported: Set<AdjustmentGroup> = [.whiteBalance, .basic, .selectiveColor, .curve]
+            closedGroups.subtract(imported.subtracting(AdjustmentGroup.initiallyOff(for: recipe)))
+        }
+        if summary.needsAlert { lightroomImportSummary = summary }
+    }
+
     // MARK: Removing linked photos
 
     /// The window's undo manager, through which Browse's Undo puts removed photos back (#347):
