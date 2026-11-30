@@ -47,6 +47,10 @@ mkdir -p "$out"
 
 # The Xcode project keeps signing ad hoc so anyone can build it without a
 # developer team; only this script signs for App Store Connect.
+# iCloud (#345) needs a Mac App Development profile, which Apple makes only for
+# a team with a registered Mac (docs/releasing.md).
+# PROOF_MAC_ENTITLEMENTS is read only by the Mac app target; setting
+# CODE_SIGN_ENTITLEMENTS here would reach the package's resource bundles too.
 step "Archiving the Release build"
 xcodebuild archive \
   -project App/Proof.xcodeproj \
@@ -58,7 +62,7 @@ xcodebuild archive \
   CODE_SIGN_STYLE=Automatic \
   CODE_SIGN_IDENTITY="Apple Development" \
   DEVELOPMENT_TEAM="$team" \
-  CODE_SIGN_ENTITLEMENTS=Proof/ProofAppStore.entitlements \
+  PROOF_MAC_ENTITLEMENTS=Proof/ProofAppStore.entitlements \
   | grep -E '^(\*\*|error:|warning: .*sign)' || true
 [[ -d "$archive" ]] || fail "The archive failed. Run the xcodebuild command above without the filter to see why."
 
