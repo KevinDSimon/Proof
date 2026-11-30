@@ -56,6 +56,9 @@ public struct ThumbnailGrid: View {
     private static let sizes = ThumbnailSize.touch
     private static let spacing: CGFloat = 8
     private static let margin: CGFloat = 16
+    /// iPhone: a second tap on the same photo soon after the first opens it in Edit (#363). Timed
+    /// here rather than with `TapGesture(count: 2)`, which would hold back every single tap.
+    @State private var doubleTap = DoublePress<PhotoReference>(interval: DoubleClickCheck.touch.interval)
     /// Where each thumbnail is in the grid, to find the one under a finger dragging across them.
     @State private var cellFrames: [PhotoReference: CGRect] = [:]
     /// The same frames on screen, to tell a tap on a photo from one beside it.
@@ -341,13 +344,19 @@ public struct ThumbnailGrid: View {
         })
         #else
         // A tap opens the photo on iPad, as in Photos, and selects it on iPhone, where the toolbar's
-        // Edit opens it. While Select is on it adds or removes the photo.
+        // Edit or a double-tap opens it. While Select is on it adds or removes the photo, so a
+        // double-tap there is two taps.
         .onTapGesture {
             if library.isSelectingPhotos {
+                doubleTap.cancel()
                 library.browse.toggle(photo.id, in: photos)
             } else if library.tapSelectsPhoto {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                    library.browse.tapToSelect(photo.id)
+                if doubleTap.press(photo.id) {
+                    library.browse.doubleTapToEdit(photo.id)
+                } else {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+                        library.browse.tapToSelect(photo.id)
+                    }
                 }
             } else {
                 library.isSelectionFromKeyboard = false
