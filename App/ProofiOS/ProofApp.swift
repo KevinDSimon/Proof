@@ -110,8 +110,10 @@ struct ContentView: View {
     private var compactStack: some View {
         NavigationStack(path: $compactPath) {
             Group {
-                // With no folders there is nothing to list, so the empty state shows instead.
-                if library.locations.isEmpty {
+                // With no folders and no linked photos there is nothing to list, so the empty state
+                // shows instead. Linked photos alone still list All Photos and Photos Library, and
+                // keep the list's Add button within reach (#365).
+                if library.locations.isEmpty && !library.hasLinkedPhotos {
                     PhotoBrowser(library: library)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.interfaceBackground.ignoresSafeArea())
