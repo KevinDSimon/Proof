@@ -121,7 +121,38 @@ struct PhoneToolTests {
     func lightAuto() {
         #expect(PhoneTool.allCases.filter(\.hasAuto) == [.light])
         #expect(!PhoneTool.light.opensAtMediumHeight)
-        #expect(PhoneTool.light.sections.isEmpty)
+    }
+
+    @Test("Light has Tone and Curve segments, and only Curve needs the medium height")
+    func lightSegments() {
+        #expect(PhoneTool.light.sections == [.tone, .curve])
+        #expect(PhoneTool.light.sections.map(\.title) == ["Tone", "Curve"])
+        #expect(PhoneToolSection.tone.sliders(in: EditRecipe(), range: .red) == PhoneTool.light.adjustments)
+        #expect(PhoneToolSection.curve.groups(in: EditRecipe(), range: .red) == [PhoneSheetGroup(controls: [.curve])])
+        #expect(PhoneToolSection.allCases.filter(\.needsMediumHeight) == [.curve])
+    }
+
+    @Test("Resetting Curve returns every channel to a straight line and leaves the rest of the edit")
+    func curveReset() {
+        var recipe = macEdit
+        recipe.basic.exposure = 1
+        recipe.curve.red = [CurvePoint(0, 0), CurvePoint(0.5, 0.6), CurvePoint(1, 1)]
+        recipe.curve[levels: .rgb] = Levels(black: 0.1, midtone: 0.5, white: 1)
+        #expect(PhoneToolSection.curve.isChanged(in: recipe))
+        PhoneToolSection.curve.reset(in: &recipe)
+        #expect(recipe.curve == ToneCurve())
+        #expect(!PhoneToolSection.curve.isChanged(in: recipe))
+        // Only the curve changes: Tone's sliders and the Curve card's switch stay.
+        var expected = macEdit
+        expected.basic.exposure = 1
+        expected.curve = ToneCurve()
+        #expect(recipe == expected)
+
+        // Resetting Tone leaves the curve.
+        var toned = macEdit
+        toned.basic.exposure = 1
+        PhoneToolSection.tone.reset(in: &toned)
+        #expect(toned == macEdit)
     }
 
     @Test("Perspective's Transform sliders write only the transform, and reset to a new recipe's values")
@@ -208,7 +239,6 @@ struct PhoneToolTests {
         #expect(PhoneTool.color.opensAtMediumHeight)
         #expect(!PhoneTool.light.opensAtMediumHeight)
         #expect(!PhoneTool.looks.opensAtMediumHeight)
-        #expect(PhoneTool.light.sections.isEmpty)
     }
 
     @Test("Color's segments are groups under headings: Black & White, Profile, White Balance, then Color or the mix")

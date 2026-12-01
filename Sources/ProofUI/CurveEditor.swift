@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// Clicking or touching the graph adds a point on the curve and dragging moves it. A point is
 /// removed by dragging it off the graph, by double-clicking or double-tapping it, or by selecting
-/// it and pressing Delete. The end points can't be removed. Arrow keys nudge the selected point,
+/// it and pressing Delete. On touch, tapping a point also offers a Remove button beside it, since
+/// a double-tap and a drag off the graph can't be seen. The end points can't be removed. Arrow keys nudge the selected point,
 /// Shift for larger steps.
 /// The handles apply before the points: the graph draws the whole channel, handles and points
 /// together, and each point where it lands on that curve.
@@ -15,8 +16,14 @@ import SwiftUI
 /// they are an exception to the inspector's gray.
 public struct CurveEditor: View {
     let library: Library
+    /// For the iPhone's Light sheet (#380): a regular-size channel picker for a finger, larger
+    /// points, no black, midtone and white handles, and a graph short enough to show whole at the
+    /// sheet's medium height.
+    let isPhoneSheet: Bool
     @State private var channel: ToneCurve.Channel = .rgb
     @State private var selected: Int?
+    /// The point a tap offered to remove, on touch.
+    @State private var removalOffer: Int?
     @State private var drag: Drag?
     @State private var doublePress = DoublePress<Int>(interval: DoubleClickCheck.touch.interval)
     /// The graph's size, which the gesture needs to turn locations into curve values.
@@ -55,12 +62,15 @@ public struct CurveEditor: View {
     #endif
     private static let removeDistance: CGFloat = 12
 
-    public init(library: Library) {
+    public init(library: Library, isPhoneSheet: Bool = false) {
         self.library = library
+        self.isPhoneSheet = isPhoneSheet
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // More room under the channels on the iPhone, where the regular-size picker sits close
+        // to the top of the graph otherwise.
+        VStack(alignment: .leading, spacing: isPhoneSheet ? 18 : 6) {
             Picker("Channel", selection: $channel) {
                 ForEach(ToneCurve.Channel.allCases, id: \.self) { Text(Self.title(of: $0)) }
             }
@@ -72,19 +82,20 @@ public struct CurveEditor: View {
             // the section sideways. At the small size they fit, so flexible sizing only ever
             // widens them. Its width must not be set from the graph's: the two would feed each
             // other.
-            .controlSize(.small)
+            // The iPhone sheet's width fits the regular size, which is easier to tap.
+            .controlSize(isPhoneSheet ? .regular : .small)
             .buttonSizing(.flexible)
             .frame(maxWidth: .infinity)
             // The other rows' text sits a little below the card's edge; match it.
             .padding(.top, 2)
-            .onChange(of: channel) { selected = nil }
+            .onChange(of: channel) { selected = nil; removalOffer = nil }
 
             VStack(spacing: 2) {
                 Canvas { context, size in draw(in: &context, size: size) }
                     // A fixed height rather than a square: a height that follows the width can
                     // feed back into the inspector's layout and make the section jump.
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.graphHeight)
+                    .frame(height: isPhoneSheet ? Self.phoneGraphHeight : Self.graphHeight)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { graphFrame = $0 }
                     .contentShape(Rectangle())
@@ -96,9 +107,16 @@ public struct CurveEditor: View {
                     .accessibilityLabel("Tone curve")
                     .accessibilityValue("\(Self.title(of: channel)), \(points.count) points")
                     .accessibilityHint(Self.hint)
+                    // Over the graph, not the photo: a small, temporary control for one point.
+                    .overlay { removeButton }
+                    .onChange(of: points) { removalOffer = nil }
                 // The handles belong to the RGB curve, as in Lightroom, where the color channels
-                // show their color field instead. The space stays so the graph doesn't jump.
-                if channel == .rgb {
+                // show their color field instead. The space stays so the graph doesn't jump. The
+                // iPhone leaves them out (#380): its quick edits use points, and handles set on the
+                // Mac still render and reset with the curve.
+                if isPhoneSheet {
+                    EmptyView()
+                } else if channel == .rgb {
                     LevelsTrack(library: library, channel: .rgb, color: Self.color(of: .rgb))
                 } else {
                     Color.clear.frame(height: LevelsTrack.height)
@@ -163,14 +181,18 @@ public struct CurveEditor: View {
         let color = Self.color(of: channel)
         let removing = drag?.isRemoving == true
         context.stroke(path(of: curve.function(of: channel), in: size), with: .color(color), lineWidth: 1.5)
+        // Larger on the iPhone, where a finger has to find them; the ring still fits the inset.
+        let dotRadius: CGFloat = isPhoneSheet ? 6 : 4.5, ringRadius: CGFloat = isPhoneSheet ? 9 : 7.5
         for (index, point) in points.enumerated() {
             let center = position(of: point, in: size)
             // As in Lightroom: a light gray dot outlined in the curve's color.
-            let dot = Path(ellipseIn: CGRect(x: center.x - 4.5, y: center.y - 4.5, width: 9, height: 9))
+            let dot = Path(ellipseIn: CGRect(x: center.x - dotRadius, y: center.y - dotRadius,
+                                             width: 2 * dotRadius, height: 2 * dotRadius))
             context.fill(dot, with: .color(Color(white: colorScheme == .dark ? 0.62 : 0.82)))
             context.stroke(dot, with: .color(color), lineWidth: 1.5)
             if index == selected, !removing {
-                context.stroke(Path(ellipseIn: CGRect(x: center.x - 7.5, y: center.y - 7.5, width: 15, height: 15)),
+                context.stroke(Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius,
+                                                      width: 2 * ringRadius, height: 2 * ringRadius)),
                                with: .color(color), lineWidth: 1.5)
             }
         }
@@ -190,6 +212,8 @@ public struct CurveEditor: View {
     /// Room around the plot so a point at a corner, and its selection ring, isn't cut off.
     static let inset: CGFloat = 9
     static let graphHeight: CGFloat = 220
+    /// On an iPhone 18 Pro, the graph fits under the pickers at the sheet's medium height.
+    static let phoneGraphHeight: CGFloat = 220
 
     private static func plotSize(_ size: CGSize) -> CGSize {
         CGSize(width: max(size.width - 2 * inset, 0), height: max(size.height - 2 * inset, 0))
@@ -239,6 +263,30 @@ public struct CurveEditor: View {
             }
     }
 
+    @ViewBuilder private var removeButton: some View {
+        if let index = removalOffer, points.indices.contains(index) {
+            let center = position(of: points[index], in: Self.plotSize(canvasSize))
+            let x = center.x + Self.inset, y = center.y + Self.inset
+            Button("Remove") {
+                selected = index
+                removeSelected()
+                removalOffer = nil
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Color(white: 0.3), in: .capsule)
+            .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+            .fixedSize()
+            // Above the point, clear of the finger, or below it near the top of the graph; kept
+            // inside the graph at the sides.
+            .position(x: min(max(x, 48), max(canvasSize.width - 48, 48)), y: y < 44 ? y + 34 : y - 34)
+            .transition(.opacity)
+        }
+    }
+
     private func endDrag() {
         guard let ended = drag else { return }
         if ended.isRemoving { showsRemovalPointer(false) }
@@ -249,6 +297,11 @@ public struct CurveEditor: View {
             if doublePress.press(index) {
                 selected = index
                 removeSelected()
+            } else {
+                #if !os(macOS)
+                // The Mac has double-click and the Delete key; a pointer doesn't cover the point.
+                if CurveEditing.canRemove(at: index, in: points) { removalOffer = index }
+                #endif
             }
         } else {
             doublePress.cancel()
@@ -258,6 +311,7 @@ public struct CurveEditor: View {
 
     private func startDrag(at location: CGPoint, in size: CGSize) -> Drag {
         library.isAdjusting = true
+        removalOffer = nil
         var current = points
         let nearest = current.indices.min { distance(current[$0], location, size) < distance(current[$1], location, size) }
         if let nearest, distance(current[nearest], location, size) <= Self.hitRadius {
@@ -351,7 +405,7 @@ public struct CurveEditor: View {
     #if os(macOS)
     private static let hint = "Click to add a point and drag to move it. Drag a point off the graph or double-click it to remove it."
     #else
-    private static let hint = "Touch to add a point and drag to move it. Drag a point off the graph or double-tap it to remove it."
+    private static let hint = "Touch to add a point and drag to move it. Tap a point for Remove, or drag it off the graph or double-tap it to remove it."
     #endif
 
     static func title(of channel: ToneCurve.Channel) -> String {
