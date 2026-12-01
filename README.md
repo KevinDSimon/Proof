@@ -32,7 +32,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Perspective correction, automatic or guided by lines you draw
 - Crop, straighten, rotate and flip
 - Spot removal for dust and blemishes, as circles or strokes painted over hairs and scratches, healed or cloned from a source Proof picks and you can move
-- Masks: linear and radial gradients, a brush, and the photo's subject, each with its own exposure, tone, presence and color sliders
+- Masks: linear and radial gradients, a brush, and the photo's subject, added to or subtracted from each other and limited by a luminance or color range mask, each with its own exposure, tone, presence and color sliders
 - Before and after, undo, and a History panel to step back through changes
 - Copy and paste settings between photos
 

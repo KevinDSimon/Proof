@@ -6,34 +6,70 @@ import os
 /// global tone and before color, on the whole uncropped photo in linear light, so a mask stays
 /// on what it covers when the crop changes, and the look and color sliders apply on top.
 enum MaskStage {
-    /// Applies the enabled layers to `image`, the whole photo, in order.
+    /// Applies the enabled layers to `image`, the whole photo, in order. Luminance and color
+    /// ranges measure `image` as it comes in, before any layer, so one layer doesn't move
+    /// another's range.
     static func apply(_ layers: [Layer], to image: CIImage) -> CIImage {
         let extent = image.extent
         guard !layers.isEmpty, extent.width >= 1, extent.height >= 1, !extent.isInfinite, let kernels else { return image }
         return layers.reduce(image) { current, layer in
-            guard layer.isEnabled, !layer.adjustments.isNeutral, let weights = weights(of: layer.mask, extent: extent)
+            guard layer.isEnabled, !layer.adjustments.isNeutral,
+                  let weights = weights(of: layer, measuring: image, extent: extent)
             else { return current }
             let adjusted = layer.adjustments.apply(to: current)
             return kernels.blend.apply(extent: extent, arguments: [
-                adjusted, current, weights, Float(layer.mask.isInverted ? 1 : 0),
+                adjusted, current, weights.image, Float(weights.isInverted ? 1 : 0),
             ]) ?? current
         }
     }
 
-    /// Tints the parts of `image`, the whole photo, that the mask of `layers[index]` covers in red,
-    /// so the mask can be seen. Shown whether or not the layer is on.
-    static func overlay(_ layers: [Layer], index: Int?, on image: CIImage) -> CIImage {
+    /// Tints the parts of `image`, the whole photo, that the masks of `layers[index]` cover in
+    /// red, so they can be seen. Shown whether or not the layer is on. `reference` is the photo
+    /// the layers start from, which luminance and color ranges measure.
+    static func overlay(_ layers: [Layer], index: Int?, measuring reference: CIImage, on image: CIImage) -> CIImage {
         let extent = image.extent
         guard let index, layers.indices.contains(index), extent.width >= 1, extent.height >= 1, !extent.isInfinite,
-              let kernels, let weights = weights(of: layers[index].mask, extent: extent)
+              let kernels, let weights = weights(of: layers[index], measuring: reference, extent: extent)
         else { return image }
         return kernels.overlay.apply(extent: extent, arguments: [
-            image, weights, Float(layers[index].mask.isInverted ? 1 : 0),
+            image, weights.image, Float(weights.isInverted ? 1 : 0),
         ]) ?? image
     }
 
+    /// The layer's masks combined: gray from 0 to 1, still to be inverted when `isInverted`. A
+    /// layer of one mask is left for the blend to invert, as layers rendered before masks were
+    /// combined. `nil` when the layer covers nothing.
+    static func weights(of layer: Layer, measuring reference: CIImage, extent: CGRect) -> (image: CIImage, isInverted: Bool)? {
+        guard let kernels else { return nil }
+        let nothing = CIImage(color: .black).cropped(to: extent)
+        // Hidden masks are left out, and so is a color range limit with no colors picked yet, so
+        // the mask works until the first pick narrows it. With every area hidden, the limits
+        // have nothing to limit.
+        let shown = layer.masks.filter { mask in
+            guard mask.isEnabled else { return false }
+            if mask.isLimit, case let .color(range) = mask.shape, range.samples.isEmpty { return false }
+            return true
+        }
+        guard layer.parts.contains(where: \.isEnabled), let first = shown.first else { return (nothing, false) }
+        if shown.count == 1 {
+            return weights(of: first, measuring: reference, extent: extent).map { ($0, first.isInverted) }
+        }
+        var combined = nothing
+        for (index, mask) in shown.enumerated() {
+            // A mask this version can't draw covers nothing, whether or not it is inverted.
+            let weights = weights(of: mask, measuring: reference, extent: extent)
+            let operation = index == 0 ? .add : mask.operation
+            combined = kernels.combine.apply(extent: extent, arguments: [
+                combined, weights ?? nothing, Float(Mask.Operation.allCases.firstIndex(of: operation)!),
+                Float(weights != nil && mask.isInverted ? 1 : 0),
+            ]) ?? nothing
+        }
+        return (combined, false)
+    }
+
     /// The mask's weights over `extent`, the whole photo, before inverting: gray from 0 to 1.
-    static func weights(of mask: Mask, extent: CGRect) -> CIImage? {
+    /// `reference` is what luminance and color ranges measure.
+    static func weights(of mask: Mask, measuring reference: CIImage, extent: CGRect) -> CIImage? {
         guard let kernels else { return nil }
         let long = max(extent.width, extent.height)
         // Core Image's y axis points up.
@@ -68,9 +104,62 @@ enum MaskStage {
             return stretched(raster, over: extent)
         case let .subject(subject):
             guard let raster = SubjectRaster.image(of: subject) else { return nil }
-            return stretched(raster, over: extent)        case .unknown:
+            return stretched(raster, over: extent)
+        case let .luminance(range):
+            var lower = clamped(range.lower, to: LuminanceRangeMask.range) / 100
+            var upper = clamped(range.upper, to: LuminanceRangeMask.range) / 100
+            if lower > upper { swap(&lower, &upper) }
+            // At least a small fade, which also keeps `smoothstep`'s edges apart.
+            let soft = max(clamped(range.smoothness, to: LuminanceRangeMask.smoothnessRange) / 100 * 0.25, 0.002)
+            return areaWeights(measuring: reference, extent: extent) { small in
+                kernels.luminance.apply(extent: small.extent, arguments: [small, Float(lower), Float(upper), Float(soft)])
+            }
+        case let .color(range):
+            let picked = range.samples.prefix(ColorRangeMask.maxSamples).map { sample in
+                let lab = Oklab(linearRGB: SIMD3(sample.red, sample.green, sample.blue))
+                return CIVector(x: lab.x, y: lab.y, z: lab.z, w: 1)
+            }
+            guard !picked.isEmpty else { return CIImage(color: .black).cropped(to: extent) }
+            let unused = CIVector(x: 0, y: 0, z: 0, w: 0)
+            let samples = picked + Array(repeating: unused, count: ColorRangeMask.maxSamples - picked.count)
+            return areaWeights(measuring: reference, extent: extent) { small in
+                kernels.color.apply(extent: small.extent, arguments: [small] + samples + [
+                    Float(ColorRangeMask.reach(refine: range.refine)),
+                ])
+            }
+        case .unknown:
             return nil
         }
+    }
+
+    /// The long edge, in pixels, of the photo a range measures. A range measured pixel by pixel
+    /// follows the photo's texture, so an adjustment through it lifts some pixels of a rock and
+    /// not their neighbours, which flattens the texture into a gray haze. Measured on the photo
+    /// shrunk to this size, it covers areas instead; the same size at any render scale keeps
+    /// the screen and the export alike.
+    static let rangeSize: CGFloat = 400
+
+    /// A range's weights over `extent`, worked out by `weigh` on `reference` shrunk to
+    /// `rangeSize`, then brought back to full size along the edges of `reference`, so the mask
+    /// still stops at a skyline rather than spreading past it.
+    private static func areaWeights(measuring reference: CIImage, extent: CGRect,
+                                    _ weigh: (CIImage) -> CIImage?) -> CIImage? {
+        let toOrigin = CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+        let guide = reference.cropped(to: extent).transformed(by: toOrigin)
+        let scale = min(rangeSize / max(extent.width, extent.height), 1)
+        guard scale < 1 else { return weigh(guide)?.transformed(by: toOrigin.inverted()) }
+        let small = guide.clampedToExtent()
+            .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+            .cropped(to: CGRect(x: 0, y: 0, width: (extent.width * scale).rounded(.up),
+                                height: (extent.height * scale).rounded(.up)))
+            // Kept between renders: shrinking reads the whole photo, which at full resolution
+            // took most of a slider change's time, and the layer's sliders don't change it.
+            .insertingIntermediate(cache: true)
+        guard let weights = weigh(small) else { return nil }
+        let upsample = CIFilter(name: "CIEdgePreserveUpsampleFilter", parameters: [
+            kCIInputImageKey: guide, "inputSmallImage": weights,
+        ])
+        return upsample?.outputImage?.cropped(to: guide.extent).transformed(by: toOrigin.inverted())
     }
 
     /// `image`, gray, scaled to cover `extent`. Not color managed, so its values are the weights.
@@ -93,6 +182,9 @@ enum MaskStage {
         let radial: CIColorKernel
         let blend: CIColorKernel
         let overlay: CIColorKernel
+        let combine: CIColorKernel
+        let luminance: CIColorKernel
+        let color: CIColorKernel
     }
 
     /// Compiled once. `nil` only on a GPU that can't compile Metal at run time, where layers then
@@ -102,13 +194,21 @@ enum MaskStage {
               let linear = compiled.first(where: { $0.name == "proofLinearMask" }) as? CIColorKernel,
               let radial = compiled.first(where: { $0.name == "proofRadialMask" }) as? CIColorKernel,
               let blend = compiled.first(where: { $0.name == "proofMaskBlend" }) as? CIColorKernel,
-              let overlay = compiled.first(where: { $0.name == "proofMaskOverlay" }) as? CIColorKernel
+              let overlay = compiled.first(where: { $0.name == "proofMaskOverlay" }) as? CIColorKernel,
+              let combine = compiled.first(where: { $0.name == "proofMaskCombine" }) as? CIColorKernel,
+              let luminance = compiled.first(where: { $0.name == "proofLuminanceMask" }) as? CIColorKernel,
+              let color = compiled.first(where: { $0.name == "proofColorMask" }) as? CIColorKernel
         else { return nil }
-        return Kernels(linear: linear, radial: radial, blend: blend, overlay: overlay)
+        return Kernels(linear: linear, radial: radial, blend: blend, overlay: overlay, combine: combine,
+                       luminance: luminance, color: color)
     }()
 
     /// Gradients ease in and out with `smoothstep`, so neither end of the fade shows as a line.
     /// The overlay's red is in linear light, at about half strength where the mask is full.
+    /// Masks combine as chances do: adding covers what either covers without going past 1,
+    /// and intersecting multiplies, so a gradient's fade carries through a range. Ranges measure
+    /// in Oklab, as `Oklab` does, where lightness and color differences look even; a color's
+    /// distance counts lightness at a third, so a picked blue reaches lighter and darker blues.
     private static let source = """
     #include <CoreImage/CoreImage.h>
     using namespace metal;
@@ -135,6 +235,44 @@ enum MaskStage {
             return float4(mix(original.rgb, adjusted.rgb, m), original.a);
         }
 
+        [[stitchable]] float4 proofMaskCombine(sample_t base, sample_t mask, float operation, float invert) {
+            float a = base.r;
+            float b = mix(mask.r, 1.0 - mask.r, invert);
+            float w = operation < 0.5 ? a + b - a * b : (operation < 1.5 ? a * (1.0 - b) : a * b);
+            return float4(w, w, w, 1.0);
+        }
+
+        float3 proofOklab(float3 rgb) {
+            float3 c = max(rgb, 0.0);
+            float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
+            float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
+            float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
+            l = powr(l, 1.0 / 3.0); m = powr(m, 1.0 / 3.0); s = powr(s, 1.0 / 3.0);
+            return float3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                          1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                          0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+        }
+
+        [[stitchable]] float4 proofLuminanceMask(sample_t pixel, float lower, float upper, float soft) {
+            float lightness = clamp(proofOklab(pixel.rgb).x, 0.0, 1.0);
+            float w = smoothstep(lower - soft, lower, lightness) * (1.0 - smoothstep(upper, upper + soft, lightness));
+            return float4(w, w, w, 1.0);
+        }
+
+        float proofCloseness(float3 lab, float4 sample, float reach) {
+            float3 d = float3((lab.x - sample.x) / 3.0, lab.y - sample.y, lab.z - sample.z);
+            return sample.w * (1.0 - smoothstep(reach * 0.4, reach, length(d)));
+        }
+
+        [[stitchable]] float4 proofColorMask(sample_t pixel, float4 s0, float4 s1, float4 s2, float4 s3, float4 s4,
+                                             float reach) {
+            float3 lab = proofOklab(pixel.rgb);
+            float w = max(max(proofCloseness(lab, s0, reach), proofCloseness(lab, s1, reach)),
+                          max(max(proofCloseness(lab, s2, reach), proofCloseness(lab, s3, reach)),
+                              proofCloseness(lab, s4, reach)));
+            return float4(w, w, w, 1.0);
+        }
+
         [[stitchable]] float4 proofMaskOverlay(sample_t pixel, sample_t mask, float invert) {
             float m = mix(mask.r, 1.0 - mask.r, invert);
             return float4(mix(pixel.rgb, float3(0.8, 0.0, 0.0), 0.55 * m), pixel.a);
@@ -142,6 +280,32 @@ enum MaskStage {
     }
     }
     """
+}
+
+/// Björn Ottosson's Oklab, from linear sRGB: lightness from 0 to about 1, and two axes of color.
+/// Negative channels count as 0, as in the kernels.
+struct Oklab {
+    let x: Double
+    let y: Double
+    let z: Double
+
+    init(linearRGB rgb: SIMD3<Double>) {
+        let c = SIMD3(max(rgb.x, 0), max(rgb.y, 0), max(rgb.z, 0))
+        let l = cbrt(0.4122214708 * c.x + 0.5363325363 * c.y + 0.0514459929 * c.z)
+        let m = cbrt(0.2119034982 * c.x + 0.6806995451 * c.y + 0.1073969566 * c.z)
+        let s = cbrt(0.0883024619 * c.x + 0.2817188376 * c.y + 0.6299787005 * c.z)
+        x = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+        y = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        z = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    }
+}
+
+extension ColorRangeMask {
+    /// How far in Oklab a color may be from a picked one and still be covered at all: from 0.03
+    /// at Refine 0, about a shade apart, to 0.3 at 100, in even steps of ratio.
+    static func reach(refine: Double) -> Double {
+        0.03 * pow(10, MaskStage.clamped(refine, to: refineRange) / 100)
+    }
 }
 
 extension LocalAdjustments {
@@ -434,4 +598,15 @@ extension SubjectMask {
     /// The middle of the subject, from 0 to 1 from the top left of the photo, where the Masks
     /// tool puts the mask's pin. `nil` for an empty mask.
     public var center: CGPoint? { SubjectRaster.center(of: self) }
+}
+
+extension LuminanceRangeMask {
+    /// The range a brightness picked from the photo selects: its lightness, as the mask measures
+    /// it, from 0 to 100, with `reach` either side.
+    public static func picked(_ linearRGB: SIMD3<Double>, reach: Double = 10,
+                              smoothness: Double = LuminanceRangeMask.defaultSmoothness) -> LuminanceRangeMask {
+        let lightness = min(max(Oklab(linearRGB: linearRGB).x, 0), 1) * 100
+        return LuminanceRangeMask(lower: max(lightness - reach, range.lowerBound),
+                                  upper: min(lightness + reach, range.upperBound), smoothness: smoothness)
+    }
 }

@@ -274,22 +274,25 @@ Each spot is a circle, or a painted stroke, filled from an area of the same shap
 
 ## Layers
 
-Each layer is a mask and the adjustments it applies where the mask covers the photo. Layers apply in order after the global tone and before color, each to the result of the one before it. Mask positions are from 0 to 1 of the photo's width and height, measured from its top left, on the whole photo after spot removal and before the crop, as spots' are. See decision 0040.
+Each layer is one or more masks and the adjustments it applies where they cover the photo. Layers apply in order after the global tone and before color, each to the result of the one before it. Mask positions are from 0 to 1 of the photo's width and height, measured from its top left, on the whole photo after spot removal and before the crop, as spots' are. See decisions 0040 and 0064.
 
 | Field | Meaning |
 | --- | --- |
 | `name` | Shown in the Masks tool. |
 | `isEnabled` | `false` hides the layer's adjustments. Default `true`. |
-| `mask` | Where the layer applies, described below. |
+| `mask` | Where the layer applies, described below: its first mask. |
+| `addedMasks` | The layer's other masks, in order, each combined with the masks before it by its `operation`. Empty, the default, for a layer of one mask. Proof versions before combined masks read only `mask`. |
 | `adjustments` | `temperature`, `tint`, `exposure`, `contrast`, `highlights`, `shadows`, `whites`, `blacks`, `texture`, `clarity`, `dehaze` and `saturation`. Exposure is in stops from −4 to +4; the rest run from −100 to +100. All default to 0. They act like the Basic sliders of the same names on the photo as the global sliders have left it. Temperature warms (positive) or cools, and tint turns toward magenta (positive) or green, without changing a gray's brightness. Values outside the ranges render as the nearer end. |
 
-A mask has a `type`, `isInverted` (default `false`, which applies the layer where the mask doesn't when `true`), and an object named after its type with its shape:
+A mask has a `type`, `isInverted` (default `false`, which applies the layer where the mask doesn't when `true`), `isEnabled` (default `true`; `false` leaves the mask out of its layer, and a layer whose masks before its range mask are all left out covers nothing), `operation` and an object named after its type with its shape. `operation` is how a mask in `addedMasks` combines with the masks before it: `add` (the default) covers what either covers, `subtract` takes it away from them, and `intersect` keeps only what both cover. Weights combine as `a + b − ab`, `a(1 − b)` and `ab`, after each mask is inverted on its own. The first mask's `operation` has no effect; an `operation` Proof doesn't recognize reads as `add`. Proof writes a layer's range mask, from the Range Mask card, as one `luminance` or `color` mask set to `intersect`, after its other masks, and adds new masks before it. A `color` mask set to `intersect` with no samples limits nothing.
 
 | Type | Fields |
 | --- | --- |
 | `linear` | `startX`, `startY`, `endX`, `endY`. Full effect on the start's side of the line through the start, fading to none at the line through the end; both lines are square to the line from start to end. The points may lie off the photo. |
 | `radial` | `centerX`, `centerY`; `radiusX` and `radiusY`, half the ellipse's width and height before it is turned, as fractions of the photo's long edge, from 0.005 to 2; `angle`, in degrees clockwise; `feather`, 0 to 100, default 50, how far in from the edge the effect fades, as a percentage of the radius. Full effect inside. |
 | `brush` | `strokes`, each with `points` (x and y pairs in one flat list), `radius` (a fraction of the long edge, 0.001 to 0.25, default 0.03), `feather` (0 to 100, default 50), `flow` (0 to 100, default 100: how much the stroke adds) and `erases` (default `false`: takes away from the mask instead). Strokes apply in order. |
+| `luminance` | `lower` and `upper`, 0 to 100, defaults 0 and 100: the lightness the mask covers, from black to white, in Oklab; `smoothness`, 0 to 100, default 50, how far past them it fades, from a hard edge to a quarter of the way from black to white. Measured on the photo as the layers start: after the global tone, before any layer. Lightness above white counts as white. A `lower` above `upper` reads as the two swapped. |
+| `color` | `samples`, up to 5 colors picked from the photo, each `red`, `green` and `blue` in linear sRGB (which may reach past 0 and 1) and `x` and `y`, where it was picked; `refine`, 0 to 100, default 50, how far from the picked colors the mask reaches. Measured as `luminance` is. A pixel's distance from a sample is taken in Oklab with lightness counted at a third; the mask covers up to 0.03 × 10^(refine/100) away, fading over the outer 60%. Samples past the fifth are ignored. No samples covers nothing. |
 | `subject` | `png`: a grayscale PNG of the whole photo, base64-encoded, white where Vision found the subject when the mask was made, at most 1536 pixels on its long edge. It is kept so the edit renders the same when Vision changes. |
 
 A layer without a `mask` covers nothing. A `type` Proof doesn't recognize covers nothing and is saved back as it was, with its object.

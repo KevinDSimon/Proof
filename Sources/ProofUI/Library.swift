@@ -1544,8 +1544,43 @@ public final class Library {
     /// The Masks tool is open: the inspector lists the photo's masks and the photo shows the
     /// selected one's handles.
     public private(set) var isMasking = false
-    /// The mask the tool's controls change and Delete removes, by its place in the recipe's `layers`.
-    public var selectedLayer: Int?
+    /// The layer the tool's adjustments change and Delete removes, by its place in the recipe's `layers`.
+    public var selectedLayer: Int? {
+        didSet {
+            if selectedLayer != oldValue {
+                selectedMask = 0
+                pickingFor = nil
+                selectedSample = nil
+            }
+        }
+    }
+    /// The mask of the selected layer whose shape the tool's controls change, by its place in the layer.
+    public private(set) var selectedMask = 0 {
+        didSet {
+            if selectedMask != oldValue {
+                pickingFor = nil
+                selectedSample = nil
+            }
+        }
+    }
+    /// A color picked for a color range, selected by clicking its swatch: the eyedropper then
+    /// picks again in its place, and Delete removes it.
+    public private(set) var selectedSample: SampleID?
+
+    /// Selects one of a color range's colors, or with the same one selected, none.
+    public func selectSample(_ id: SampleID) {
+        selectedSample = selectedSample == id ? nil : id
+    }
+
+    /// Removes one of a color range's picked colors.
+    public func removeSample(_ id: SampleID) {
+        if selectedSample?.mask == id.mask { selectedSample = nil }
+        changeMask(id.mask) { mask in
+            guard case var .color(range) = mask.shape, range.samples.indices.contains(id.index) else { return }
+            range.samples.remove(at: id.index)
+            mask.shape = .color(range)
+        }
+    }
     /// Tints the selected mask red on the photo (O).
     public var showsMaskOverlay = false
     /// The size, feather and flow of the next brush stroke, as last set.
@@ -1554,6 +1589,31 @@ public final class Library {
     public var isErasing = false
     /// Vision is looking for the subject, for a new Subject mask.
     public private(set) var isFindingSubject = false
+    /// The range mask a click or tap on the photo picks a color or brightness for: the selected
+    /// mask, or one of the selected layer's limits.
+    public private(set) var pickingFor: MaskID?
+
+    /// A click or tap on the photo picks a color or brightness. Turned on, it picks for the
+    /// selected mask when that is a range, and otherwise for the selected layer's color limit.
+    public var isPickingMaskColor: Bool {
+        get { pickingFor != nil }
+        set {
+            guard newValue else { pickingFor = nil; return }
+            guard let id = selectedMaskID, let layer = shownLayer else { return }
+            switch layer.masks[id.mask].shape {
+            case .color, .luminance:
+                pickingFor = id
+                return
+            default:
+                pickingFor = layer.limit(.color).map { MaskID(layer: id.layer, mask: $0) }
+            }
+        }
+    }
+
+    /// Starts or stops picking for the range mask `id`.
+    public func togglePickingColor(for id: MaskID) {
+        pickingFor = pickingFor == id ? nil : id
+    }
 
     public var layers: [Layer] { selectedEdit?.recipe.layers ?? [] }
 
@@ -1561,12 +1621,22 @@ public final class Library {
         selectedLayer.flatMap { layers.indices.contains($0) ? layers[$0] : nil }
     }
 
-    /// The layer the canvas tints red: the selected one while Show Overlay is on, and while its
-    /// adjustments are all at 0, so a new mask can be seen as it is drawn. Moving one of its
-    /// sliders turns Show Overlay off, so the change can be seen.
+    /// The selected mask, within the selected layer.
+    public var selectedMaskID: MaskID? {
+        guard let layer = selectedLayer, let shown = shownLayer, shown.masks.indices.contains(selectedMask) else { return nil }
+        return MaskID(layer: layer, mask: selectedMask)
+    }
+
+    public var shownMask: Mask? {
+        selectedMaskID.map { layers[$0.layer].masks[$0.mask] }
+    }
+
+    /// The layer the canvas tints red: the selected one, while Show Overlay is on. A new mask
+    /// turns it on, so the mask can be seen as it is drawn, and moving one of the layer's
+    /// sliders turns it off, so the change can be seen.
     public var overlaidLayer: Int? {
-        guard isMasking, let index = selectedLayer, let layer = shownLayer else { return nil }
-        return showsMaskOverlay || layer.adjustments.isNeutral ? index : nil
+        guard isMasking, showsMaskOverlay, let index = selectedLayer, shownLayer != nil else { return nil }
+        return index
     }
 
     /// Opens or closes the Masks tool.
@@ -1586,26 +1656,72 @@ public final class Library {
 
     public func finishMasking() {
         isMasking = false
+        pickingFor = nil
+        selectedSample = nil
         selectedLayer = nil
     }
 
-    /// Adds a new mask and selects it. A gradient appears at once where it is most often wanted,
-    /// to move and shape on the photo: a linear one fading down from the top, over the sky, and
-    /// a radial one in the middle. A brush mask is empty, to paint on. A subject mask is added
-    /// once Vision has found the subject.
-    public func addMask(_ kind: Mask.Kind, with renderer: RAWRenderer?) async {
+    /// Adds a new mask and selects it: as a new layer, or with `operation`, to the selected layer.
+    /// A gradient appears at once where it is most often wanted, to move and shape on the photo:
+    /// a linear one fading down from the top, over the sky, and a radial one in the middle. A
+    /// brush mask is empty, to paint on. A subject mask is added once Vision has found the
+    /// subject. A luminance range covers the brighter half, and a color range nothing until a
+    /// color is picked, so the color picker opens.
+    public func addMask(_ kind: Mask.Kind, operation: Mask.Operation? = nil, with renderer: RAWRenderer?) async {
+        let shape: Mask.Shape
         switch kind {
         case .linear:
-            selectLayer(appendLayer(Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.4))))))
+            shape = .linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.4)))
         case .radial:
             let size = selectedEdit?.size ?? CGSize(width: 3, height: 2)
             let short = min(size.width, size.height) / max(size.width, size.height, 1)
-            selectLayer(appendLayer(Mask(.radial(RadialMask(center: CGPoint(x: 0.5, y: 0.5),
-                                                            radiusX: short * 0.4, radiusY: short * 0.3)))))
+            shape = .radial(RadialMask(center: CGPoint(x: 0.5, y: 0.5), radiusX: short * 0.4, radiusY: short * 0.3))
         case .brush:
-            selectLayer(appendLayer(Mask(.brush(BrushMask()))))
+            shape = .brush(BrushMask())
         case .subject:
-            await addSubjectMask(with: renderer)
+            guard let found = await findSubject(with: renderer) else { return }
+            shape = .subject(found)
+        case .luminance:
+            shape = .luminance(LuminanceRangeMask())
+        case .color:
+            shape = .color(ColorRangeMask())
+        }
+        if let operation, let index = selectedLayer, layers.indices.contains(index) {
+            // Before the layer's limits, so they limit the new mask too.
+            let place = layers[index].limitsStart
+            changeLayer(at: index) { $0.masks.insert(Mask(shape, operation: operation), at: place) }
+            selectMask(MaskID(layer: index, mask: place))
+        } else {
+            selectLayer(appendLayer(Mask(shape)))
+        }
+        showsMaskOverlay = true
+        if kind == .color, renderer != nil { isPickingMaskColor = true }
+    }
+
+    /// The selected layer's range mask, which limits all its areas: luminance, color, or `nil`
+    /// for Off.
+    public var rangeMask: Mask.Kind? {
+        guard let layer = shownLayer else { return nil }
+        return layer.masks[layer.limitsStart...].first?.kind
+    }
+
+    /// Sets the selected layer's range mask, as the Range Mask menu does, replacing the one it
+    /// had; `nil` turns it off. A luminance range starts on the brighter half; a color range
+    /// limits nothing until a color is picked with its eyedropper.
+    public func setRangeMask(_ kind: Mask.Kind?, with renderer: RAWRenderer?) {
+        guard let index = selectedLayer, let layer = shownLayer, kind != rangeMask else { return }
+        let shape: Mask.Shape?
+        switch kind {
+        case .luminance: shape = .luminance(LuminanceRangeMask())
+        case .color: shape = .color(ColorRangeMask())
+        default: shape = nil
+        }
+        pickingFor = nil
+        selectedSample = nil
+        let start = layer.limitsStart
+        changeLayer(at: index) { layer in
+            layer.masks.removeSubrange(start...)
+            if let shape { layer.masks.append(Mask(shape, operation: .intersect)) }
         }
     }
 
@@ -1618,22 +1734,22 @@ public final class Library {
         return layers.indices.last
     }
 
-    private func addSubjectMask(with renderer: RAWRenderer?) async {
+    /// The selected photo's subject, for a Subject mask; `nil` when there is none, or the photo
+    /// or tool changed while Vision looked.
+    private func findSubject(with renderer: RAWRenderer?) async -> SubjectMask? {
         guard let renderer, let photo = browse.selectedPhoto, let url = selectedPhotoURL,
-              let recipe = selectedEdit?.recipe else { return }
+              let recipe = selectedEdit?.recipe else { return nil }
         isFindingSubject = true
         defer { isFindingSubject = false }
         do {
             try await renderer.open(url)
             let found = try await renderer.subjectMask(recipe: recipe)
-            guard browse.selectedPhoto == photo, isMasking else { return }
-            guard let found else {
-                errorMessage = "No subject was found in this photo."
-                return
-            }
-            selectLayer(appendLayer(Mask(.subject(found))))
+            guard browse.selectedPhoto == photo, isMasking else { return nil }
+            if found == nil { errorMessage = "No subject was found in this photo." }
+            return found
         } catch {
             if browse.selectedPhoto == photo { errorMessage = "The subject couldn't be found. (\(error))" }
+            return nil
         }
     }
 
@@ -1641,10 +1757,22 @@ public final class Library {
         selectedLayer = index
     }
 
+    public func selectMask(_ id: MaskID) {
+        selectedLayer = id.layer
+        selectedMask = id.mask
+    }
+
     public func changeLayer(at index: Int, _ change: (inout Layer) -> Void) {
         changeEdit { recipe in
             guard recipe.layers.indices.contains(index) else { return }
             change(&recipe.layers[index])
+        }
+    }
+
+    public func changeMask(_ id: MaskID, _ change: (inout Mask) -> Void) {
+        changeLayer(at: id.layer) { layer in
+            guard layer.masks.indices.contains(id.mask) else { return }
+            change(&layer.masks[id.mask])
         }
     }
 
@@ -1663,6 +1791,34 @@ public final class Library {
         selectedLayer = layers.isEmpty ? nil : min(index, layers.count - 1)
     }
 
+    /// Removes one mask from its layer, or the layer with its adjustments when it is the only one
+    /// left apart from the layer's limits. The second mask becomes the first when the first is
+    /// removed, and then adds, as a first does.
+    public func removeMask(_ id: MaskID) {
+        guard layers.indices.contains(id.layer), layers[id.layer].masks.indices.contains(id.mask) else { return }
+        guard layers[id.layer].parts.count > 1 || layers[id.layer].masks[id.mask].isLimit else {
+            removeLayer(at: id.layer)
+            return
+        }
+        pickingFor = nil
+        selectedSample = nil
+        changeLayer(at: id.layer) { layer in
+            layer.masks.remove(at: id.mask)
+            if id.mask == 0 { layer.masks[0].operation = .add }
+        }
+        selectMask(MaskID(layer: id.layer, mask: min(id.mask, layers[id.layer].limitsStart - 1)))
+    }
+
+    /// Removes the selected color, as Delete does, or with none selected, the selected mask.
+    public func removeSelectedMask() {
+        if let sample = selectedSample {
+            removeSample(sample)
+            return
+        }
+        guard let id = selectedMaskID else { return }
+        removeMask(id)
+    }
+
     public func duplicateLayer(at index: Int) {
         guard layers.indices.contains(index) else { return }
         var copy = layers[index]
@@ -1678,25 +1834,65 @@ public final class Library {
 
     /// Starts a brush stroke at `point` on the selected brush mask, with the next stroke's settings.
     public func startStroke(at point: CGPoint, erasing: Bool) {
-        guard let index = selectedLayer, case .brush = shownLayer?.mask.shape else { return }
+        guard let id = selectedMaskID, case .brush = shownMask?.shape else { return }
         var stroke = nextStroke
         stroke.points = []
         stroke.append(point)
         stroke.erases = erasing
-        changeLayer(at: index) { layer in
-            guard case var .brush(brush) = layer.mask.shape else { return }
+        changeMask(id) { mask in
+            guard case var .brush(brush) = mask.shape else { return }
             brush.strokes.append(stroke)
-            layer.mask.shape = .brush(brush)
+            mask.shape = .brush(brush)
         }
     }
 
     /// Carries the stroke being painted on to `point`.
     public func continueStroke(to point: CGPoint) {
-        guard let index = selectedLayer else { return }
-        changeLayer(at: index) { layer in
-            guard case var .brush(brush) = layer.mask.shape, !brush.strokes.isEmpty else { return }
+        guard let id = selectedMaskID else { return }
+        changeMask(id) { mask in
+            guard case var .brush(brush) = mask.shape, !brush.strokes.isEmpty else { return }
             brush.strokes[brush.strokes.count - 1].append(point)
-            layer.mask.shape = .brush(brush)
+            mask.shape = .brush(brush)
+        }
+    }
+
+    /// Picks the color at `point` of the uncropped photo, from 0 to 1, for the range mask being
+    /// picked for, measured as the mask measures it. A color range adds the color, and one past
+    /// the most it keeps beeps; a luminance range is set around the color's brightness. Picking
+    /// ends with the pick, so each press of the eyedropper picks one.
+    public func pickMaskColor(at point: CGPoint, with renderer: RAWRenderer) async {
+        guard let id = pickingFor, layers.indices.contains(id.layer), layers[id.layer].masks.indices.contains(id.mask),
+              let photo = browse.selectedPhoto, let url = selectedPhotoURL, let recipe = selectedEdit?.recipe else { return }
+        let shape = layers[id.layer].masks[id.mask].shape
+        // With one of its colors selected, a color range picks again in its place.
+        let replacing = selectedSample?.mask == id ? selectedSample?.index : nil
+        if case let .color(range) = shape, replacing == nil, range.samples.count >= ColorRangeMask.maxSamples {
+            platform.beep()
+            return
+        }
+        do {
+            try await renderer.open(url)
+            guard let color = try await renderer.maskColor(at: point, recipe: recipe),
+                  browse.selectedPhoto == photo, pickingFor == id else { return }
+            changeMask(id) { mask in
+                switch mask.shape {
+                case var .color(range):
+                    let sample = ColorSample(red: color.x, green: color.y, blue: color.z, at: point)
+                    if let replacing, range.samples.indices.contains(replacing) {
+                        range.samples[replacing] = sample
+                    } else if range.samples.count < ColorRangeMask.maxSamples {
+                        range.samples.append(sample)
+                    }
+                    mask.shape = .color(range)
+                case let .luminance(range):
+                    mask.shape = .luminance(.picked(color, smoothness: range.smoothness))
+                default:
+                    break
+                }
+            }
+            pickingFor = nil
+        } catch {
+            if browse.selectedPhoto == photo { errorMessage = "The color couldn't be read. (\(error))" }
         }
     }
 
