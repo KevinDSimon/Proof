@@ -39,34 +39,70 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
 public struct Film: Codable, Hashable, Sendable {
     /// The spektrafilm version scripts/bake-film-tables.sh bakes, which new choices take.
     public static let currentVersion = "0.3.4"
+    /// The film's own grain and halation, as a share of the stock's, in percent (decision 0066).
+    public static let amountRange = 0.0...200.0
 
     public var stock: FilmStock
     public var version: String
+    /// How much of the stock's own grain the film forms, in percent. `nil` in edits saved before
+    /// process version 4, whose film had none; the Effects card's Grain applies to those instead.
+    public var grain: Double?
+    /// How much of the stock's own halation and scatter the film forms, in percent. `nil` in
+    /// edits saved before process version 4, as `grain` is.
+    public var halation: Double?
 
-    public init(_ stock: FilmStock, version: String = Film.currentVersion) {
+    public init(_ stock: FilmStock, version: String = Film.currentVersion, grain: Double? = 100, halation: Double? = 100) {
         self.stock = stock
         self.version = version
+        self.grain = grain
+        self.halation = halation
     }
 
     /// The table's file name in `Films`, without its extension.
     var tableName: String { "\(stock.rawValue)@\(version)" }
+
+    /// Whether the film forms its own grain, in place of the Effects card's. True when it has a
+    /// grain amount, even 0, and this Proof has the stock's split tables.
+    public var formsGrain: Bool { grain != nil && FilmTables.split(for: self) != nil }
+    /// Whether the film forms its own halation, in place of the Effects card's.
+    public var formsHalation: Bool { halation != nil && FilmTables.split(for: self) != nil }
 }
 
 /// The tables in `Films`, baked by scripts/bake-film-tables.sh (decision 0065): each stock
 /// printed on Kodak Portra Endura, from ACEScct to sRGB, one file per stock and spektrafilm
-/// version. A table is read once, the first time a render uses it, and kept.
+/// version. Beside each, the same simulation split in three at the film's exposure and density,
+/// with the stock's halation and grain parameters (decision 0066). A table is read once, the
+/// first time a render uses it, and kept.
 enum FilmTables {
     static let fileExtension = "filmtable"
-    private static let cache = OSAllocatedUnfairLock<[Film: PreparedLUT]>(initialState: [:])
+    private static let cache = OSAllocatedUnfairLock<[String: PreparedLUT]>(initialState: [:])
+    private static let splitCache = OSAllocatedUnfairLock<[String: FilmSplit]>(initialState: [:])
 
     /// The film's table, or `nil` for a stock or version without one.
     static func table(for film: Film) -> PreparedLUT? {
-        if let table = cache.withLock({ $0[film] }) { return table }
-        guard let url = Bundle.module.url(forResource: film.tableName, withExtension: fileExtension, subdirectory: "Films"),
-              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              let table = read(data) else { return nil }
-        cache.withLock { $0[film] = table }
+        if let table = cache.withLock({ $0[film.tableName] }) { return table }
+        guard let table = load(film.tableName) else { return nil }
+        cache.withLock { $0[film.tableName] = table }
         return table
+    }
+
+    /// The film's split tables and data, or `nil` for a stock or version without them.
+    static func split(for film: Film) -> FilmSplit? {
+        if let split = splitCache.withLock({ $0[film.tableName] }) { return split }
+        guard let expose = load("\(film.tableName).expose"), let develop = load("\(film.tableName).develop"),
+              let print = load("\(film.tableName).print"),
+              let url = Bundle.module.url(forResource: "\(film.tableName).film", withExtension: "json", subdirectory: "Films"),
+              let json = try? Data(contentsOf: url),
+              let data = try? JSONDecoder().decode(FilmData.self, from: json) else { return nil }
+        let split = FilmSplit(expose: expose, develop: develop, print: print, data: data)
+        splitCache.withLock { $0[film.tableName] = split }
+        return split
+    }
+
+    private static func load(_ name: String) -> PreparedLUT? {
+        guard let url = Bundle.module.url(forResource: name, withExtension: fileExtension, subdirectory: "Films"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        return read(data)
     }
 
     /// Reads the layout scripts/film-table.py writes: "PFT1", the size per side as a
@@ -95,17 +131,42 @@ enum FilmTables {
 /// the table's sRGB back to linear. Unlike the LUT stage, which cuts at white, the encoding holds
 /// about 15 stops above middle gray, so the shoulder is inside the table.
 enum FilmStage {
-    /// Applies `film`'s table. Without a film, or for one without a table, the image is
-    /// returned as it came.
+    /// Applies `film`. With its own grain or halation, through the split tables with them
+    /// between (decision 0066); otherwise through the single table, which the split matches to
+    /// within about 1 of 255 for nearly all colors. Without a film, or for one without a table,
+    /// the image is returned as it came. `image` is the whole photo, before the crop, at the
+    /// render's scale, as the negative is: grain and halation are sized against its long edge.
     static func apply(_ film: Film?, to image: CIImage) -> CIImage {
-        guard let film, let table = FilmTables.table(for: film),
-              let encode = encodeKernel, let decode = decodeKernel,
+        guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
+        let grain = film.grain.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
+        let halation = film.halation.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
+        if grain > 0 || halation > 0, let split = FilmTables.split(for: film),
+           let encoded = encode.apply(extent: image.extent, arguments: [image]) {
+            let extent = image.extent
+            let micrometersPerPixel = FilmData.frameMicrometers / Float(max(extent.width, extent.height))
+            let exposed = cube(split.expose, encoded)
+            let spread = FilmHalation.apply(split.data, amount: Float(halation), to: exposed,
+                                            micrometersPerPixel: micrometersPerPixel)
+            let developed = cube(split.develop, spread)
+            let grained = FilmGrain.apply(split.data, amount: Float(grain), to: developed,
+                                          micrometersPerPixel: micrometersPerPixel)
+            let printed = cube(split.print, grained)
+            return decode.apply(extent: printed.extent, arguments: [printed]) ?? image
+        }
+        guard let table = FilmTables.table(for: film),
               let encoded = encode.apply(extent: image.extent, arguments: [image]) else { return image }
-        let printed = encoded.applyingFilter("CIColorCube", parameters: [
+        return decode.apply(extent: encoded.extent, arguments: [cube(table, encoded)]) ?? image
+    }
+
+    private static func cube(_ table: PreparedLUT, _ image: CIImage) -> CIImage {
+        image.applyingFilter("CIColorCube", parameters: [
             "inputCubeDimension": table.size,
             "inputCubeData": table.data,
         ])
-        return decode.apply(extent: printed.extent, arguments: [printed]) ?? image
+    }
+
+    static func clamped(_ value: Double, to range: ClosedRange<Double>) -> Double {
+        min(max(value, range.lowerBound), range.upperBound)
     }
 
     /// Linear sRGB to AP1, adapting D65 to ACES's white with CAT02, as the spike that measured the

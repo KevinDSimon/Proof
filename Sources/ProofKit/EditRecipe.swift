@@ -7,8 +7,9 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public static let currentFormatVersion = 3
     /// 2 added `profile`. Edits saved at 1 were decoded with Core Image's default profile, so
     /// they read as `apple` and render as they did. 3 added `film`; edits saved before it have
-    /// none and render as they did.
-    public static let currentProcessVersion = 3
+    /// none and render as they did. 4 added the film's own grain and halation (decision 0066); a
+    /// film saved before it has neither and renders as it did, with the Effects card's.
+    public static let currentProcessVersion = 4
 
     public var formatVersion: Int
     public var processVersion: Int
@@ -88,8 +89,14 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         processVersion = try c.decodeIfPresent(Int.self, forKey: .processVersion) ?? Self.currentProcessVersion
         // Edits saved before process version 2 always used Core Image's default profile.
         profile = try c.decodeIfPresent(CameraProfile.self, forKey: .profile) ?? (processVersion < 2 ? .apple : .embedded)
-        // Edits saved before the film stage have no film.
+        // Edits saved before the film stage have no film. A film saved before process version 4
+        // has no grain or halation of its own; from 4 on, a missing amount reads as the stock's own.
         film = try c.decodeIfPresent(Film.self, forKey: .film)
+        if processVersion >= 4, var film {
+            film.grain = film.grain ?? 100
+            film.halation = film.halation ?? 100
+            self.film = film
+        }
         basic = try c.decodeIfPresent(BasicAdjustments.self, forKey: .basic) ?? BasicAdjustments()
         curve = try c.decodeIfPresent(ToneCurve.self, forKey: .curve) ?? ToneCurve()
         // Edits saved before Selective Color have none.

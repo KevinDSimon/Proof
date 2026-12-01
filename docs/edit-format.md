@@ -49,9 +49,9 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 ```json
 {
   "formatVersion": 3,
-  "processVersion": 3,
+  "processVersion": 4,
   "profile": "embedded",
-  "film": { "stock": "kodak_portra_400", "version": "0.3.4" },
+  "film": { "stock": "kodak_portra_400", "version": "0.3.4", "grain": 100, "halation": 80 },
   "basic": {
     "whiteBalance": "custom", "temperature": 4800, "tint": 12, "exposure": 0.3,
     "contrast": 10, "texture": 20, "clarity": 15, "dehaze": 10, "highlights": -40, "shadows": 25,
@@ -104,9 +104,9 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 | Field | Meaning |
 | --- | --- |
 | `formatVersion` | Version of this JSON layout. Bumped when fields are renamed or restructured; older files are migrated on read. |
-| `processVersion` | Version of the render pipeline the edit was made with. A newer Proof renders an old edit with the pipeline it was made with, so saved edits never change appearance. Version 2 added `profile`; version 3 added `film`. |
+| `processVersion` | Version of the render pipeline the edit was made with. A newer Proof renders an old edit with the pipeline it was made with, so saved edits never change appearance. Version 2 added `profile`; version 3 added `film`; version 4 added the film's own `grain` and `halation`. |
 | `profile` | The color profile the photo is decoded with: `embedded`, the profile the camera maker wrote into a DNG, or `apple`, Core Image's own profile for the camera. It applies only to a photo that offers both, such as a Leica M11 DNG (see `docs/decisions/0044-camera-profile.md`); a photo with one profile, such as an iPhone ProRAW or a Sony ARW, uses that one whatever this says. New edits write `embedded`. Edits saved at process version 1 have none and read as `apple`, which is how they rendered. |
-| `film` | The film the film stage simulates: `stock`, its spektrafilm name (`kodak_portra_160`, `kodak_portra_400`, `kodak_ektar_100`, `kodak_gold_200` or `fujifilm_xtra_400`, each printed on Kodak Portra Endura paper), and `version`, the spektrafilm version its table was baked with, such as `0.3.4`. `null` for no film. A newer spektrafilm can shift a stock's colors, so an edit renders with the version it saved, whose table stays in Proof; choosing a film takes the newest version. It applies after exposure, white balance, halation and bloom and before tone (see `docs/decisions/0065-film-stage.md`). A stock or version this Proof has no table for is kept in the file and renders as no film. |
+| `film` | The film the film stage simulates: `stock`, its spektrafilm name (`kodak_portra_160`, `kodak_portra_400`, `kodak_ektar_100`, `kodak_gold_200` or `fujifilm_xtra_400`, each printed on Kodak Portra Endura paper), and `version`, the spektrafilm version its table was baked with, such as `0.3.4`. `null` for no film. A newer spektrafilm can shift a stock's colors, so an edit renders with the version it saved, whose table stays in Proof; choosing a film takes the newest version. It applies after exposure, white balance, halation and bloom and before tone (see `docs/decisions/0065-film-stage.md`). A stock or version this Proof has no table for is kept in the file and renders as no film. `grain` and `halation`, 0 to 200, are how much of the stock's own grain and halation the film forms, in percent; values outside render as the nearer end. Halation here includes the light scattered inside the emulsion, which softens fine detail; up to 100 it blends that in, above 100 only the halation grows. While a film has them it replaces the top-level `grain` and `halation`, which are kept but don't render. In files at process version 4 or later a missing amount means 100. Films saved at version 3 have neither, render with the top-level `grain` and `halation` as they did, and are saved without them (decision 0066). |
 | `basic` | Basic panel values. White balance is described below. Exposure is in stops (−5 to +5); the rest run from −100 to +100. Highlights and shadows brighten (positive) or darken (negative) the bright and dark areas of the photo; values outside −100 to +100 render as the nearest end. Contrast steepens (positive) or flattens (negative) the tones around middle gray; whites and blacks raise or lower the tones toward white and toward black, with black and white themselves left in place. These three are clamped the same way. Texture and clarity raise (positive) or lower (negative) local contrast: texture in fine detail a few pixels across, clarity over larger areas, mostly in the midtones. Both are measured against a share of the photo's size, so they look the same at any render size, and are clamped the same way. Files saved before they existed read both as 0. Dehaze removes (positive) or adds (negative) haze, measured against the photo's own haziest area; it is clamped the same way, and files saved before it existed read it as 0. Vibrance raises (positive) or lowers (negative) the strength of muted colors more than vivid ones and leaves grays alone; saturation changes all colors alike, and −100 makes the photo black and white. Both are clamped the same way. |
 | `selectiveColor` | Hue, saturation and brightness for each of eight color ranges, described below. |
 | `blackAndWhite` | The Basic card's Treatment and the black-and-white mix, described below. |
@@ -114,8 +114,8 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 | `detail` | Sharpening and noise reduction, described below. |
 | `look` | The LUT's path in the LUT library and its strength from 0 to 1. The path is relative to the library, with folders separated by `/`, as in `Portra/400.cube`; a LUT outside any folder is its file name alone, as edits saved before folders have it. A path with an empty, hidden or `..` part is skipped. Strength outside 0 to 1 renders as the nearer end. A LUT that can't be found is skipped. `null` for none. |
 | `vignette` | Darkened or lightened edges, centered on the cropped frame, described below. |
-| `grain` | Film grain on the cropped frame, described below. |
-| `halation` | A red glow around bright lights, described below. |
+| `grain` | Film grain on the cropped frame, described below. Doesn't render while `film` forms its own. |
+| `halation` | A red glow around bright lights, described below. Doesn't render while `film` forms its own. |
 | `bloom` | A glow around highlights in every color, described below. |
 | `lens` | Lens corrections, described below. |
 | `transform` | Perspective correction, described below. |
