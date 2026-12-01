@@ -136,7 +136,9 @@ enum FilmStage {
     /// within about 1 of 255 for nearly all colors. Without a film, or for one without a table,
     /// the image is returned as it came. `image` is the whole photo, before the crop, at the
     /// render's scale, as the negative is: grain and halation are sized against its long edge.
-    static func apply(_ film: Film?, to image: CIImage) -> CIImage {
+    /// Edits saved at process version 4 keep spektrafilm 0.3.4's grain, the same for every stock;
+    /// from 5 on, the grain is the stock's own.
+    static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
         let grain = film.grain.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
         let halation = film.halation.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
@@ -148,7 +150,8 @@ enum FilmStage {
             let spread = FilmHalation.apply(split.data, amount: Float(halation), to: exposed,
                                             micrometersPerPixel: micrometersPerPixel)
             let developed = cube(split.develop, spread)
-            let grained = FilmGrain.apply(split.data, amount: Float(grain), to: developed,
+            let grained = FilmGrain.apply(split.data, model: processVersion >= 5 ? .stock : .version4,
+                                          amount: Float(grain), to: developed,
                                           micrometersPerPixel: micrometersPerPixel)
             let printed = cube(split.print, grained)
             return decode.apply(extent: printed.extent, arguments: [printed]) ?? image

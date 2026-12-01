@@ -841,7 +841,7 @@ public actor RAWRenderer {
         let glowing = Glow.apply(halation: formsHalation ? GlowAdjustments() : recipe.halation, bloom: recipe.bloom, to: decoded)
         // Then the film, which sees the light as exposed, halation included, and prints it to
         // the paper's range (decision 0065), with its own halation and grain.
-        let filmed = FilmStage.apply(recipe.film, to: glowing)
+        let filmed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: glowing)
         // 2. Tone: highlights and shadows first, then texture and clarity, then dehaze, then
         // contrast, whites, blacks and the tone curve as one lookup.
         let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows)

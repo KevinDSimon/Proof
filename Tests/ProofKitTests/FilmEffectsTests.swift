@@ -22,7 +22,10 @@ struct FilmEffectsTests {
             let stocks: [String: [[[Float]]]]
         }
         let halation: Halation
+        /// spektrafilm 0.3.4's grain, which process version 4 renders.
         let grain: Grain
+        /// Each stock's own grain, from spektrafilm's grain commit.
+        let stockGrain: Grain
     }
 
     static let fixtures: Fixtures = {
@@ -118,9 +121,31 @@ struct FilmEffectsTests {
     }
 
     /// Measured: 5% apart on average, 12% at most, the random draws' own spread on these patches.
-    @Test("Grain RMS matches spektrafilm's to within 15% from fog to the shoulder, at two pixel sizes")
-    func grainMatchesSpektrafilm() throws {
-        let g = Self.fixtures.grain
+    @Test("Grain RMS matches spektrafilm 0.3.4's to within 15% from fog to the shoulder, at two pixel sizes")
+    func version4GrainMatchesSpektrafilm() throws {
+        try Self.grainMatches(Self.fixtures.grain, model: .version4, within: 0.15)
+    }
+
+    @Test("Each stock's own grain RMS matches spektrafilm's to within 15% from fog to the shoulder, at two pixel sizes")
+    func stockGrainMatchesSpektrafilm() throws {
+        try Self.grainMatches(Self.fixtures.stockGrain, model: .stock, within: 0.15)
+    }
+
+    @Test("A finer stock has finer grain: Portra 160, then Portra 400, then Gold 200")
+    func stockGrainFollowsGranularity() throws {
+        let input = Self.image(width: 128, height: 128) { _, _ in SIMD3(repeating: 0.4) }
+        func rms(_ stock: FilmStock) throws -> Float {
+            let data = try Self.data(stock)
+            let span = data.density.max[1] - data.density.min[1]
+            let values = Self.pixels(FilmGrain.apply(data, amount: 1, to: input, micrometersPerPixel: 5)).map { $0.y * span }
+            let mean = values.reduce(0, +) / Float(values.count)
+            return (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Float(values.count)).squareRoot()
+        }
+        let portra160 = try rms(.kodakPortra160), portra400 = try rms(.kodakPortra400), gold = try rms(.kodakGold200)
+        #expect(portra160 < portra400 && portra400 < gold, "\(portra160), \(portra400), \(gold)")
+    }
+
+    static func grainMatches(_ g: Fixtures.Grain, model: FilmGrain.Model, within tolerance: Float) throws {
         let patch = 160
         for (name, expected) in g.stocks {
             let data = try Self.data(FilmStock(rawValue: name))
@@ -130,7 +155,7 @@ struct FilmEffectsTests {
                 return SIMD3(code(d, 0), code(d, 1), code(d, 2))
             }
             for (p, pixel) in g.pixelMicrometers.enumerated() {
-                let output = Self.pixels(FilmGrain.apply(data, amount: 1, to: input, micrometersPerPixel: pixel))
+                let output = Self.pixels(FilmGrain.apply(data, model: model, amount: 1, to: input, micrometersPerPixel: pixel))
                 for (i, density) in g.densities.enumerated() {
                     for c in 0..<3 {
                         let span = data.density.max[c] - data.density.min[c]
@@ -143,7 +168,7 @@ struct FilmEffectsTests {
                         let mean = values.reduce(0, +) / Float(values.count)
                         let rms = (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Float(values.count)).squareRoot()
                         let reference = expected[p][i][c]
-                        #expect(abs(rms / reference - 1) < 0.15,
+                        #expect(abs(rms / reference - 1) < tolerance,
                                 "\(name) at \(pixel) µm, density \(density), channel \(c): RMS \(rms), spektrafilm \(reference)")
                         #expect(abs(mean - density) < 0.01, "\(name) density \(density) channel \(c): mean \(mean)")
                     }

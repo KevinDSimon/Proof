@@ -17,4 +17,7 @@ and stored the same way, with one change made by scripts/film-bake.py: the log
 exposure wire between the first two tables leaves out zero exposures, so it
 spans the exposures the film records. <film>@<version>.film.json holds the
 wires between the tables and the stock's halation and grain parameters as
-spektrafilm sets them.
+spektrafilm sets them. Its "stockGrain" is the stock's own grain from spektrafilm's
+experimental branch, commit 28bf883: the RMS granularity per stock from its
+data/presets/grain.toml, with the grain size and texture its model/grain.py derives
+from it, written by scripts/film-grain.py.

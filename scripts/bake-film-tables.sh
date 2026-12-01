@@ -27,6 +27,9 @@ cd "$root"
 # in Sources/ProofKit/FilmStage.swift moves to it (decision 0065).
 commit=3bb2c2d
 version=0.3.4
+# Each stock's own grain comes from a later commit on spektrafilm's experimental
+# branch, run for the grain alone (scripts/film-grain.py); the tables stay at $commit.
+grain_commit=28bf883
 print=kodak_portra_endura
 films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400)
 
@@ -41,6 +44,10 @@ if [[ ! -d $work/spektrafilm ]]; then
 fi
 git -C "$work/spektrafilm" fetch --quiet origin
 git -C "$work/spektrafilm" checkout --quiet "$commit"
+if [[ ! -d $work/spektrafilm-grain ]]; then
+  git -C "$work/spektrafilm" worktree add --quiet --detach "../spektrafilm-grain" "$grain_commit"
+fi
+git -C "$work/spektrafilm-grain" checkout --quiet "$grain_commit"
 
 if [[ ! -x $work/venv/bin/spektrafilm-lut ]]; then
   "$uv" venv --quiet -p 3.13 "$work/venv"
@@ -61,6 +68,7 @@ for film in $films; do
   # The same simulation split at the film's exposure and density, with the stock's halation
   # and grain, for the film's own halation and grain (decision 0066).
   "$work/venv/bin/python" -I scripts/film-bake.py "$film" "$print" "$version" "$out" "$work/split"
+  "$work/venv/bin/python" -I scripts/film-grain.py "$film" "$out/$film@$version.film.json" "$root/$work/spektrafilm-grain/src"
   echo "Baked $film"
 done
 cp "$work/spektrafilm/SPEKTRAFILM_LICENSE.txt" "$out/SPEKTRAFILM_LICENSE.txt"
@@ -85,5 +93,8 @@ and stored the same way, with one change made by scripts/film-bake.py: the log
 exposure wire between the first two tables leaves out zero exposures, so it
 spans the exposures the film records. <film>@<version>.film.json holds the
 wires between the tables and the stock's halation and grain parameters as
-spektrafilm sets them.
+spektrafilm sets them. Its "stockGrain" is the stock's own grain from spektrafilm's
+experimental branch, commit $grain_commit: the RMS granularity per stock from its
+data/presets/grain.toml, with the grain size and texture its model/grain.py derives
+from it, written by scripts/film-grain.py.
 EOF

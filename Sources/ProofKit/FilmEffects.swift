@@ -48,12 +48,31 @@ struct FilmData: Decodable, Sendable {
         let layerTable: [[[Float]]]
     }
 
+    /// The stock's own grain, from spektrafilm's experimental branch (scripts/film-grain.py):
+    /// grains sized from the stock's RMS granularity, and a texture that blurs the grain and
+    /// sharpens it back. The layers' densities come from `Grain`, which this leaves as it is.
+    struct StockGrain: Decodable, Sendable {
+        let rmsGranularity: [Float]
+        /// [channel]: a grain's area in the coarsest layer.
+        let particleAreaSquareMicrometers: [Float]
+        /// [layer]: each layer's grain area as a share of the coarsest's.
+        let particleScaleLayers: [Float]
+        let densityMin: [Float]
+        let uniformity: [Float]
+        let blurPixels: Float
+        let dyeCloudBlur: Float
+        let sharpenSigmaPixels: Float
+        let sharpenAmount: Float
+    }
+
     /// log10 exposure at the expose table's output codes 0 and 1.
     let logExposure: Range
     /// Density above fog at the develop table's output codes 0 and 1, per channel.
     let density: ChannelRange
     let halation: Halation
+    /// spektrafilm 0.3.4's grain, the same for every stock, which process version 4 renders.
     let grain: Grain
+    let stockGrain: StockGrain
 }
 
 /// Light spreading inside the film, ported from spektrafilm's `apply_halation_um`: scatter in
@@ -172,15 +191,65 @@ enum FilmHalation {
 /// The draw is spektrafilm's: of the grains a pixel holds, a Poisson number are seeds, of which
 /// a binomial share develop, which together is one Poisson draw. Smaller renders have larger
 /// pixels holding more grains, so their grain averages out as the export's does when shrunk.
-/// spektrafilm then blurs the whole density by its dye clouds and a final 0.65 pixels; Proof
-/// blurs only each layer's grain, by both at once, so the photo itself isn't softened. spektrafilm's
+/// spektrafilm then blurs the whole density by its dye clouds and a final blur; Proof blurs only
+/// each layer's grain, by both at once, so the photo itself isn't softened. spektrafilm's
 /// micro-structure only shows on pixels under a micrometer, so it's left out.
+///
+/// The stock's own grain (process version 5) follows spektrafilm's experimental branch: each
+/// stock's grains are sized so its film reaches its RMS granularity, and after the final blur
+/// the density is sharpened back in the log domain. Proof sharpens only the grain here too. On
+/// grain that small next to the density, that sharpening is a plain unsharp mask of the grain,
+/// so each layer's filter is one Gaussian less a share of a wider one.
 enum FilmGrain {
-    static func apply(_ data: FilmData, amount: Float, to code: CIImage, micrometersPerPixel: Float) -> CIImage {
+    /// Which grain a render draws: the stock's own, or spektrafilm 0.3.4's for edits saved at
+    /// process version 4.
+    enum Model: Sendable { case stock, version4 }
+
+    /// Grain settings in the one shape both models fit.
+    private struct Settings {
+        /// [channel]: a grain's area in the coarsest layer, which `layerScale` scales per layer.
+        let channelArea: [Float]
+        let layerScale: [Float]
+        let densityMin: [Float]
+        let uniformity: [Float]
+        let blurPixels: Float
+        let dyeCloudBlur: Float
+        let sharpenSigma: Float
+        let sharpenAmount: Float
+
+        init(_ data: FilmData, _ model: Model) {
+            switch model {
+            case .stock:
+                let s = data.stockGrain
+                channelArea = s.particleAreaSquareMicrometers
+                layerScale = s.particleScaleLayers
+                densityMin = s.densityMin
+                uniformity = s.uniformity
+                blurPixels = s.blurPixels
+                dyeCloudBlur = s.dyeCloudBlur
+                sharpenSigma = s.sharpenSigmaPixels
+                sharpenAmount = s.sharpenAmount
+            case .version4:
+                let g = data.grain
+                channelArea = g.particleScale.map { g.particleAreaSquareMicrometers * $0 }
+                layerScale = g.particleScaleLayers
+                densityMin = g.densityMin
+                uniformity = g.uniformity
+                blurPixels = g.blurPixels
+                dyeCloudBlur = g.dyeCloudBlur
+                sharpenSigma = 0
+                sharpenAmount = 0
+            }
+        }
+    }
+
+    static func apply(_ data: FilmData, model: Model = .stock, amount: Float, to code: CIImage,
+                      micrometersPerPixel: Float) -> CIImage {
         guard amount > 0, let kernels else { return code }
         let extent = code.extent
         guard extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return code }
         let g = data.grain
+        let settings = Settings(data, model)
         let pixelArea = micrometersPerPixel * micrometersPerPixel
 
         // Per layer and channel: the layer's most density, its share of fog, and its grains per pixel.
@@ -190,13 +259,14 @@ enum FilmGrain {
             for channel in 0..<3 {
                 let total = (0..<3).reduce(Float(0)) { $0 + g.layerDensityMax[$1][channel] }
                 let share = g.layerDensityMax[layer][channel] / max(total, 1e-6)
-                let layerFog = share * g.densityMin[channel]
-                let count = pixelArea * share / (g.particleAreaSquareMicrometers * g.particleScale[channel] * g.particleScaleLayers[layer])
+                let layerFog = share * settings.densityMin[channel]
+                let count = pixelArea * share / (settings.channelArea[channel] * settings.layerScale[layer])
                 maxes.append(g.layerDensityMax[layer][channel] + layerFog)
                 fogs.append(layerFog)
                 counts.append(max(count, 1e-6))
                 // spektrafilm's dye cloud blur: in pixels, by the square root of a grain's density.
-                cloud.append(g.dyeCloudBlur * (maxes[channel] / counts[channel]).squareRoot())
+                // Its setting is named in micrometers, but spektrafilm uses it as this factor.
+                cloud.append(settings.dyeCloudBlur * (maxes[channel] / counts[channel]).squareRoot())
             }
             clouds.append(cloud)
             densityMax.append(maxes)
@@ -224,24 +294,29 @@ enum FilmGrain {
             guard let noise = kernels.noise.apply(extent: extent, roiCallback: { index, rect in
                 index == 0 ? rect : lookupExtent
             }, arguments: [
-                code, lookup, Float(samples), vector(g.layerTableTop), low, span, vector(g.uniformity), Float(layer),
+                code, lookup, Float(samples), vector(g.layerTableTop), low, span, vector(settings.uniformity), Float(layer),
                 vector(densityMax[layer]), vector(fog[layer]), vector(grains[layer]),
             ]) else { return code }
             noises.append(noise.clampedToExtent())
         }
         // Each layer's blur: its dye clouds' and the final one together, sampled as spektrafilm's
         // small Gaussian filter is, out to three sigmas. Core Image's blur is smoother at this
-        // size and would take a fifth of the grain away.
-        let sigmas = clouds.map { $0.map { ($0 * $0 + g.blurPixels * g.blurPixels).squareRoot() } }
-        let radius = min(Self.maximumRadius, (3 * (sigmas.joined().max() ?? 0) + 0.5).rounded(.down))
+        // size and would take a fifth of the grain away. The sharpening's wider Gaussian is that
+        // blur and its own together.
+        let blur = settings.blurPixels, sharpen = settings.sharpenSigma
+        let sigmas = clouds.map { $0.map { ($0 * $0 + blur * blur).squareRoot() } }
+        let widest = (sigmas.joined().max() ?? 0)
+        let reachSigma = settings.sharpenAmount > 0 ? (widest * widest + sharpen * sharpen).squareRoot() : widest
+        let radius = min(Self.maximumRadius, (3 * reachSigma + 0.5).rounded(.down))
         let reach = CGFloat(radius)
         return kernels.add.apply(extent: extent, roiCallback: { index, rect in
             index == 0 ? rect : rect.insetBy(dx: -reach, dy: -reach)
         }, arguments: [code, noises[0], noises[1], noises[2], vector(sigmas[0]), vector(sigmas[1]), vector(sigmas[2]),
-                       radius, span, amount]) ?? code
+                       sharpen, settings.sharpenAmount, radius, span, amount]) ?? code
     }
 
-    /// The widest blur, in pixels either side; the grain's is under 2 at any render size.
+    /// The widest blur, in pixels either side; the grain's, with its sharpening, is under 2 at
+    /// any render size.
     static let maximumRadius: Float = 4
 
     private struct Kernels {
@@ -332,14 +407,42 @@ enum FilmGrain {
             return sum / weights;
         }
 
-        // The layers' grain, each blurred by its own sigma per channel, added to the density code.
+        // Blurred by sigma, then unsharp masked: (1 + amount) of it less amount of it blurred
+        // again by sharpen, which is one pass over the noise with two Gaussians.
+        static float3 sharpened(coreimage::sampler noise, float2 center, float3 sigma, float sharpen, float amount,
+                                float radius) {
+            float3 sum = 0.0, weights = 0.0, wideSum = 0.0, wideWeights = 0.0;
+            float3 scale = -0.5 / max(sigma * sigma, 1e-6);
+            float3 wideScale = -0.5 / (sigma * sigma + sharpen * sharpen);
+            for (float dy = -radius; dy <= radius; dy += 1.0) {
+                for (float dx = -radius; dx <= radius; dx += 1.0) {
+                    float r2 = dx * dx + dy * dy;
+                    float3 n = noise.sample(noise.transform(center + float2(dx, dy))).rgb;
+                    float3 w = exp(r2 * scale), wide = exp(r2 * wideScale);
+                    sum += w * n;
+                    weights += w;
+                    wideSum += wide * n;
+                    wideWeights += wide;
+                }
+            }
+            return (1.0 + amount) * sum / weights - amount * wideSum / wideWeights;
+        }
+
+        static float3 layer(coreimage::sampler noise, float2 center, float3 sigma, float sharpen, float amount, float radius) {
+            return amount > 0.0 ? sharpened(noise, center, sigma, sharpen, amount, radius) : blurred(noise, center, sigma, radius);
+        }
+
+        // The layers' grain, each blurred by its own sigma per channel and sharpened by the
+        // stock's, added to the density code.
         [[stitchable]] float4 proofFilmGrainAdd(coreimage::sampler code, coreimage::sampler noise0, coreimage::sampler noise1,
                                                 coreimage::sampler noise2, float3 sigma0, float3 sigma1, float3 sigma2,
-                                                float radius, float3 span, float amount, destination dest) {
+                                                float sharpen, float sharpenAmount, float radius, float3 span, float amount,
+                                                destination dest) {
             float4 c = code.sample(code.coord());
             float2 center = dest.coord();
-            float3 grain = blurred(noise0, center, sigma0, radius) + blurred(noise1, center, sigma1, radius)
-                + blurred(noise2, center, sigma2, radius);
+            float3 grain = layer(noise0, center, sigma0, sharpen, sharpenAmount, radius)
+                + layer(noise1, center, sigma1, sharpen, sharpenAmount, radius)
+                + layer(noise2, center, sigma2, sharpen, sharpenAmount, radius);
             return float4(c.rgb + amount * grain / span, c.a);
         }
     }
