@@ -289,6 +289,44 @@ public actor RAWRenderer {
         return try await SubjectDetection.mask(in: cgImage)
     }
 
+    /// The color of the open photo at `point`, from 0 to 1 of the uncropped photo from the top
+    /// left, as luminance and color range masks measure it: linear sRGB, after the global tone
+    /// and before any layer. Averaged over a patch `patch` of the long edge across, so one noisy
+    /// pixel doesn't decide it; `nil` off the photo.
+    public func maskColor(at point: CGPoint, patch: Double = 0.003, recipe: EditRecipe) throws -> SIMD3<Double>? {
+        guard (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
+        let filter = try decoder(for: recipe)
+        var measured = recipe
+        measured.crop = nil
+        measured.layers = []
+        measured.maskOverlay = nil
+        let photo = Self.photoSize(nativeSize: nativeSize, orientation: filter.orientation, crop: nil)
+        guard photo.width > 0, photo.height > 0 else { throw RAWRendererError.renderFailed }
+        // At the scale the canvas last decoded, which gives a few pixels across the patch and
+        // reuses that decode. Changing the scale here left the canvas's next renders empty now
+        // and then, and a decoder of its own took almost two seconds a pick.
+        let across = max(patch * max(photo.width, photo.height), 1)
+        guard let image = Self.apply(measured, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                     stopsBeforeLayers: true)
+        else { throw RAWRendererError.renderFailed }
+        let full = image.extent
+        // Core Image's y axis points up. A patch narrower than a pixel still gets one.
+        let half = max(across * Double(filter.scaleFactor), 1) / 2
+        let center = CGPoint(x: full.minX + point.x * full.width, y: full.maxY - point.y * full.height)
+        let extent = CGRect(x: center.x - half, y: center.y - half, width: half * 2, height: half * 2).integral.intersection(full)
+        let width = Int(extent.width), height = Int(extent.height)
+        guard !extent.isNull, width > 0, height > 0 else { return nil }
+        var bitmap = [Float](repeating: 0, count: width * height * 4)
+        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+                                bounds: extent, format: .RGBAf,
+                                colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
+        var sum = SIMD3<Double>(0, 0, 0)
+        for i in stride(from: 0, to: bitmap.count, by: 4) {
+            sum += SIMD3(Double(bitmap[i]), Double(bitmap[i + 1]), Double(bitmap[i + 2]))
+        }
+        return sum / Double(width * height)
+    }
+
     /// The Tone sliders Auto chooses for the open photo, as cropped and white balanced in
     /// `recipe`, from `AutoAdjust`. They don't depend on the Tone sliders already set.
     public func autoTone(recipe: EditRecipe) throws -> AutoAdjust.Tone {
@@ -762,9 +800,11 @@ public actor RAWRenderer {
     /// `lut` is the loaded LUT that `recipe.look` names; the look is skipped without one.
     /// `filter` must already decode with the profile `recipe` asks for, and `asShot`, `cameraDetail`
     /// and `cameraLens` be what it gave under that profile before anything changed it.
+    /// `stopsBeforeLayers` returns the whole photo as the layers start from it, which luminance
+    /// and color range masks measure.
     static func apply(_ recipe: EditRecipe, to filter: CIRAWFilter, asShot: WhiteBalance,
                       cameraDetail: CameraDetail, cameraLens: CameraLens,
-                      lut: PreparedLUT? = nil) -> CIImage? {
+                      lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false) -> CIImage? {
         // Switched-off cards are left out here, so nothing that renders can include them.
         let recipe = recipe.rendered
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
@@ -805,6 +845,7 @@ public actor RAWRenderer {
         let toned = ToneLookup(contrast: recipe.basic.contrast, whites: recipe.basic.whites, blacks: recipe.basic.blacks,
                                curve: recipe.curve)
             .apply(to: dehazed)
+        if stopsBeforeLayers { return toned }
         // 3. Layers: each layer's adjustments, blended in by its mask, on the whole photo so a
         // mask stays on what it covers when the crop changes.
         let masked = MaskStage.apply(recipe.layers, to: toned)
@@ -816,7 +857,7 @@ public actor RAWRenderer {
         // 5. LUT, blended by strength.
         let looked = recipe.look.map { LUTStage.apply(lut, strength: $0.strength, to: colored) } ?? colored
         // The Masks tool's red overlay, over the finished colors so they don't tint it.
-        let shown = MaskStage.overlay(recipe.layers, index: recipe.maskOverlay, on: looked)
+        let shown = MaskStage.overlay(recipe.layers, index: recipe.maskOverlay, measuring: toned, on: looked)
         // 6. Turn, flip, straighten and crop.
         let framed = recipe.crop.map { Self.applyGeometry($0, to: shown) } ?? shown
         // 7. Vignette, then grain, on the cropped frame so they follow the crop.

@@ -8,12 +8,15 @@ import SwiftUI
 /// drag the middle one to turn it and an outer one to change the fade. The selected radial
 /// gradient shows its ellipse: drag inside to move it, the handles on its sides to size it and
 /// the one above it to turn it (Shift steps by 15°). On a selected brush mask, dragging paints,
-/// and erases with Option held or Erase chosen. Delete removes the selected mask, O shows it in
-/// red, [ and ] size the brush, and Return, Esc and M close the tool. Pinching zooms and dragging
+/// and erases with Option held or Erase chosen. While a color range's eyedropper is on, a click
+/// picks the color under the crosshair, with a loupe beside it, and Esc turns the eyedropper off.
+/// Delete removes the selected mask, O shows it in red, [ and ] size the brush, and Return, Esc
+/// and M close the tool. Pinching zooms and dragging
 /// with the space bar held pans, as on the canvas. `MaskLayout`, `MaskPress` and `MaskMarks`,
 /// shared with iOS, place, edit and draw the masks. A temporary tool, so it may sit on the photo.
 struct MaskOverlay: View {
     let library: Library
+    let renderer: RAWRenderer
     let zoom: CanvasZoom
     /// The crop the canvas shows.
     let crop: Crop?
@@ -37,9 +40,19 @@ struct MaskOverlay: View {
             let _ = updateFrame(geometry.frame(in: .global))
             let layers = library.layers
             let paints = MaskPress.paints(library)
+            let picks = library.isPickingMaskColor
             // The brush's size at the pointer, while it would paint.
             let brush = paints && (hovered == nil || press.isPainting) && !isSpaceDown && panned == nil ? pointer : nil
             MaskMarks(library: library, layout: layout, brush: brush)
+            .overlay {
+                if picks, !isSpaceDown, panned == nil, let pointer, layout.photo.contains(pointer),
+                   let pixels = WhiteBalanceSampler(library: library, renderer: renderer, size: geometry.size).pixels(at: pointer) {
+                    LoupeView(pixels: pixels, isMeasuring: false)
+                        .fixedSize()
+                        .position(LoupePlacement.pointer.center(showing: pointer, loupe: LoupeView.size, in: geometry.size))
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
             // Not focusable: the keys are watched below, and taking focus would cost the first
             // press after a click in the inspector.
@@ -55,7 +68,7 @@ struct MaskOverlay: View {
             .accessibilityElement()
             .accessibilityLabel("Photo")
             .accessibilityValue(layers.count == 1 ? "1 mask" : "\(layers.count) masks")
-            .accessibilityHint(paints ? "Drag to paint the mask" : "")
+            .accessibilityHint(picks ? "Click a color to add it to the mask" : (paints ? "Drag to paint the mask" : ""))
             .pointerStyle(pointerStyle(layout: layout))
             .onContinuousHover { phase in
                 if case let .active(location) = phase {
@@ -77,6 +90,7 @@ struct MaskOverlay: View {
                             panned = value.translation
                             return
                         }
+                        if picks { return }
                         let flags = NSEvent.modifierFlags
                         press.moved(from: value.startLocation, to: value.location, layout: layout, library: library,
                                     flipsErasing: flags.contains(.option), snapsAngle: flags.contains(.shift))
@@ -84,6 +98,13 @@ struct MaskOverlay: View {
                     .onEnded { value in
                         if panned != nil {
                             panned = nil
+                            return
+                        }
+                        if picks {
+                            // A click, not a drag, picks, so a drag meant to pan doesn't.
+                            if hypot(value.translation.width, value.translation.height) < 4 {
+                                pickColor(at: value.location, layout: layout)
+                            }
                             return
                         }
                         press.ended(at: value.location, layout: layout, library: library)
@@ -104,8 +125,10 @@ struct MaskOverlay: View {
             Group {
                 Button("Done with Masks") { library.finishMasking() }
                     .keyboardShortcut(.return, modifiers: [])
-                Button("Close Masks") { library.finishMasking() }
-                    .keyboardShortcut(.cancelAction)
+                Button("Close Masks") {
+                    if library.isPickingMaskColor { library.isPickingMaskColor = false } else { library.finishMasking() }
+                }
+                .keyboardShortcut(.cancelAction)
             }
             .opacity(0)
             .frame(width: 0, height: 0)
@@ -113,16 +136,28 @@ struct MaskOverlay: View {
         }
     }
 
+    private func pickColor(at location: CGPoint, layout: MaskLayout) {
+        guard layout.photo.contains(location), let point = layout.point(at: location) else { return }
+        let library = library, renderer = renderer
+        Task { await library.pickMaskColor(at: point, with: renderer) }
+    }
+
     // MARK: Pointer
 
     private func pointerStyle(layout: MaskLayout) -> PointerStyle {
         if panned != nil { return .grabActive }
         if isSpaceDown { return .grabIdle }
+        if library.isPickingMaskColor {
+            let cursor = NSCursor.crosshair
+            return .image(Image(nsImage: cursor.image),
+                          hotSpot: UnitPoint(x: cursor.hotSpot.x / max(cursor.image.size.width, 1),
+                                             y: cursor.hotSpot.y / max(cursor.image.size.height, 1)))
+        }
         let part = press.movingPart ?? hovered
         let isDragging = press.isActive
         switch part {
-        case let .pin(index):
-            if index != library.selectedLayer, !isDragging { return .link }
+        case let .pin(id):
+            if id != library.selectedMaskID, !isDragging { return .link }
             return isDragging ? .grabActive : .grabIdle
         case .radialInside:
             return isDragging ? .grabActive : .grabIdle
@@ -130,12 +165,12 @@ struct MaskOverlay: View {
             // The crop tool's, so turning looks the same everywhere.
             return .image(Image(nsImage: RotateCursor.image(for: .topRight)), hotSpot: .center)
         case .linearStart, .linearEnd:
-            guard case let .linear(gradient) = library.shownLayer?.mask.shape else { return .default }
+            guard case let .linear(gradient) = library.shownMask?.shape else { return .default }
             let lines = layout.linearLines(gradient)
             // An outer line moves square to itself.
             return Self.resizePointer(dx: lines.across.dy, dy: -lines.across.dx)
         case .radialWidth, .radialHeight:
-            guard case let .radial(gradient) = library.shownLayer?.mask.shape else { return .default }
+            guard case let .radial(gradient) = library.shownMask?.shape else { return .default }
             let shape = layout.radialShape(gradient)
             let handle = part == .radialWidth ? shape.width : shape.height
             return Self.resizePointer(dx: handle.x - shape.center.x, dy: handle.y - shape.center.y)
@@ -172,8 +207,8 @@ struct MaskOverlay: View {
                 isSpaceDown = event.type == .keyDown
                 return nil
             case 51, 117:
-                guard let index = library.selectedLayer else { return event }
-                if event.type == .keyDown { library.removeLayer(at: index) }
+                guard library.selectedMaskID != nil else { return event }
+                if event.type == .keyDown { library.removeSelectedMask() }
                 return nil
             default:
                 guard let key = event.charactersIgnoringModifiers else { return event }

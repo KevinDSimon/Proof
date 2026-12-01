@@ -43,6 +43,9 @@ struct ReferenceRenderTests {
         ("mask-radial", maskRadial, nil),
         ("mask-brush", maskBrush, nil),
         ("mask-subject", maskSubject, nil),
+        ("mask-luminance", maskLuminance, nil),
+        ("mask-color", maskColor, nil),
+        ("mask-combined", maskCombined, nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -326,6 +329,46 @@ struct ReferenceRenderTests {
         return recipe
     }()
 
+    /// The bright sky darkened by a luminance range, which leaves the darker rock alone.
+    static let maskLuminance: EditRecipe = {
+        var adjustments = LocalAdjustments()
+        adjustments.exposure = -0.7
+        adjustments.highlights = -30
+        var recipe = EditRecipe()
+        recipe.layers = [Layer(name: "Highlights", mask: Mask(.luminance(LuminanceRangeMask(lower: 65, upper: 100, smoothness: 40))),
+                               adjustments: adjustments)]
+        return recipe
+    }()
+
+    /// The pink clouds, picked from the photo, made warmer and more saturated by a color range.
+    static let maskColor: EditRecipe = {
+        var adjustments = LocalAdjustments()
+        adjustments.saturation = 50
+        adjustments.temperature = 20
+        adjustments.exposure = 0.3
+        var recipe = EditRecipe()
+        let pink = ColorSample(red: 0.406, green: 0.263, blue: 0.276, at: CGPoint(x: 0.75, y: 0.29))
+        recipe.layers = [Layer(name: "Clouds", mask: Mask(.color(ColorRangeMask(samples: [pink], refine: 60))),
+                               adjustments: adjustments)]
+        return recipe
+    }()
+
+    /// A gradient from the top narrowed to the bright sky by a luminance range, so the peaks it
+    /// reaches stay as they were, and an inverted radial gradient subtracted around the dome.
+    static let maskCombined: EditRecipe = {
+        var adjustments = LocalAdjustments()
+        adjustments.exposure = -1
+        adjustments.temperature = -25
+        var recipe = EditRecipe()
+        recipe.layers = [Layer(name: "Sky", masks: [
+            Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.5)))),
+            Mask(.luminance(LuminanceRangeMask(lower: 55, upper: 100, smoothness: 30)), operation: .intersect),
+            Mask(.radial(RadialMask(center: CGPoint(x: 0.5, y: 0.3), radiusX: 0.12, radiusY: 0.1, feather: 80)),
+                 operation: .subtract),
+        ], adjustments: adjustments)]
+        return recipe
+    }()
+
     static let subjectMaskFile = referencesFolder.appendingPathComponent("mask-subject-input.png")
 
     static let perspective: EditRecipe = {
@@ -345,7 +388,19 @@ struct ReferenceRenderTests {
         ("sharpening", EditRecipe(profile: .apple, detail: DetailAdjustments(sharpening: 100))),
         ("noise-reduction", EditRecipe(profile: .apple, detail: DetailAdjustments(sharpening: 0, noiseReduction: 100,
                                                                                   noiseReductionDetail: 0, colorNoiseReduction: 100))),
+        ("detail-mask-luminance", detailMaskLuminance),
     ]
+
+    /// The shadows lifted through a luminance range, at full resolution, where the range is
+    /// measured on the photo shrunk: the rock keeps its texture rather than turning hazy.
+    static let detailMaskLuminance: EditRecipe = {
+        var adjustments = LocalAdjustments()
+        adjustments.exposure = 1.2
+        var recipe = EditRecipe(profile: .apple)
+        recipe.layers = [Layer(name: "Shadows", mask: Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 30, smoothness: 50))),
+                               adjustments: adjustments)]
+        return recipe
+    }()
 
     static let size = CGSize(width: 400, height: 400)
     /// Allows for rounding differences between GPUs, in 8-bit steps per channel.

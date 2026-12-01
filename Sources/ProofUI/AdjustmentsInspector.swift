@@ -18,14 +18,16 @@ public struct OnPhotoTools: OptionSet, Sendable {
 /// selection is marked throughout Proof, rather than tinted.
 struct EyedropperButton: View {
     let isOn: Bool
+    var title = "White Balance Selector"
+    var help = "Click something neutral gray in the photo to set the white balance (W)"
     let action: () -> Void
 
     var body: some View {
         let button = Button(action: action) {
-            Label("White Balance Selector", systemImage: "eyedropper")
+            Label(title, systemImage: "eyedropper")
                 .labelStyle(.iconOnly)
         }
-        .help("Click something neutral gray in the photo to set the white balance (W)")
+        .help(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
         if isOn {
             button.buttonStyle(.borderedProminent).tint(.primary)

@@ -40,17 +40,24 @@ public struct MaskLayout {
 
     // MARK: Hit testing
 
-    /// Pins first, the selected mask's before the topmost of the others, then the selected
-    /// mask's handles and lines, the nearest within reach, then the inside of its ellipse.
+    /// Pins first, the selected mask's, then the rest of its layer's, before the topmost of the
+    /// others, then the selected mask's handles and lines, the nearest within reach, then the
+    /// inside of its ellipse.
     public func part(at location: CGPoint, library: Library) -> MaskPart? {
         func distance(to point: CGPoint) -> Double { hypot(location.x - point.x, location.y - point.y) }
         let layers = library.layers
-        let selected = library.selectedLayer.flatMap { layers.indices.contains($0) ? $0 : nil }
-        let order = (selected.map { [$0] } ?? []) + layers.indices.reversed().filter { $0 != selected }
-        let pins = order.map { pinPoint(of: layers[$0].mask).map(distance) ?? .infinity }
+        let all = layers.indices.reversed().flatMap { layer in
+            layers[layer].masks.indices.map { MaskID(layer: layer, mask: $0) }
+        }
+        let selected = library.selectedMaskID
+        let order = all.sorted { a, b in
+            func rank(_ id: MaskID) -> Int { id == selected ? 0 : (id.layer == selected?.layer ? 1 : 2) }
+            return rank(a) < rank(b)
+        }
+        let pins = order.map { pinPoint(of: layers[$0.layer].masks[$0.mask]).map(distance) ?? .infinity }
         if let nearest = MaskReach.nearest(pins, within: Self.reach.pin) { return .pin(order[nearest]) }
-        guard let layer = library.shownLayer else { return nil }
-        switch layer.mask.shape {
+        guard let mask = library.shownMask else { return nil }
+        switch mask.shape {
         case let .linear(gradient):
             guard photo.contains(location) else { return nil }
             let lines = linearLines(gradient)
@@ -68,7 +75,7 @@ public struct MaskLayout {
                 return parts[nearest]
             }
             if shape.outline.contains(location) { return .radialInside }
-        case .brush, .subject, .unknown:
+        case .brush, .subject, .luminance, .color, .unknown:
             break
         }
         return nil
@@ -114,7 +121,8 @@ public struct MaskLayout {
     }
 
     /// Where a mask's pin goes: a linear gradient's middle, a radial one's center, where a brush
-    /// mask's first stroke starts, or the middle of the subject.
+    /// mask's first stroke starts, or the middle of the subject. A range covers the whole photo,
+    /// so it has none; the tool lists it.
     public func pinPoint(of mask: Mask) -> CGPoint? {
         switch mask.shape {
         case let .linear(gradient):
@@ -125,7 +133,7 @@ public struct MaskLayout {
             brush.strokes.first { !$0.erases }?.path.first.map(shown)
         case let .subject(subject):
             subject.center.map(shown)
-        case .unknown:
+        case .luminance, .color, .unknown:
             nil
         }
     }
@@ -157,7 +165,7 @@ public struct MaskLayout {
 @MainActor
 public struct MaskPress {
     private enum State {
-        case moving(MaskPart, layer: Int, original: Mask, start: CGPoint)
+        case moving(MaskPart, mask: MaskID, original: Mask, start: CGPoint)
         case painting(last: CGPoint)
     }
 
@@ -181,7 +189,7 @@ public struct MaskPress {
 
     /// The selected mask is a brush mask, so a press away from its pins paints.
     public static func paints(_ library: Library) -> Bool {
-        guard case .brush = library.shownLayer?.mask.shape else { return false }
+        guard case .brush = library.shownMask?.shape else { return false }
         return true
     }
 
@@ -193,12 +201,12 @@ public struct MaskPress {
         if state == nil {
             guard let first = layout.point(at: start) else { return }
             switch layout.part(at: start, library: library) {
-            case let .pin(index):
-                library.selectLayer(index)
-                state = .moving(.pin(index), layer: index, original: library.layers[index].mask, start: first)
+            case let .pin(id):
+                library.selectMask(id)
+                state = .moving(.pin(id), mask: id, original: library.layers[id.layer].masks[id.mask], start: first)
             case let part?:
-                guard let index = library.selectedLayer, let layer = library.shownLayer else { return }
-                state = .moving(part, layer: index, original: layer.mask, start: first)
+                guard let id = library.selectedMaskID, let mask = library.shownMask else { return }
+                state = .moving(part, mask: id, original: mask, start: first)
             case nil:
                 guard Self.paints(library), layout.photo.contains(start) else { return }
                 library.isAdjusting = true
@@ -208,11 +216,11 @@ public struct MaskPress {
         }
         guard let current = layout.point(at: location) else { return }
         switch state {
-        case let .moving(part, layer, original, first):
+        case let .moving(part, id, original, first):
             guard hypot(location.x - start.x, location.y - start.y) >= 2 else { return }
             library.isAdjusting = true
             let moved = original.moved(part, from: first, to: current, photoSize: layout.photoSize, snapsAngle: snapsAngle)
-            library.changeLayer(at: layer) { $0.mask = moved }
+            library.changeMask(id) { $0 = moved }
         case let .painting(last):
             // Points closer than a quarter of the brush add nothing a smooth stroke needs.
             let size = layout.photoSize
@@ -242,7 +250,7 @@ public struct MaskPress {
 
 /// The masks drawn on the Masks tool: every mask's pin, gray with a white ring and black for the
 /// selected one, the selected linear gradient's three lines or radial gradient's ellipse and
-/// handles, and the brush's size where it would paint.
+/// handles, the selected color range's picked colors, and the brush's size where it would paint.
 public struct MaskMarks: View {
     let library: Library
     let layout: MaskLayout
@@ -263,16 +271,20 @@ public struct MaskMarks: View {
         Canvas { context, _ in
             let photo = layout.photo
             var thin = Path(), bold = Path(), dashed = Path(), handles = Path(), pins = Path(), chosenPin = Path()
+            let selected = library.selectedMaskID
             for (index, layer) in layers.enumerated() {
-                guard let pin = layout.pinPoint(of: layer.mask) else { continue }
-                if index == library.selectedLayer {
-                    chosenPin.addEllipse(in: square(pin, reach.pinRadius))
-                } else {
-                    pins.addEllipse(in: square(pin, reach.pinRadius))
+                for (number, mask) in layer.masks.enumerated() {
+                    guard let pin = layout.pinPoint(of: mask) else { continue }
+                    if MaskID(layer: index, mask: number) == selected {
+                        chosenPin.addEllipse(in: square(pin, reach.pinRadius))
+                    } else {
+                        pins.addEllipse(in: square(pin, reach.pinRadius))
+                    }
                 }
             }
-            if let layer = library.shownLayer {
-                switch layer.mask.shape {
+            var samples: [(point: CGPoint, color: Color)] = []
+            if let mask = library.shownMask {
+                switch mask.shape {
                 case let .linear(gradient):
                     let lines = layout.linearLines(gradient)
                     for (point, isMiddle) in [(lines.start, false), (lines.middle, true), (lines.end, false)] {
@@ -289,8 +301,21 @@ public struct MaskMarks: View {
                     handles.addEllipse(in: square(shape.turn, handleSize))
                     thin.move(to: shape.height)
                     thin.addLine(to: shape.turn)
-                case .brush, .subject, .unknown:
+                case .brush, .subject, .luminance, .color, .unknown:
                     break
+                }
+            }
+            // The colors picked for the selected layer, whether for one of its masks or its limit.
+            var chosenSample: CGPoint?
+            for (number, mask) in (library.shownLayer?.masks ?? []).enumerated() {
+                guard case let .color(range) = mask.shape else { continue }
+                for (index, sample) in range.samples.enumerated() {
+                    let point = layout.shown(sample.point)
+                    samples.append((point, Color(.sRGBLinear, red: sample.red, green: sample.green, blue: sample.blue)))
+                    if let selected = library.selectedSample, selected.index == index, selected.mask.mask == number,
+                       selected.mask.layer == library.selectedLayer {
+                        chosenSample = point
+                    }
                 }
             }
             // The brush's size, and where its feather starts.
@@ -314,6 +339,16 @@ public struct MaskMarks: View {
             shadowed.stroke(pins, with: .color(.white), lineWidth: 2)
             shadowed.fill(chosenPin, with: .color(.black))
             shadowed.stroke(chosenPin, with: .color(.white), lineWidth: 2)
+            // Each picked color, in a ring, where it was picked.
+            for sample in samples {
+                let dot = Path(ellipseIn: square(sample.point, reach.pinRadius))
+                shadowed.fill(dot, with: .color(sample.color))
+                shadowed.stroke(dot, with: .color(.white), lineWidth: 2)
+            }
+            // The selected color's dot is ringed, as its swatch is.
+            if let chosenSample {
+                shadowed.stroke(Path(ellipseIn: square(chosenSample, reach.pinRadius + 4)), with: .color(.white), lineWidth: 1.5)
+            }
             shadowed.stroke(outline, with: .color(.white.opacity(0.8)), lineWidth: 1)
             shadowed.stroke(inner, with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         }

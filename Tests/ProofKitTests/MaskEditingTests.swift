@@ -33,7 +33,7 @@ struct MaskEditingTests {
         let mask = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0.2), end: CGPoint(x: 0.5, y: 0.6))))
         let from = CGPoint(x: 0.5, y: 0.6), to = CGPoint(x: 0.5, y: 0.8)
         guard case let .linear(end) = mask.moved(.linearEnd, from: from, to: to, photoSize: photoSize).shape,
-              case let .linear(both) = mask.moved(.pin(0), from: from, to: to, photoSize: photoSize).shape
+              case let .linear(both) = mask.moved(.pin(MaskID(layer: 0, mask: 0)), from: from, to: to, photoSize: photoSize).shape
         else { Issue.record("Not a linear gradient"); return }
         #expect(end.start == CGPoint(x: 0.5, y: 0.2))
         #expect(abs(end.end.y - 0.8) < 1e-9)
@@ -83,7 +83,7 @@ struct MaskEditingTests {
                        BrushStroke(points: [CGPoint(x: 0.5, y: 0.5)], erases: true)]
         let mask = Mask(.brush(BrushMask(strokes: strokes)))
         let from = CGPoint(x: 0.1, y: 0.1), to = CGPoint(x: 0.2, y: 0.15)
-        guard case let .brush(brush) = mask.moved(.pin(0), from: from, to: to, photoSize: photoSize).shape
+        guard case let .brush(brush) = mask.moved(.pin(MaskID(layer: 0, mask: 0)), from: from, to: to, photoSize: photoSize).shape
         else { Issue.record("Not a brush mask"); return }
         #expect(zip(brush.strokes[0].points, [0.2, 0.15, 0.3, 0.35]).allSatisfy { abs($0 - $1) < 1e-9 })
         #expect(zip(brush.strokes[1].points, [0.6, 0.55]).allSatisfy { abs($0 - $1) < 1e-9 })

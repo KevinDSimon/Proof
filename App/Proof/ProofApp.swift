@@ -621,7 +621,7 @@ struct EditCanvas: View {
             } else if library.isRemovingSpots, let size = library.selectedEdit?.size {
                 SpotOverlay(library: library, renderer: renderer, zoom: library.zoom, crop: shownRecipe.crop, photoSize: size)
             } else if library.isMasking, let size = library.selectedEdit?.size {
-                MaskOverlay(library: library, zoom: library.zoom, crop: shownRecipe.crop, photoSize: size)
+                MaskOverlay(library: library, renderer: renderer, zoom: library.zoom, crop: shownRecipe.crop, photoSize: size)
             } else if library.isPickingWhiteBalance {
                 WhiteBalancePicker(library: library, renderer: renderer)
             } else if library.isDrawingGuides, let size = library.selectedEdit?.size {

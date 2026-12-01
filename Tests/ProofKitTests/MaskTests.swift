@@ -169,12 +169,12 @@ struct MaskTests {
     func overlay() throws {
         var layer = brighter(Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0.25), end: CGPoint(x: 0.5, y: 0.5)))))
         layer.isEnabled = false
-        let result = MaskStage.overlay([layer], index: 0, on: gray(0.18))
+        let result = MaskStage.overlay([layer], index: 0, measuring: gray(0.18), on: gray(0.18))
         let covered = try pixel(result, at: CGPoint(x: 300, y: 390))
         #expect(covered.x > covered.y + 0.1)
         let uncovered = try pixel(result, at: CGPoint(x: 300, y: 50))
         #expect(abs(uncovered.x - 0.18) < 0.001 && abs(uncovered.y - 0.18) < 0.001)
-        #expect(MaskStage.overlay([layer], index: nil, on: gray(0.18)).extent == gray(0.18).extent)
+        #expect(MaskStage.overlay([layer], index: nil, measuring: gray(0.18), on: gray(0.18)).extent == gray(0.18).extent)
     }
 
     // MARK: Format
@@ -219,8 +219,8 @@ struct MaskTests {
     func unknownMask() throws {
         let json = #"{"name": "Sky", "isEnabled": true, "mask": {"type": "sky", "isInverted": true}, "adjustments": {"exposure": 1}}"#
         let layer = try JSONDecoder().decode(Layer.self, from: Data(json.utf8))
-        #expect(layer.mask.shape == .unknown("sky"))
-        #expect(layer.mask.kind == nil)
+        #expect(layer.masks[0].shape == .unknown("sky"))
+        #expect(layer.masks[0].kind == nil)
         #expect(abs(try value(MaskStage.apply([layer], to: gray(0.18)), at: CGPoint(x: 300, y: 200)) - 0.18) < 0.001)
         let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(layer)) as? [String: Any]
         #expect((saved?["mask"] as? [String: Any])?["type"] as? String == "sky")
@@ -235,6 +235,251 @@ struct MaskTests {
         target.layers = [brighter(Mask(.brush(BrushMask()))), brighter(Mask(.brush(BrushMask())))]
         #expect(target.pasting(CopiedSettings(from: source, items: [.masks])).layers == source.layers)
         #expect(target.pasting(CopiedSettings(from: source, items: [.exposure])).layers == target.layers)
+    }
+
+    // MARK: Ranges and combined masks
+
+    /// The left half dark, 0.02, and the right half bright, 0.6, in linear light.
+    private var darkAndBright: CIImage {
+        let half = CGRect(x: 0, y: 0, width: size.width / 2, height: size.height)
+        return CIImage(color: CIColor(red: 0.02, green: 0.02, blue: 0.02, colorSpace: linear)!).cropped(to: half)
+            .composited(over: gray(0.6))
+    }
+
+    @Test("A luminance range applies to the parts of the photo within it, and fades out past it")
+    func luminanceRange() throws {
+        let layer = brighter(Mask(.luminance(LuminanceRangeMask(lower: 50, upper: 100, smoothness: 50))))
+        let result = MaskStage.apply([layer], to: darkAndBright)
+        #expect(abs(try value(result, at: CGPoint(x: 100, y: 200)) - 0.02) < 0.001)
+        #expect(abs(try value(result, at: CGPoint(x: 500, y: 200)) - 1.2) < 0.01)
+        // 0.18 is 56 in lightness: inside a range of 60 to 100 with smoothness, partly covered.
+        let edge = MaskStage.apply([brighter(Mask(.luminance(LuminanceRangeMask(lower: 60, upper: 100, smoothness: 50))))],
+                                   to: gray(0.18))
+        let partly = try value(edge, at: CGPoint(x: 300, y: 200))
+        #expect(partly > 0.19 && partly < 0.35)
+        let hard = MaskStage.apply([brighter(Mask(.luminance(LuminanceRangeMask(lower: 60, upper: 100, smoothness: 0))))],
+                                   to: gray(0.18))
+        #expect(abs(try value(hard, at: CGPoint(x: 300, y: 200)) - 0.18) < 0.001)
+    }
+
+    @Test("A color range applies to colors close to the picked ones; with none picked it covers nothing")
+    func colorRange() throws {
+        let half = CGRect(x: 0, y: 0, width: size.width / 2, height: size.height)
+        let image = CIImage(color: CIColor(red: 0.5, green: 0.05, blue: 0.03, colorSpace: linear)!).cropped(to: half)
+            .composited(over: CIImage(color: CIColor(red: 0.03, green: 0.08, blue: 0.5, colorSpace: linear)!)
+                .cropped(to: CGRect(origin: .zero, size: size)))
+        let red = ColorSample(red: 0.45, green: 0.05, blue: 0.035, at: CGPoint(x: 0.25, y: 0.5))
+        let result = MaskStage.apply([brighter(Mask(.color(ColorRangeMask(samples: [red]))))], to: image)
+        #expect(abs(try pixel(result, at: CGPoint(x: 100, y: 200)).x - 1.0) < 0.01)
+        #expect(abs(try pixel(result, at: CGPoint(x: 500, y: 200)).z - 0.5) < 0.001)
+        let blue = ColorSample(red: 0.03, green: 0.08, blue: 0.5, at: CGPoint(x: 0.75, y: 0.5))
+        let both = MaskStage.apply([brighter(Mask(.color(ColorRangeMask(samples: [red, blue]))))], to: image)
+        #expect(abs(try pixel(both, at: CGPoint(x: 500, y: 200)).z - 1.0) < 0.01)
+        let none = MaskStage.apply([brighter(Mask(.color(ColorRangeMask())))], to: image)
+        #expect(abs(try pixel(none, at: CGPoint(x: 100, y: 200)).x - 0.5) < 0.001)
+        // A wider Refine reaches an orange the narrow one leaves out.
+        let orange = CIImage(color: CIColor(red: 0.5, green: 0.15, blue: 0.03, colorSpace: linear)!)
+            .cropped(to: CGRect(origin: .zero, size: size))
+        let narrow = MaskStage.apply([brighter(Mask(.color(ColorRangeMask(samples: [red], refine: 0))))], to: orange)
+        let wide = MaskStage.apply([brighter(Mask(.color(ColorRangeMask(samples: [red], refine: 100))))], to: orange)
+        #expect(abs(try pixel(narrow, at: CGPoint(x: 300, y: 200)).x - 0.5) < 0.001)
+        #expect(abs(try pixel(wide, at: CGPoint(x: 300, y: 200)).x - 1.0) < 0.01)
+    }
+
+    @Test("Ranges measure the photo as the layers start, so an earlier layer doesn't move them")
+    func rangesMeasureBeforeLayers() throws {
+        let everything = brighter(Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 100))))
+        // Covers only the dark half, which the first layer has already brightened.
+        let dark = brighter(Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 40, smoothness: 0))))
+        let result = MaskStage.apply([everything, dark], to: darkAndBright)
+        #expect(abs(try value(result, at: CGPoint(x: 100, y: 200)) - 0.08) < 0.002)
+        #expect(abs(try value(result, at: CGPoint(x: 500, y: 200)) - 1.2) < 0.01)
+    }
+
+    @Test("A layer's masks add, subtract and intersect in order, each inverted on its own")
+    func combinedMasks() throws {
+        // Full at the top, none past the middle; and a range covering the whole gray photo.
+        let top = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.5))))
+        let all = Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 100)))
+        func weights(_ second: Mask) throws -> (top: Double, bottom: Double) {
+            let layer = Layer(name: "Mask 1", masks: [top, second])
+            let result = try #require(MaskStage.weights(of: layer, measuring: gray(0.18), extent: CGRect(origin: .zero, size: size)))
+            #expect(!result.isInverted)
+            return (try value(result.image, at: CGPoint(x: 300, y: 399)), try value(result.image, at: CGPoint(x: 300, y: 10)))
+        }
+        func with(_ operation: Mask.Operation, inverted: Bool = false) -> Mask {
+            var mask = all
+            mask.operation = operation
+            mask.isInverted = inverted
+            return mask
+        }
+        let added = try weights(with(.add))
+        #expect(abs(added.top - 1) < 0.001 && abs(added.bottom - 1) < 0.001)
+        let subtracted = try weights(with(.subtract))
+        #expect(abs(subtracted.top) < 0.001 && abs(subtracted.bottom) < 0.001)
+        let intersected = try weights(with(.intersect))
+        #expect(abs(intersected.top - 1) < 0.002 && abs(intersected.bottom) < 0.001)
+        let outside = try weights(with(.intersect, inverted: true))
+        #expect(abs(outside.top) < 0.001)
+        // A kind this version doesn't know covers nothing, so intersecting with it leaves nothing.
+        var unknown = Mask(.unknown("sky"), isInverted: true)
+        unknown.operation = .intersect
+        #expect(abs(try weights(unknown).top) < 0.001)
+    }
+
+    @Test("A range covers areas, not single pixels of texture, and still stops at an edge")
+    func rangesCoverAreas() throws {
+        // A 2400-pixel photo: fine dark and bright checks on the left, plain dark on the right.
+        let extent = CGRect(x: 0, y: 0, width: 2400, height: 1600)
+        let checks = CIFilter(name: "CICheckerboardGenerator", parameters: [
+            "inputColor0": CIColor(red: 0.02, green: 0.02, blue: 0.02, colorSpace: linear)!,
+            "inputColor1": CIColor(red: 0.5, green: 0.5, blue: 0.5, colorSpace: linear)!,
+            "inputWidth": 2, "inputSharpness": 1,
+        ])!.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: 1200, height: 1600))
+        let dark = CIImage(color: CIColor(red: 0.02, green: 0.02, blue: 0.02, colorSpace: linear)!)
+            .cropped(to: CGRect(x: 1200, y: 0, width: 1200, height: 1600))
+        let photo = checks.composited(over: dark)
+        // The darks only, which per pixel would cover every other check.
+        let mask = Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 30, smoothness: 10)))
+        let weights = try #require(MaskStage.weights(of: mask, measuring: photo, extent: extent))
+        let a = try value(weights, at: CGPoint(x: 600, y: 800)), b = try value(weights, at: CGPoint(x: 602, y: 800))
+        let c = try value(weights, at: CGPoint(x: 601, y: 800))
+        // Neighbouring checks get about the same weight.
+        #expect(abs(a - c) < 0.1 && abs(b - c) < 0.1)
+        #expect(try value(weights, at: CGPoint(x: 2000, y: 800)) > 0.99)
+
+        // Plain bright beside plain dark: the dark is covered to within a few pixels of the
+        // edge, and the bright isn't at all, though the range was measured on the photo shrunk.
+        let bright = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5, colorSpace: linear)!)
+            .cropped(to: CGRect(x: 0, y: 0, width: 1200, height: 1600))
+        let halves = try #require(MaskStage.weights(of: mask, measuring: bright.composited(over: dark), extent: extent))
+        // About two of the shrunk photo's pixels, under 1% of the photo's width.
+        #expect(try value(halves, at: CGPoint(x: 1215, y: 800)) > 0.95)
+        #expect(try value(halves, at: CGPoint(x: 1196, y: 800)) < 0.1)
+    }
+
+    @Test("A range mask limits an inverted gradient to the side the gradient covers once inverted")
+    func rangeOfInvertedArea() throws {
+        var top = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.5))))
+        top.isInverted = true
+        let range = Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 100)), operation: .intersect)
+        let result = try #require(MaskStage.weights(of: Layer(name: "Ground", masks: [top, range]), measuring: gray(0.18),
+                                                    extent: CGRect(origin: .zero, size: size)))
+        #expect(!result.isInverted)
+        // Not the top, which the gradient covers before it is inverted, but the bottom.
+        #expect(abs(try value(result.image, at: CGPoint(x: 300, y: 399))) < 0.001)
+        #expect(abs(try value(result.image, at: CGPoint(x: 300, y: 10)) - 1) < 0.001)
+    }
+
+    @Test("A color range mask with no colors picked yet limits nothing")
+    func emptyColorLimit() throws {
+        let top = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.5))))
+        let empty = Mask(.color(ColorRangeMask()), operation: .intersect)
+        let extent = CGRect(origin: .zero, size: size)
+        let alone = try #require(MaskStage.weights(of: Layer(name: "Sky", masks: [top]), measuring: gray(0.18), extent: extent))
+        let limited = try #require(MaskStage.weights(of: Layer(name: "Sky", masks: [top, empty]), measuring: gray(0.18), extent: extent))
+        for y in [10.0, 200, 399] {
+            #expect(abs(try value(limited.image, at: CGPoint(x: 300, y: y)) - (try value(alone.image, at: CGPoint(x: 300, y: y)))) < 0.001)
+        }
+    }
+
+    @Test("A hidden area is left out of its layer; with every area hidden, the range mask limits nothing")
+    func hiddenAreas() throws {
+        let top = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.5))))
+        let bottom = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 1), end: CGPoint(x: 0.5, y: 0.5))))
+        let range = Mask(.luminance(LuminanceRangeMask(lower: 0, upper: 100)), operation: .intersect)
+        func weights(_ masks: [Mask]) throws -> (top: Double, bottom: Double) {
+            let result = try #require(MaskStage.weights(of: Layer(name: "Mask 1", masks: masks), measuring: gray(0.18),
+                                                        extent: CGRect(origin: .zero, size: size)))
+            return (try value(result.image, at: CGPoint(x: 300, y: 399)), try value(result.image, at: CGPoint(x: 300, y: 10)))
+        }
+        var hidden = top
+        hidden.isEnabled = false
+        // The bottom gradient alone, though it is second.
+        let one = try weights([hidden, bottom, range])
+        #expect(abs(one.top) < 0.001 && abs(one.bottom - 1) < 0.01)
+        var both = bottom
+        both.isEnabled = false
+        let none = try weights([hidden, both, range])
+        #expect(abs(none.top) < 0.001 && abs(none.bottom) < 0.001)
+        // Saved, and read back hidden; a mask saved before it could be hidden is shown.
+        let data = try JSONEncoder().encode(hidden)
+        #expect(try JSONDecoder().decode(Mask.self, from: data) == hidden)
+        let older = #"{"type": "linear", "linear": {"startX": 0.5, "startY": 0, "endX": 0.5, "endY": 0.5}}"#
+        #expect(try JSONDecoder().decode(Mask.self, from: Data(older.utf8)).isEnabled)
+    }
+
+    @Test("A layer saved before masks were combined reads as its one mask, adding, and renders as it did")
+    func layerBeforeCombinedMasks() throws {
+        let json = #"{"name": "Sky", "isEnabled": true, "mask": {"type": "linear", "isInverted": true, "linear": {"startX": 0.5, "startY": 0.25, "endX": 0.5, "endY": 0.5}}, "adjustments": {"exposure": 1}}"#
+        let layer = try JSONDecoder().decode(Layer.self, from: Data(json.utf8))
+        #expect(layer.masks.count == 1)
+        #expect(layer.masks[0].operation == .add)
+        #expect(layer.masks[0].isInverted)
+        let result = MaskStage.apply([layer], to: gray(0.18))
+        #expect(abs(try value(result, at: CGPoint(x: 300, y: 399)) - 0.18) < 0.001)
+        #expect(abs(try value(result, at: CGPoint(x: 300, y: 10)) - 0.36) < 0.001)
+    }
+
+    @Test("Combined masks and both ranges are saved and read back; the first mask stays where older versions read it")
+    func combinedRoundTrip() throws {
+        var luminance = Mask(.luminance(LuminanceRangeMask(lower: 20, upper: 70, smoothness: 10)), operation: .intersect)
+        luminance.isInverted = true
+        let color = Mask(.color(ColorRangeMask(samples: [ColorSample(red: 0.2, green: 0.4, blue: 0.1, at: CGPoint(x: 0.3, y: 0.6))],
+                                               refine: 70)), operation: .subtract)
+        let first = Mask(.radial(RadialMask(center: CGPoint(x: 0.5, y: 0.5), radiusX: 0.2, radiusY: 0.2)))
+        let layer = Layer(name: "Trees", masks: [first, luminance, color])
+        let data = try JSONEncoder().encode(layer)
+        #expect(try JSONDecoder().decode(Layer.self, from: data) == layer)
+        let saved = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect((saved["mask"] as? [String: Any])?["type"] as? String == "radial")
+        #expect((saved["addedMasks"] as? [Any])?.count == 2)
+        // Written even when empty or adding, so the sidecar doesn't keep an old value of either.
+        let single = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Layer(name: "A", mask: first)))
+            as? [String: Any])
+        #expect((single["addedMasks"] as? [Any])?.isEmpty == true)
+        #expect((single["mask"] as? [String: Any])?["operation"] as? String == "add")
+        // An operation from a newer version adds.
+        let newer = #"{"type": "luminance", "operation": "exclude", "luminance": {"lower": 10}}"#
+        let read = try JSONDecoder().decode(Mask.self, from: Data(newer.utf8))
+        #expect(read.operation == .add)
+        #expect(read.shape == .luminance(LuminanceRangeMask(lower: 10, upper: 100)))
+    }
+
+    @Test("A layer's limits are the intersected ranges after its other masks, never its first mask")
+    func layerLimits() {
+        let gradient = Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.5))))
+        let brush = Mask(.brush(BrushMask()), operation: .subtract)
+        let brightness = Mask(.luminance(LuminanceRangeMask()), operation: .intersect)
+        let color = Mask(.color(ColorRangeMask()), operation: .intersect)
+        let limited = Layer(name: "Sky", masks: [gradient, brush, brightness, color])
+        #expect(limited.limitsStart == 2)
+        #expect(Array(limited.parts) == [gradient, brush])
+        #expect(limited.limit(.luminance) == 2)
+        #expect(limited.limit(.color) == 3)
+        // A range that adds or subtracts is one of the layer's masks, not a limit.
+        let subtracted = Layer(name: "Sky", masks: [gradient, Mask(.color(ColorRangeMask()), operation: .subtract)])
+        #expect(subtracted.limitsStart == 2)
+        #expect(subtracted.limit(.color) == nil)
+        // A range on its own is the layer's mask, whatever its operation says.
+        let alone = Layer(name: "Highlights", masks: [brightness])
+        #expect(alone.parts.count == 1)
+        #expect(alone.limit(.luminance) == nil)
+    }
+
+    @Test("A picked brightness sets a luminance range around its lightness, held within 0 to 100")
+    func pickedBrightness() {
+        let middle = LuminanceRangeMask.picked(SIMD3(repeating: 0.18), smoothness: 30)
+        // Middle gray in linear light is about 57 in Oklab lightness.
+        #expect(abs((middle.lower + middle.upper) / 2 - 56.6) < 0.5)
+        #expect(abs(middle.upper - middle.lower - 20) < 0.001)
+        #expect(middle.smoothness == 30)
+        let white = LuminanceRangeMask.picked(SIMD3(repeating: 4))
+        #expect(white.upper == 100)
+        #expect(white.lower == 90)
+        let black = LuminanceRangeMask.picked(.zero)
+        #expect(black.lower == 0)
+        #expect(black.upper == 10)
     }
 
     // MARK: Helpers

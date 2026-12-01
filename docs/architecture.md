@@ -27,7 +27,7 @@ Every render starts from the original RAW file and applies the edit recipe in th
 
 1. RAW decode in linear light with `CIRAWFilter`: exposure, white balance (temperature and tint), sharpening and noise reduction (decision 0016), lens corrections, then perspective (decision 0025), then spot removal (decision 0039), then halation and bloom (decision 0028)
 2. Tone: highlights and shadows, then texture and clarity, then dehaze, then contrast, whites, blacks and the tone curve baked together into one lookup per channel
-3. Layers: each layer's adjustments, blended in by its mask, in order (decision 0040)
+3. Layers: each layer's adjustments, blended in by its masks combined, in order (decision 0040). Luminance and color ranges measure the photo as this step starts, shrunk to 400 pixels and brought back along its edges (decision 0064)
 4. Color: vibrance, saturation, selective color, black and white
 5. LUT, applied with `CIColorCubeWithColorSpace` in display-referred Rec.709/sRGB and blended by strength
 6. Quarter turns and flips, then straighten and crop

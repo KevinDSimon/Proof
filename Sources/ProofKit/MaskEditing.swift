@@ -5,8 +5,30 @@ import Foundation
 public enum MaskPart: Equatable, Sendable {
     case linearStart, linearEnd, linearTurn
     case radialWidth, radialHeight, radialTurn, radialInside
-    /// A mask's pin, by its place in the edit's layers.
-    case pin(Int)
+    /// A mask's pin.
+    case pin(MaskID)
+}
+
+/// One mask of an edit: its layer's place in the edit's layers, and its place among the layer's masks.
+public struct MaskID: Hashable, Sendable {
+    public var layer: Int
+    public var mask: Int
+
+    public init(layer: Int, mask: Int) {
+        self.layer = layer
+        self.mask = mask
+    }
+}
+
+/// One of a color range's picked colors: the mask, and the color's place in its samples.
+public struct SampleID: Hashable, Sendable {
+    public var mask: MaskID
+    public var index: Int
+
+    public init(mask: MaskID, index: Int) {
+        self.mask = mask
+        self.index = index
+    }
 }
 
 /// How far the Masks tool's pins, handles and lines reach for a press: a pointer's is a few
@@ -121,7 +143,7 @@ extension Mask {
                 }
             }
             mask.shape = .brush(brush)
-        case .subject, .unknown:
+        case .subject, .luminance, .color, .unknown:
             break
         }
         return mask
