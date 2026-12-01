@@ -119,7 +119,7 @@ struct PhoneEditor: View {
                 reopenTool()
             }
         }
-        // The curve's square graph has no room at the compact height.
+        // The curve's graph has no room at the compact height.
         .onChange(of: section) {
             if section?.needsMediumHeight == true && sheetHeight == .toolCompact { sheetHeight = .medium }
         }
@@ -413,9 +413,10 @@ private struct ToolSheet: View {
         case .whiteBalance: PhoneWhiteBalanceRow(library: library, renderer: renderer, openEyedropper: openEyedropper)
         case .colorRanges: PhoneColorRangePicker(library: library, selected: $range)
         case .lensSwitches: PhoneLensSwitches(library: library, renderer: renderer)
-        // The iPad's curve editor, with a square graph as wide as the sheet (#380). Moving it
+        // The iPad's curve editor, as wide as the sheet and short enough to show whole at the
+        // medium height (#380). Moving it
         // switches the Curve card on, as a slider switches its card on.
-        case .curve: CurveEditor(library: library, isSquare: true)
+        case .curve: CurveEditor(library: library, isPhoneSheet: true)
         }
     }
 

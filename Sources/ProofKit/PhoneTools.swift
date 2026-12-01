@@ -82,7 +82,7 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Whether choosing the segment raises a compact sheet to the medium height: the curve's
-    /// square graph fills the sheet's width, which the compact height has no room for.
+    /// graph and handles need the room under the pickers that the compact height doesn't have.
     public var needsMediumHeight: Bool { self == .curve }
 
     /// Every slider the segment can show, for Reset.
