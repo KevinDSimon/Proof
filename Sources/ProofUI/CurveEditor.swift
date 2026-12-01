@@ -174,14 +174,18 @@ public struct CurveEditor: View {
         let color = Self.color(of: channel)
         let removing = drag?.isRemoving == true
         context.stroke(path(of: curve.function(of: channel), in: size), with: .color(color), lineWidth: 1.5)
+        // Larger on the iPhone, where a finger has to find them; the ring still fits the inset.
+        let dotRadius: CGFloat = isPhoneSheet ? 6 : 4.5, ringRadius: CGFloat = isPhoneSheet ? 9 : 7.5
         for (index, point) in points.enumerated() {
             let center = position(of: point, in: size)
             // As in Lightroom: a light gray dot outlined in the curve's color.
-            let dot = Path(ellipseIn: CGRect(x: center.x - 4.5, y: center.y - 4.5, width: 9, height: 9))
+            let dot = Path(ellipseIn: CGRect(x: center.x - dotRadius, y: center.y - dotRadius,
+                                             width: 2 * dotRadius, height: 2 * dotRadius))
             context.fill(dot, with: .color(Color(white: colorScheme == .dark ? 0.62 : 0.82)))
             context.stroke(dot, with: .color(color), lineWidth: 1.5)
             if index == selected, !removing {
-                context.stroke(Path(ellipseIn: CGRect(x: center.x - 7.5, y: center.y - 7.5, width: 15, height: 15)),
+                context.stroke(Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius,
+                                                      width: 2 * ringRadius, height: 2 * ringRadius)),
                                with: .color(color), lineWidth: 1.5)
             }
         }
@@ -202,7 +206,7 @@ public struct CurveEditor: View {
     static let inset: CGFloat = 9
     static let graphHeight: CGFloat = 220
     /// On an iPhone 18 Pro, the graph and handles fit under the pickers at the sheet's medium height.
-    static let phoneGraphHeight: CGFloat = 200
+    static let phoneGraphHeight: CGFloat = 220
 
     private static func plotSize(_ size: CGSize) -> CGSize {
         CGSize(width: max(size.width - 2 * inset, 0), height: max(size.height - 2 * inset, 0))
