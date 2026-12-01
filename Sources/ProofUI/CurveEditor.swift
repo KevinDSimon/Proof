@@ -15,6 +15,9 @@ import SwiftUI
 /// they are an exception to the inspector's gray.
 public struct CurveEditor: View {
     let library: Library
+    /// A square graph as wide as the view, for the iPhone's Light sheet (#380), where points need
+    /// the room for a finger. The inspector's graph keeps a fixed height.
+    let isSquare: Bool
     @State private var channel: ToneCurve.Channel = .rgb
     @State private var selected: Int?
     @State private var drag: Drag?
@@ -55,8 +58,9 @@ public struct CurveEditor: View {
     #endif
     private static let removeDistance: CGFloat = 12
 
-    public init(library: Library) {
+    public init(library: Library, isSquare: Bool = false) {
         self.library = library
+        self.isSquare = isSquare
     }
 
     public var body: some View {
@@ -72,7 +76,8 @@ public struct CurveEditor: View {
             // the section sideways. At the small size they fit, so flexible sizing only ever
             // widens them. Its width must not be set from the graph's: the two would feed each
             // other.
-            .controlSize(.small)
+            // The iPhone sheet's width fits the regular size, which is easier to tap.
+            .controlSize(isSquare ? .regular : .small)
             .buttonSizing(.flexible)
             .frame(maxWidth: .infinity)
             // The other rows' text sits a little below the card's edge; match it.
@@ -82,9 +87,11 @@ public struct CurveEditor: View {
             VStack(spacing: 2) {
                 Canvas { context, size in draw(in: &context, size: size) }
                     // A fixed height rather than a square: a height that follows the width can
-                    // feed back into the inspector's layout and make the section jump.
+                    // feed back into the inspector's layout and make the section jump. The iPhone
+                    // sheet's width is set by the screen, so there the graph can be square.
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.graphHeight)
+                    .frame(height: isSquare ? nil : Self.graphHeight)
+                    .aspectRatio(isSquare ? 1 : nil, contentMode: .fit)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { graphFrame = $0 }
                     .contentShape(Rectangle())

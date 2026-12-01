@@ -119,6 +119,10 @@ struct PhoneEditor: View {
                 reopenTool()
             }
         }
+        // The curve's square graph has no room at the compact height.
+        .onChange(of: section) {
+            if section?.needsMediumHeight == true && sheetHeight == .toolCompact { sheetHeight = .medium }
+        }
         .onChange(of: library.isCropping) {
             if library.isCropping { tool = nil }
             // Crop opens on Straighten each time.
@@ -303,8 +307,9 @@ struct PhoneEditor: View {
 }
 
 /// One tool's sheet: its sliders, or the LUT library for Looks, under the tool's name with Reset
-/// and Close, on the tool panel's gray. Color and Finish have segments, named for the Mac's
-/// cards, above their sliders, and Reset then resets the segment shown.
+/// and Close, on the tool panel's gray. Light, Color and Finish have segments, named for the
+/// Mac's cards or, for Light, the Basic card's Tone heading and the Curve card, above their
+/// controls, and Reset then resets the segment shown.
 private struct ToolSheet: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -408,6 +413,9 @@ private struct ToolSheet: View {
         case .whiteBalance: PhoneWhiteBalanceRow(library: library, renderer: renderer, openEyedropper: openEyedropper)
         case .colorRanges: PhoneColorRangePicker(library: library, selected: $range)
         case .lensSwitches: PhoneLensSwitches(library: library, renderer: renderer)
+        // The iPad's curve editor, with a square graph as wide as the sheet (#380). Moving it
+        // switches the Curve card on, as a slider switches its card on.
+        case .curve: CurveEditor(library: library, isSquare: true)
         }
     }
 
