@@ -204,4 +204,75 @@ struct FilmEffectsTests {
             }
         }
     }
+
+    // MARK: Speed
+
+    /// A film's own grain and halation render on every slider change, so with both at full
+    /// strength a full-screen render still has to finish within one 30 fps frame. The film's
+    /// grain amount moves, which redraws the grain but reuses the decoded photo, as a drag does.
+    @Test("A film with its own grain and halation renders within one frame at full-screen size", .enabled(if: timesSamplePhoto))
+    func filmFullScreenTiming() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleDNG))
+        var recipe = EditRecipe()
+        recipe.film = Film(.kodakPortra400)
+        for target in [CGSize(width: 2880, height: 1800), CGSize(width: 3456, height: 2234)] {
+            _ = try await renderer.render(fitting: target, recipe: recipe)
+            var size = ""
+            let times = try await frameTimes(for: Array(stride(from: 20.0, through: 180, by: 20))) { value in
+                recipe.film?.grain = value
+                let photo = try await renderer.render(fitting: target, recipe: recipe)
+                size = "\(photo.texture.width)×\(photo.texture.height)"
+            }
+            Self.report("Film render fitting \(Int(target.width))×\(Int(target.height)) (\(size))", times)
+            #expect(times.first! < frameBudget)
+        }
+    }
+
+    /// Zoomed to 100%, the grain has the most grains per pixel to draw and the film still
+    /// renders the whole photo for its halation; this records a film slider change there.
+    @Test("Film render timings at 100% while a slider moves", .enabled(if: timesSamplePhoto))
+    func filmRegionTiming() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleDNG))
+        let view = CGSize(width: 2560, height: 1600)
+        let size = try await renderer.render(fitting: view).photoSize
+        let region = CGRect(x: 0.3, y: 0.3, width: view.width / size.width, height: view.height / size.height)
+        var recipe = EditRecipe()
+        recipe.film = Film(.kodakPortra400)
+        _ = try await renderer.render(region: region, scale: 1, recipe: recipe)
+        var times: [Double] = []
+        for value in stride(from: 20.0, through: 180, by: 20) {
+            recipe.film?.halation = value
+            let start = ContinuousClock.now
+            _ = try await renderer.render(region: region, scale: 1, recipe: recipe)
+            times.append((ContinuousClock.now - start) / .milliseconds(1))
+        }
+        Self.report("Film change on one region at 100%", times)
+    }
+
+    /// A full-size export with the film's own grain and halation, against `DNGTimingTests`'
+    /// export of the same photo.
+    @Test("Film export timings", .enabled(if: timesSamplePhoto))
+    func filmExportTiming() async throws {
+        let url = try #require(sampleDNG)
+        var recipe = EditRecipe()
+        recipe.film = Film(.kodakPortra400)
+        var times: [Double] = []
+        var size = ""
+        for _ in 0..<2 {
+            let renderer = try RAWRenderer()
+            let start = ContinuousClock.now
+            let image = try await renderer.export(url, recipe: recipe, lut: nil, settings: ExportSettings(format: .jpeg))
+            times.append((ContinuousClock.now - start) / .milliseconds(1))
+            size = "\(image.width)×\(image.height)"
+        }
+        Self.report("Film export render (\(size))", times)
+    }
+
+    static func report(_ label: String, _ times: [Double]) {
+        let sorted = times.sorted()
+        print("\(label): median \(String(format: "%.1f", sorted[sorted.count / 2])) ms, "
+            + "range \(String(format: "%.1f", sorted.first!))–\(String(format: "%.1f", sorted.last!)) ms")
+    }
 }
