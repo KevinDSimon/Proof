@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// Clicking or touching the graph adds a point on the curve and dragging moves it. A point is
 /// removed by dragging it off the graph, by double-clicking or double-tapping it, or by selecting
-/// it and pressing Delete. The end points can't be removed. Arrow keys nudge the selected point,
+/// it and pressing Delete. On touch, tapping a point also offers a Remove button beside it, since
+/// a double-tap and a drag off the graph can't be seen. The end points can't be removed. Arrow keys nudge the selected point,
 /// Shift for larger steps.
 /// The handles apply before the points: the graph draws the whole channel, handles and points
 /// together, and each point where it lands on that curve.
@@ -20,6 +21,8 @@ public struct CurveEditor: View {
     let isPhoneSheet: Bool
     @State private var channel: ToneCurve.Channel = .rgb
     @State private var selected: Int?
+    /// The point a tap offered to remove, on touch.
+    @State private var removalOffer: Int?
     @State private var drag: Drag?
     @State private var doublePress = DoublePress<Int>(interval: DoubleClickCheck.touch.interval)
     /// The graph's size, which the gesture needs to turn locations into curve values.
@@ -82,7 +85,7 @@ public struct CurveEditor: View {
             .frame(maxWidth: .infinity)
             // The other rows' text sits a little below the card's edge; match it.
             .padding(.top, 2)
-            .onChange(of: channel) { selected = nil }
+            .onChange(of: channel) { selected = nil; removalOffer = nil }
 
             VStack(spacing: 2) {
                 Canvas { context, size in draw(in: &context, size: size) }
@@ -101,6 +104,9 @@ public struct CurveEditor: View {
                     .accessibilityLabel("Tone curve")
                     .accessibilityValue("\(Self.title(of: channel)), \(points.count) points")
                     .accessibilityHint(Self.hint)
+                    // Over the graph, not the photo: a small, temporary control for one point.
+                    .overlay { removeButton }
+                    .onChange(of: points) { removalOffer = nil }
                 // The handles belong to the RGB curve, as in Lightroom, where the color channels
                 // show their color field instead. The space stays so the graph doesn't jump.
                 if channel == .rgb {
@@ -246,6 +252,30 @@ public struct CurveEditor: View {
             }
     }
 
+    @ViewBuilder private var removeButton: some View {
+        if let index = removalOffer, points.indices.contains(index) {
+            let center = position(of: points[index], in: Self.plotSize(canvasSize))
+            let x = center.x + Self.inset, y = center.y + Self.inset
+            Button("Remove") {
+                selected = index
+                removeSelected()
+                removalOffer = nil
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Color(white: 0.3), in: .capsule)
+            .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+            .fixedSize()
+            // Above the point, clear of the finger, or below it near the top of the graph; kept
+            // inside the graph at the sides.
+            .position(x: min(max(x, 48), max(canvasSize.width - 48, 48)), y: y < 44 ? y + 34 : y - 34)
+            .transition(.opacity)
+        }
+    }
+
     private func endDrag() {
         guard let ended = drag else { return }
         if ended.isRemoving { showsRemovalPointer(false) }
@@ -256,6 +286,11 @@ public struct CurveEditor: View {
             if doublePress.press(index) {
                 selected = index
                 removeSelected()
+            } else {
+                #if !os(macOS)
+                // The Mac has double-click and the Delete key; a pointer doesn't cover the point.
+                if CurveEditing.canRemove(at: index, in: points) { removalOffer = index }
+                #endif
             }
         } else {
             doublePress.cancel()
@@ -265,6 +300,7 @@ public struct CurveEditor: View {
 
     private func startDrag(at location: CGPoint, in size: CGSize) -> Drag {
         library.isAdjusting = true
+        removalOffer = nil
         var current = points
         let nearest = current.indices.min { distance(current[$0], location, size) < distance(current[$1], location, size) }
         if let nearest, distance(current[nearest], location, size) <= Self.hitRadius {
@@ -358,7 +394,7 @@ public struct CurveEditor: View {
     #if os(macOS)
     private static let hint = "Click to add a point and drag to move it. Drag a point off the graph or double-click it to remove it."
     #else
-    private static let hint = "Touch to add a point and drag to move it. Drag a point off the graph or double-tap it to remove it."
+    private static let hint = "Touch to add a point and drag to move it. Tap a point for Remove, or drag it off the graph or double-tap it to remove it."
     #endif
 
     static func title(of channel: ToneCurve.Channel) -> String {
