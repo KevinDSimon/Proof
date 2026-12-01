@@ -218,9 +218,11 @@ struct PhoneEditor: View {
             // Not reachable from the iPhone's interface until #288, but a keyboard's shortcuts
             // still open them, so they can be left.
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") {
+                // The filled checkmark that ends a temporary mode, as Select's does (decision 0041).
+                Button("Done", systemImage: "checkmark", role: .confirm) {
                     if library.isRemovingSpots { library.finishRemovingSpots() } else { library.finishMasking() }
                 }
+                .tint(.highlight)
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
@@ -346,12 +348,13 @@ private struct ToolSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Reset") { reset() }
+                    // Icons rather than words in the bar, as the close button is (#383).
+                    Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
                         .disabled(!canReset)
                 }
                 if tool.hasAuto {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Auto") {
+                        Button("Auto", systemImage: "wand.and.sparkles") {
                             guard let renderer else { return }
                             // The sheet has no card switches, so Auto turns Basic on, as a slider does.
                             if !library.isOn(.basic) { library.setOn(.basic, true) }

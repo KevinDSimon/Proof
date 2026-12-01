@@ -153,7 +153,7 @@ struct PhoneWhiteBalancePicker: View {
     }
 }
 
-/// The eyedropper mode's navigation bar: Cancel and a checkmark stand in for Back, Share and
+/// The eyedropper mode's navigation bar: an X and a filled checkmark stand in for Back, Share and
 /// More, as Cancel and Done do in Crop, so the mode is left only one of those two ways.
 struct PhoneWhiteBalanceToolbar: ToolbarContent {
     let library: Library
@@ -162,16 +162,17 @@ struct PhoneWhiteBalanceToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button("Cancel") {
+            Button("Cancel", systemImage: "xmark", role: .cancel) {
                 library.cancelSamplingWhiteBalance()
                 close()
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Done", systemImage: "checkmark") {
+            Button("Done", systemImage: "checkmark", role: .confirm) {
                 library.finishSamplingWhiteBalance()
                 close()
             }
+            .tint(.highlight)
             .accessibilityHint("Keeps this white balance")
         }
     }

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Crop on iPhone (#287): a mode of the editor's canvas rather than a sheet. The touch crop from
 /// #229 is on the photo; Straighten sits below it; Rotate, Flip, the aspect ratio, Perspective and
-/// Reset take the bottom toolbar's place; Cancel and Done take the navigation bar's. Perspective
+/// Reset take the bottom toolbar's place; Cancel and Done, an X and a filled checkmark (#383),
+/// take the navigation bar's. Perspective
 /// (#302) swaps Straighten for the Transform sliders, and back. Done and Cancel cover both.
 /// iPad keeps `CropInspector` in its inspector.
 struct PhoneCropToolbar: ToolbarContent {
@@ -15,10 +16,12 @@ struct PhoneCropToolbar: ToolbarContent {
     var body: some ToolbarContent {
         // Cancel and Done stand in for the rest, so the mode is left only one of two ways.
         ToolbarItem(placement: .topBarLeading) {
-            Button("Cancel") { library.cancelCropping() }
+            Button("Cancel", systemImage: "xmark", role: .cancel) { library.cancelCropping() }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Done") { library.finishCropping() }
+            // The filled checkmark that ends a temporary mode, as Select's does (decision 0041).
+            Button("Done", systemImage: "checkmark", role: .confirm) { library.finishCropping() }
+                .tint(.highlight)
         }
         ToolbarItem(placement: .bottomBar) {
             Button("Rotate", systemImage: "rotate.left") { library.rotate(clockwise: false) }
