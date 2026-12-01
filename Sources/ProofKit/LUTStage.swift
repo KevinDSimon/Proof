@@ -16,6 +16,12 @@ public struct PreparedLUT: Sendable {
     public let size: Int
     let data: Data
 
+    /// A table already in Core Image's layout, as the film tables are read.
+    init(size: Int, data: Data) {
+        self.size = size
+        self.data = data
+    }
+
     public init(_ lut: CubeLUT) {
         let size = switch lut.kind {
         case .oneDimensional: Self.oneDimensionalSize

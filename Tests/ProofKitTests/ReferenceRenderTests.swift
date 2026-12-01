@@ -46,6 +46,8 @@ struct ReferenceRenderTests {
         ("mask-luminance", maskLuminance, nil),
         ("mask-color", maskColor, nil),
         ("mask-combined", maskCombined, nil),
+        ("film", film(exposure: 0), nil),
+        ("film-overexposed", film(exposure: 3), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -124,6 +126,14 @@ struct ReferenceRenderTests {
 
     /// A LUT alone, at part strength, so a change to the cube, the color space it is applied
     /// in or the blend shows.
+    /// Portra 400 at the photo's exposure and 3 stops over, where the film's shoulder keeps the
+    /// highlights that the neutral render clips.
+    static func film(exposure: Double) -> EditRecipe {
+        var recipe = EditRecipe(film: Film(.kodakPortra400))
+        recipe.basic.exposure = exposure
+        return recipe
+    }
+
     static let look: EditRecipe = {
         var recipe = EditRecipe()
         recipe.look = Look(lut: "Reference.cube", strength: 0.6)

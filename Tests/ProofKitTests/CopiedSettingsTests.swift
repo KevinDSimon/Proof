@@ -6,6 +6,7 @@ struct CopiedSettingsTests {
     static var source: EditRecipe {
         var recipe = AdjustmentGroupTests.edited
         recipe.profile = .apple
+        recipe.film = Film(.kodakGold200)
         recipe.basic.highlights = -50
         recipe.blackAndWhite = BlackAndWhite(isOn: true, red: 20)
         recipe.lens.distortion = 12
@@ -30,6 +31,14 @@ struct CopiedSettingsTests {
     func pastesEverything() {
         let pasted = Self.target.pasting(CopiedSettings(from: Self.source, items: Set(SettingsItem.allCases)))
         #expect(pasted == Self.source)
+    }
+
+    @Test("Film is ticked by default and pastes the copied film, on the Film card")
+    func pastesFilm() {
+        #expect(SettingsItem.defaultItems.contains(.film))
+        #expect(SettingsItem.film.group == .film)
+        #expect(Self.target.pasting(CopiedSettings(from: Self.source, items: [.film])).film == Film(.kodakGold200))
+        #expect(Self.target.pasting(CopiedSettings(from: Self.source, items: [.look])).film == nil)
     }
 
     @Test("Pasting the default items leaves the target's crop, Transform and spots as they were")

@@ -17,29 +17,34 @@ struct AdjustmentGroupTests {
         recipe.curve.rgb = [CurvePoint(0, 0.1), CurvePoint(1, 1)]
         recipe.detail.sharpening = 70
         recipe.look = Look(lut: "Portra/400.cube", strength: 0.6)
+        recipe.film = Film(.kodakEktar100)
         recipe.vignette = VignetteAdjustments(amount: -40, feather: 70)
         recipe.transform = PerspectiveTransform(vertical: -20)
         return recipe
     }
 
-    @Test("Selective Color, Curve, Detail, Transform, Effects and Looks start off, unless the recipe has that adjustment")
+    @Test("Film, Selective Color, Curve, Detail, Transform, Effects and Looks start off, unless the recipe has that adjustment")
     func initiallyOff() {
-        #expect(AdjustmentGroup.initiallyOff(for: nil) == [.selectiveColor, .curve, .detail, .transform, .effects, .look])
-        #expect(AdjustmentGroup.initiallyOff(for: EditRecipe()) == [.selectiveColor, .curve, .detail, .transform, .effects, .look])
+        #expect(AdjustmentGroup.initiallyOff(for: nil) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])
+        #expect(AdjustmentGroup.initiallyOff(for: EditRecipe()) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])
         #expect(AdjustmentGroup.initiallyOff(for: Self.edited).isEmpty)
         var lookOnly = EditRecipe()
         lookOnly.look = Look(lut: "Mono.cube")
-        #expect(AdjustmentGroup.initiallyOff(for: lookOnly) == [.selectiveColor, .curve, .detail, .transform, .effects])
+        #expect(AdjustmentGroup.initiallyOff(for: lookOnly) == [.film, .selectiveColor, .curve, .detail, .transform, .effects])
+        var filmOnly = EditRecipe()
+        filmOnly.film = Film(.kodakPortra400)
+        #expect(AdjustmentGroup.initiallyOff(for: filmOnly) == [.selectiveColor, .curve, .detail, .transform, .effects, .look])
+        #expect(filmOnly.without([.film]).isNeutral && filmOnly.without([.look]).film == Film(.kodakPortra400))
         var vignetteOnly = EditRecipe()
         vignetteOnly.vignette.amount = 25
-        #expect(AdjustmentGroup.initiallyOff(for: vignetteOnly) == [.selectiveColor, .curve, .detail, .transform, .look])
+        #expect(AdjustmentGroup.initiallyOff(for: vignetteOnly) == [.film, .selectiveColor, .curve, .detail, .transform, .look])
         var selectiveOnly = EditRecipe()
         selectiveOnly.selectiveColor[.green] = ColorRangeAdjustment(hue: 20)
-        #expect(AdjustmentGroup.initiallyOff(for: selectiveOnly) == [.curve, .detail, .transform, .effects, .look])
+        #expect(AdjustmentGroup.initiallyOff(for: selectiveOnly) == [.film, .curve, .detail, .transform, .effects, .look])
         #expect(selectiveOnly.without([.selectiveColor]).selectiveColor.isNeutral)
         var grayOnly = EditRecipe()
         grayOnly.blackAndWhite = BlackAndWhite(isOn: true, red: 40)
-        #expect(AdjustmentGroup.initiallyOff(for: grayOnly) == [.selectiveColor, .curve, .detail, .transform, .effects, .look])
+        #expect(AdjustmentGroup.initiallyOff(for: grayOnly) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])
         #expect(grayOnly.without([.basic]).blackAndWhite == BlackAndWhite(isOn: false, red: 40))
         #expect(grayOnly.without([.basic]).isNeutral)
     }

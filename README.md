@@ -38,6 +38,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 
 **Looks and effects**
 
+- Film stocks (Kodak Portra 160 and 400, Ektar 100, Gold 200, Fujifilm X-TRA 400) simulated by spektrafilm, where exposure changes the look as it does on film
 - Import `.cube` LUT files into a library, preview them on the photo and set their strength
 - Vignette, film grain, halation and bloom
 
@@ -88,7 +89,12 @@ swift test
 | `docs/` | Architecture, the edit file format, releasing, the roadmap and decision records |
 | `scripts/release.sh` | Builds a signed, notarized `.dmg` for a release |
 | `scripts/testflight.sh` | Builds the iPad and iPhone app and uploads it to App Store Connect for TestFlight |
+| `scripts/bake-film-tables.sh` | Rebakes the film stocks' tables from spektrafilm |
 
 ## Contributing
 
 Work is tracked in [GitHub Issues](https://github.com/KevinDSimon/Proof/issues), grouped into milestones. Each change goes through a pull request that closes its issue. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the full tests and what a pull request needs.
+
+## Credits
+
+Film modeling powered by [spektrafilm](https://github.com/andreavolpato/spektrafilm). The film tables in `Sources/ProofKit/Films` are derived from [spektrafilm](https://github.com/andreavolpato/spektrafilm) by Andrea Volpato, licensed CC BY-SA 4.0, and converted to Proof's table format by the Proof project (see `docs/decisions/0065-film-stage.md`).

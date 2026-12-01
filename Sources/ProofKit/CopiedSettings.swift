@@ -2,6 +2,7 @@
 /// or a card with one control. The sheet groups them by card, with Profile, Crop, Spot Removal and Masks on their own.
 public enum SettingsItem: String, CaseIterable, Codable, Hashable, Sendable {
     case profile
+    case film
     case whiteBalance
     case exposure, contrast, highlights, shadows, whites, blacks,
          texture, clarity, dehaze, treatment, vibrance, saturation
@@ -27,6 +28,7 @@ public enum SettingsItem: String, CaseIterable, Codable, Hashable, Sendable {
     /// Masks, which their tools show.
     public var group: AdjustmentGroup? {
         switch self {
+        case .film: .film
         case .whiteBalance: .whiteBalance
         case .exposure, .contrast, .highlights, .shadows, .whites, .blacks,
              .texture, .clarity, .dehaze, .treatment, .vibrance, .saturation: .basic
@@ -50,7 +52,7 @@ public enum SettingsItem: String, CaseIterable, Codable, Hashable, Sendable {
     /// Spot Removal and Masks, tools rather than cards, beside Transform. The Mac lays them out in
     /// columns and iOS in one list.
     public static let sheetGroups: [AdjustmentGroup?] = [
-        .look, .whiteBalance, .basic, .curve, .selectiveColor, .detail, .lens, .transform, nil, .effects,
+        .film, .look, .whiteBalance, .basic, .curve, .selectiveColor, .detail, .lens, .transform, nil, .effects,
     ]
 
     /// The items of one of the sheet's groups: a card's, or the tools' for `nil`.
@@ -85,6 +87,7 @@ extension EditRecipe {
             // Ticked by default: white balance values mean different colors under each profile.
             // A photo without the choice ignores it.
             case .profile: recipe.profile = source.profile
+            case .film: recipe.film = source.film
             case .whiteBalance:
                 recipe.basic.whiteBalance = source.basic.whiteBalance
                 recipe.basic.temperature = source.basic.temperature

@@ -6,13 +6,16 @@ import Foundation
 public struct EditRecipe: Codable, Equatable, Sendable {
     public static let currentFormatVersion = 3
     /// 2 added `profile`. Edits saved at 1 were decoded with Core Image's default profile, so
-    /// they read as `apple` and render as they did.
-    public static let currentProcessVersion = 2
+    /// they read as `apple` and render as they did. 3 added `film`; edits saved before it have
+    /// none and render as they did.
+    public static let currentProcessVersion = 3
 
     public var formatVersion: Int
     public var processVersion: Int
     /// The color profile the photo is decoded with, where it offers a choice (see `CameraProfiles`).
     public var profile: CameraProfile
+    /// The film stock and spektrafilm version the film stage simulates, `nil` for none (decision 0065).
+    public var film: Film?
     public var basic: BasicAdjustments
     public var curve: ToneCurve
     public var selectiveColor: SelectiveColor
@@ -36,11 +39,12 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var maskOverlay: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case formatVersion, processVersion, profile, basic, curve, selectiveColor, blackAndWhite, detail, look, vignette, grain, halation, bloom, lens, transform, crop, spots, layers, switchedOff
+        case formatVersion, processVersion, profile, film, basic, curve, selectiveColor, blackAndWhite, detail, look, vignette, grain, halation, bloom, lens, transform, crop, spots, layers, switchedOff
     }
 
     public init(
         profile: CameraProfile = .embedded,
+        film: Film? = nil,
         basic: BasicAdjustments = BasicAdjustments(),
         curve: ToneCurve = ToneCurve(),
         selectiveColor: SelectiveColor = SelectiveColor(),
@@ -60,6 +64,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         formatVersion = Self.currentFormatVersion
         processVersion = Self.currentProcessVersion
         self.profile = profile
+        self.film = film
         self.basic = basic
         self.curve = curve
         self.selectiveColor = selectiveColor
@@ -83,6 +88,8 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         processVersion = try c.decodeIfPresent(Int.self, forKey: .processVersion) ?? Self.currentProcessVersion
         // Edits saved before process version 2 always used Core Image's default profile.
         profile = try c.decodeIfPresent(CameraProfile.self, forKey: .profile) ?? (processVersion < 2 ? .apple : .embedded)
+        // Edits saved before the film stage have no film.
+        film = try c.decodeIfPresent(Film.self, forKey: .film)
         basic = try c.decodeIfPresent(BasicAdjustments.self, forKey: .basic) ?? BasicAdjustments()
         curve = try c.decodeIfPresent(ToneCurve.self, forKey: .curve) ?? ToneCurve()
         // Edits saved before Selective Color have none.
@@ -118,13 +125,14 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         formatVersion = Self.currentFormatVersion
     }
 
-    /// Writes `look` and `crop` as `null` when there are none, so saving over a sidecar that had
+    /// Writes `film`, `look` and `crop` as `null` when there are none, so saving over a sidecar that had
     /// one replaces it instead of keeping the old value (see `Sidecar`).
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(formatVersion, forKey: .formatVersion)
         try c.encode(processVersion, forKey: .processVersion)
         try c.encode(profile, forKey: .profile)
+        try c.encode(film, forKey: .film)
         try c.encode(basic, forKey: .basic)
         try c.encode(curve, forKey: .curve)
         try c.encode(selectiveColor, forKey: .selectiveColor)
@@ -148,7 +156,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// profile does, since for a photo that offers a choice it isn't where the photo starts. A
     /// switched-off card counts only where it changes the render, as Lens Corrections does.
     public var isNeutral: Bool {
-        !switchedOff.contains { rendersDifferently(without: $0) } && profile == .embedded && basic.isNeutral && curve == ToneCurve() && selectiveColor.isNeutral && blackAndWhite.isNeutral && detail.isNeutral && look == nil && vignette.isNeutral && grain.isNeutral && halation.isNeutral && bloom.isNeutral && lens.isNeutral && transform.isNeutral && (crop?.isIdentity ?? true) && spots.isEmpty && layers.isEmpty
+        !switchedOff.contains { rendersDifferently(without: $0) } && profile == .embedded && film == nil && basic.isNeutral && curve == ToneCurve() && selectiveColor.isNeutral && blackAndWhite.isNeutral && detail.isNeutral && look == nil && vignette.isNeutral && grain.isNeutral && halation.isNeutral && bloom.isNeutral && lens.isNeutral && transform.isNeutral && (crop?.isIdentity ?? true) && spots.isEmpty && layers.isEmpty
     }
 
     /// The photo without its adjustments, for Show Original: the profile, lens corrections, the

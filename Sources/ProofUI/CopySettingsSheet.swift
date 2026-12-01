@@ -156,6 +156,7 @@ public struct CopySettingsSheet: View {
         case .halation: "Halation"
         case .bloom: "Bloom"
         case .look: "Look"
+        case .film: "Film"
         }
     }
 }

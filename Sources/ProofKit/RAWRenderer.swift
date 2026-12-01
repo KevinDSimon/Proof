@@ -837,9 +837,12 @@ public actor RAWRenderer {
         // Then halation and bloom, light spreading from the highlights as it reached the film,
         // over the whole photo so light from outside the crop still spreads into it.
         let glowing = Glow.apply(halation: recipe.halation, bloom: recipe.bloom, to: decoded)
+        // Then the film, which sees the light as exposed, halation included, and prints it to
+        // the paper's range (decision 0065).
+        let filmed = FilmStage.apply(recipe.film, to: glowing)
         // 2. Tone: highlights and shadows first, then texture and clarity, then dehaze, then
         // contrast, whites, blacks and the tone curve as one lookup.
-        let shaded = HighlightsShadows.apply(to: glowing, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows)
+        let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows)
         let detailed = TextureClarity.apply(to: shaded, texture: recipe.basic.texture, clarity: recipe.basic.clarity)
         let dehazed = Dehaze.apply(to: detailed, amount: recipe.basic.dehaze)
         let toned = ToneLookup(contrast: recipe.basic.contrast, whites: recipe.basic.whites, blacks: recipe.basic.blacks,

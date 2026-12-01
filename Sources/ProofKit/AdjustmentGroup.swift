@@ -1,11 +1,12 @@
 /// A group of adjustments that the inspector shows on one card with its own switch. The raw
 /// values are saved in `EditRecipe.switchedOff`.
 public enum AdjustmentGroup: String, Hashable, Sendable, CaseIterable {
-    case whiteBalance, basic, selectiveColor, curve, detail, lens, transform, effects, look
+    case film, whiteBalance, basic, selectiveColor, curve, detail, lens, transform, effects, look
 
     /// The inspector card's title.
     public var title: String {
         switch self {
+        case .film: "Film"
         case .whiteBalance: "White Balance"
         case .basic: "Basic"
         case .curve: "Curve"
@@ -19,9 +20,9 @@ public enum AdjustmentGroup: String, Hashable, Sendable, CaseIterable {
     }
 
     /// The groups whose switches start off when `recipe` opens, besides those it switched off:
-    /// Selective Color, Curve, Detail, Transform, Effects and Looks, so their controls stay closed,
-    /// unless the recipe has a selective color adjustment, a curve, changed detail, a perspective
-    /// correction, an effect or a look. Detail is judged at 100% zoom, so most photos never need it
+    /// Film, Selective Color, Curve, Detail, Transform, Effects and Looks, so their controls stay
+    /// closed, unless the recipe has a film, a selective color adjustment, a curve, changed detail,
+    /// a perspective correction, an effect or a look. Detail is judged at 100% zoom, so most photos never need it
     /// open. These are at their defaults, so their switches change nothing that renders.
     public static func initiallyOff(for recipe: EditRecipe?) -> Set<AdjustmentGroup> {
         var off: Set<AdjustmentGroup> = []
@@ -31,6 +32,7 @@ public enum AdjustmentGroup: String, Hashable, Sendable, CaseIterable {
         if recipe?.transform.isNeutral ?? true { off.insert(.transform) }
         if recipe?.hasNoEffects ?? true { off.insert(.effects) }
         if recipe?.look == nil { off.insert(.look) }
+        if recipe?.film == nil { off.insert(.film) }
         return off
     }
 }
@@ -52,6 +54,7 @@ extension EditRecipe {
     /// are off. `switchedOff` is left as it is.
     public func without(_ groups: Set<AdjustmentGroup>) -> EditRecipe {
         var recipe = self
+        if groups.contains(.film) { recipe.film = nil }
         if groups.contains(.whiteBalance) { recipe.basic.resetWhiteBalance() }
         if groups.contains(.basic) {
             recipe.basic.exposure = 0

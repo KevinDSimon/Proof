@@ -77,6 +77,8 @@ public struct AdjustmentsInspector: View {
                 ProfileRow(library: library)
             }
             InfoCard(library: library)
+            // Film first among the edits, as the stage the others build on (decision 0065).
+            FilmCard(library: library)
             // Looks next, as Lightroom's Profile: a look is where an edit starts (decision 0034).
             LookSection(library: library)
             InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance),

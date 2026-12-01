@@ -85,10 +85,10 @@ struct CameraProfileTests {
 
     // MARK: Recipe
 
-    @Test("A new edit starts with the embedded profile at process version 2")
+    @Test("A new edit starts with the embedded profile at the current process version")
     func newEditIsEmbedded() throws {
         let recipe = EditRecipe()
-        #expect(recipe.profile == .embedded && recipe.processVersion == 2)
+        #expect(recipe.profile == .embedded && recipe.processVersion == EditRecipe.currentProcessVersion)
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(recipe)) as? [String: Any]
         #expect(object?["profile"] as? String == "embedded")
     }
