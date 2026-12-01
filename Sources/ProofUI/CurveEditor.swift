@@ -16,8 +16,9 @@ import SwiftUI
 /// they are an exception to the inspector's gray.
 public struct CurveEditor: View {
     let library: Library
-    /// For the iPhone's Light sheet (#380): a regular-size channel picker for a finger, and a
-    /// graph short enough that it and the handles show whole at the sheet's medium height.
+    /// For the iPhone's Light sheet (#380): a regular-size channel picker for a finger, larger
+    /// points, no black, midtone and white handles, and a graph short enough to show whole at the
+    /// sheet's medium height.
     let isPhoneSheet: Bool
     @State private var channel: ToneCurve.Channel = .rgb
     @State private var selected: Int?
@@ -67,7 +68,9 @@ public struct CurveEditor: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // More room under the channels on the iPhone, where the regular-size picker sits close
+        // to the top of the graph otherwise.
+        VStack(alignment: .leading, spacing: isPhoneSheet ? 18 : 6) {
             Picker("Channel", selection: $channel) {
                 ForEach(ToneCurve.Channel.allCases, id: \.self) { Text(Self.title(of: $0)) }
             }
@@ -108,8 +111,12 @@ public struct CurveEditor: View {
                     .overlay { removeButton }
                     .onChange(of: points) { removalOffer = nil }
                 // The handles belong to the RGB curve, as in Lightroom, where the color channels
-                // show their color field instead. The space stays so the graph doesn't jump.
-                if channel == .rgb {
+                // show their color field instead. The space stays so the graph doesn't jump. The
+                // iPhone leaves them out (#380): its quick edits use points, and handles set on the
+                // Mac still render and reset with the curve.
+                if isPhoneSheet {
+                    EmptyView()
+                } else if channel == .rgb {
                     LevelsTrack(library: library, channel: .rgb, color: Self.color(of: .rgb))
                 } else {
                     Color.clear.frame(height: LevelsTrack.height)
@@ -205,7 +212,7 @@ public struct CurveEditor: View {
     /// Room around the plot so a point at a corner, and its selection ring, isn't cut off.
     static let inset: CGFloat = 9
     static let graphHeight: CGFloat = 220
-    /// On an iPhone 18 Pro, the graph and handles fit under the pickers at the sheet's medium height.
+    /// On an iPhone 18 Pro, the graph fits under the pickers at the sheet's medium height.
     static let phoneGraphHeight: CGFloat = 220
 
     private static func plotSize(_ size: CGSize) -> CGSize {
