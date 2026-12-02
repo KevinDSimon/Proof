@@ -2,9 +2,10 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// Edit on iPhone (decision 0054): the photo with five tools in the bottom toolbar. Looks, Light,
-/// Color and Finish each open a sheet of a few sliders with a compact and a medium height, and the
-/// photo resizes to stay whole above it. Crop turns the canvas into a crop mode (`PhoneCropToolbar`).
+/// Edit on iPhone (decisions 0054 and 0067): the photo with Film, Fine-tune and Crop in the bottom
+/// toolbar. It opens on the Film sheet, where most photos are done. Fine-tune is a menu of Light,
+/// Color, Finish and Looks. Each sheet has a compact and a medium height, and the photo resizes to
+/// stay whole above it. Crop turns the canvas into a crop mode (`PhoneCropToolbar`).
 /// Undo, History, Copy and Paste, Compare, the histogram and Reset are in the More menu. It is
 /// pushed from the Edit button of the photo selected in the grid (#292), and Back returns there.
 /// Turned to landscape, it shows only the photo, and turning back brings the tool and its sheet
@@ -79,7 +80,7 @@ struct PhoneEditor: View {
                 // Opaque rather than glass. The tool sheets are a step lighter than the canvas; the
                 // touch tools' panels keep the iPad inspector's colors, cards on the canvas gray.
                 .presentationBackground(isInTool ? Color.interfaceBackground : Color.toolPanel)
-                .presentationDetents(sheetHeights, selection: $sheetHeight)
+                .presentationDetents(tool == .film ? [.filmCompact, .medium] : sheetHeights, selection: $sheetHeight)
                 .presentationBackgroundInteraction(.enabled)
                 .presentationContentInteraction(.scrolls)
                 // The touch tools' controls are only here, so their sheet stays up until Done.
@@ -129,6 +130,8 @@ struct PhoneEditor: View {
             isPerspective = false
         }
         .toolbar { toolbar }
+        // Editing starts on the film and exposure (decision 0067).
+        .onAppear { if tool == nil && isEditable { open(.film) } }
     }
 
     // MARK: Sheets
@@ -236,15 +239,27 @@ struct PhoneEditor: View {
                 .disabled(!isEditable || library.exports.isVisible)
             }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
-            // Five buttons of their own, each on its own glass, rather than one grouped control.
-            ForEach(Array(PhoneTool.allCases.enumerated()), id: \.element) { index, tool in
-                if index > 0 { ToolbarSpacer(.flexible, placement: .bottomBar) }
-                ToolbarItem(placement: .bottomBar) {
-                    Button(tool.title, systemImage: tool.systemImage) { open(tool) }
-                        .disabled(!isEditable || library.selectedEdit == nil)
+            // Three buttons of their own, each on its own glass, rather than one grouped control.
+            ToolbarItem(placement: .bottomBar) { toolButton(.film) }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Menu {
+                    ForEach(PhoneTool.fineTune) { tool in
+                        Button(tool.title, systemImage: tool.systemImage) { open(tool) }
+                    }
+                } label: {
+                    Label("Fine-tune", systemImage: "slider.horizontal.3")
                 }
+                .disabled(!isEditable || library.selectedEdit == nil)
             }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { toolButton(.crop) }
         }
+    }
+
+    private func toolButton(_ tool: PhoneTool) -> some View {
+        Button(tool.title, systemImage: tool.systemImage) { open(tool) }
+            .disabled(!isEditable || library.selectedEdit == nil)
     }
 
     private var moreMenu: some View {
@@ -293,7 +308,7 @@ struct PhoneEditor: View {
         if tool.hasSheet {
             // Color and Finish open taller, since their segments and top rows leave no room for
             // a slider at the compact height.
-            sheetHeight = tool.opensAtMediumHeight ? .medium : .toolCompact
+            sheetHeight = tool == .film ? .filmCompact : tool.opensAtMediumHeight ? .medium : .toolCompact
             // Each tool starts at its first segment.
             section = tool.sections.first
             range = .red
@@ -308,10 +323,10 @@ struct PhoneEditor: View {
     private var isEditable: Bool { photo?.isEditable != false }
 }
 
-/// One tool's sheet: its sliders, or the LUT library for Looks, under the tool's name with Reset
-/// and Close, on the tool panel's gray. Light, Color and Finish have segments, named for the
-/// Mac's cards or, for Light, the Basic card's Tone heading and the Curve card, above their
-/// controls, and Reset then resets the segment shown.
+/// One tool's sheet: its sliders, the stocks above them for Film, or the LUT library for Looks,
+/// under the tool's name with Reset and Close, on the tool panel's gray. Light, Color and Finish
+/// have segments, named for the Mac's cards or, for Light, the Basic card's Tone heading and the
+/// Curve card, above their controls, and Reset then resets the segment shown.
 private struct ToolSheet: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -328,6 +343,8 @@ private struct ToolSheet: View {
                 Group {
                     if tool == .looks {
                         LookSection(library: library, isCard: false)
+                    } else if tool == .film {
+                        PhoneFilmControls(library: library)
                     } else if let section {
                         VStack(alignment: .leading, spacing: 14) {
                             Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
@@ -458,5 +475,17 @@ private extension PresentationDetent {
 private struct ToolCompactDetent: CustomPresentationDetent {
     static func height(in context: Context) -> CGFloat? {
         PresentationDetent.scaledHeight(212, in: context)
+    }
+}
+
+private extension PresentationDetent {
+    /// The Film sheet's compact height: its title, the stocks and Exposure, so a film and its
+    /// exposure are set without raising the sheet.
+    static let filmCompact = PresentationDetent.custom(FilmCompactDetent.self)
+}
+
+private struct FilmCompactDetent: CustomPresentationDetent {
+    static func height(in context: Context) -> CGFloat? {
+        PresentationDetent.scaledHeight(300, in: context)
     }
 }

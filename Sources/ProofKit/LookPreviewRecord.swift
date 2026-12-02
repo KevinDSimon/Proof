@@ -19,15 +19,15 @@ public struct LookPreviewTarget: Equatable, Sendable {
     }
 }
 
-/// The target the Looks previews were last made for, so they're made once for each target and
-/// made again after a render that failed.
-public struct LookPreviewRecord: Sendable {
-    public private(set) var target: LookPreviewTarget?
+/// The target the Looks or Film previews were last made for, so they're made once for each target
+/// and made again after a render that failed.
+public struct PreviewRecord<Target: Equatable & Sendable>: Sendable {
+    public private(set) var target: Target?
 
     public init() {}
 
     /// Whether previews of `target` need to be made, recording it as made when they do.
-    public mutating func begin(_ target: LookPreviewTarget, force: Bool = false) -> Bool {
+    public mutating func begin(_ target: Target, force: Bool = false) -> Bool {
         guard force || self.target != target else { return false }
         self.target = target
         return true
@@ -35,7 +35,9 @@ public struct LookPreviewRecord: Sendable {
 
     /// Forgets `target` after its render failed, so the next request for it makes the previews.
     /// A later target that has replaced it is kept.
-    public mutating func failed(_ target: LookPreviewTarget) {
+    public mutating func failed(_ target: Target) {
         if self.target == target { self.target = nil }
     }
 }
+
+public typealias LookPreviewRecord = PreviewRecord<LookPreviewTarget>
