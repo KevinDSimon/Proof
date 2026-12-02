@@ -34,6 +34,43 @@ struct FilmPreviewTests {
         #expect(FilmPreviewTarget(url: url, recipe: other) != target)
     }
 
+    @Test("The inspector opens on Film for a photo with no edits or with a film, and on Fine-tune for one edited without a film")
+    func openingSegment() {
+        #expect(InspectorSegment.opening(for: EditRecipe()) == .film)
+        var edited = EditRecipe()
+        edited.basic.contrast = 20
+        #expect(InspectorSegment.opening(for: edited) == .fineTune)
+        var filmed = edited
+        filmed.film = Film(.kodakPortra400)
+        #expect(InspectorSegment.opening(for: filmed) == .film)
+        // The crop a camera saved in the file isn't an edit.
+        var camera = EditRecipe()
+        camera.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        #expect(InspectorSegment.opening(for: camera, unedited: camera) == .film)
+        #expect(InspectorSegment.opening(for: camera) == .fineTune)
+    }
+
+    @Test("Exposure in the Film and Fine-tune segments is one value, Basic's")
+    func exposureInBothSegments() {
+        var recipe = EditRecipe()
+        recipe[keyPath: InspectorSegment.exposure] = 0.7
+        #expect(recipe.basic.exposure == 0.7)
+        recipe.basic.exposure = -1.2
+        #expect(recipe[keyPath: InspectorSegment.exposure] == -1.2)
+    }
+
+    @Test("The film picker previews only the shown group, and every group it shows has stocks")
+    func previewsOfShownGroup() {
+        #expect(FilmStock.Group.shown.allSatisfy { !$0.stocks.isEmpty })
+        #expect(FilmStock.Group.shown.flatMap(\.stocks).sorted { $0.rawValue < $1.rawValue }
+                    == FilmStock.all.sorted { $0.rawValue < $1.rawValue })
+        let url = URL(fileURLWithPath: "/photo.dng")
+        let color = FilmPreviewTarget(url: url, recipe: EditRecipe(), stocks: FilmStock.Group.color.stocks)
+        #expect(color.stocks.allSatisfy { $0.group == .color })
+        // Another group is another set of previews to make.
+        #expect(FilmPreviewTarget(url: url, recipe: EditRecipe(), stocks: [.kodakPortra400]) != color)
+    }
+
     /// Runs only with `PROOF_SAMPLE_DNG`, like the other tests of real photos.
     @Test("Film previews decoded once match thumbnails rendered one at a time", .enabled(if: sampleDNG != nil))
     func previewsMatchThumbnails() async throws {

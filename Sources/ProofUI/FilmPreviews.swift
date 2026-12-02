@@ -4,7 +4,7 @@ import Observation
 import ProofKit
 
 /// Small previews of the photo in Edit on each film stock and on none, for the iPhone's Film
-/// sheet (#388). Each is a render of the edit with that stock in place of its film, since the
+/// sheet (#388) and the Mac and iPad film picker (#402). Each is a render of the edit with that stock in place of its film, since the
 /// film stage sits in the middle of the pipeline, before tone, and can't be added to a finished
 /// preview as a look can. The file is decoded once for all of them. They're kept until the photo or the rest of its edit changes; choosing
 /// another stock keeps them.
@@ -35,7 +35,7 @@ public final class FilmPreviews {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             guard let renderer else { return }
             let lut: PreparedLUT? = if let look = target.recipe.look { await LUTLibrary.shared.lut(named: look.lut) } else { nil }
-            let stocks = [nil] + FilmStock.all.map(Optional.some)
+            let stocks = [nil] + target.stocks.map(Optional.some)
             // One decode for all of them: they differ only in the film, after it.
             let images = try? await renderer.thumbnails(of: target.url, recipes: stocks.map(target.recipe(for:)), lut: lut,
                                                         maxPixelSize: Self.previewSize)
@@ -45,7 +45,8 @@ public final class FilmPreviews {
                 previewed.failed(target)
                 return
             }
-            self.images = Dictionary(uniqueKeysWithValues: zip(stocks, images))
+            // Merged, so a group shown before keeps its previews while another group's are made.
+            self.images.merge(zip(stocks, images)) { $1 }
         }
     }
 }

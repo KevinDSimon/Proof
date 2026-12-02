@@ -18,6 +18,29 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     /// The stocks the Film menu lists, in its order. Each has a table at `Film.currentVersion`.
     public static let all: [FilmStock] = [.kodakPortra160, .kodakPortra400, .kodakEktar100, .kodakGold200, .fujifilmXtra400]
 
+    /// The kinds of stock the Mac and iPad film picker shows one at a time (#402).
+    public enum Group: String, CaseIterable, Sendable {
+        case color, cine, slide, blackAndWhite
+
+        public var title: String {
+            switch self {
+            case .color: "Color"
+            case .cine: "Cine"
+            case .slide: "Slide"
+            case .blackAndWhite: "Black & White"
+            }
+        }
+
+        /// The group's stocks, in the order of `FilmStock.all`.
+        public var stocks: [FilmStock] { FilmStock.all.filter { $0.group == self } }
+
+        /// The groups that have stocks, in order. The picker leaves out the others.
+        public static var shown: [Group] { allCases.filter { !$0.stocks.isEmpty } }
+    }
+
+    /// The stock's group. Every stock so far is a color negative; #393 and #394 add the others.
+    public var group: Group { .color }
+
     /// The menu's name for the stock, or its saved name for one this version doesn't know.
     public var name: String {
         switch self {

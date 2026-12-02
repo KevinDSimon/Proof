@@ -19,9 +19,13 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     /// A photo still downloading usually can't be read yet, so the end of its download is a new
     /// target and the previews are made again.
     public var isDownloading: Bool
+    /// The stocks to preview, besides None: every one on iPhone, the shown group's on the Mac and
+    /// iPad, so the other groups' previews aren't made until they're shown.
+    public var stocks: [FilmStock]
 
-    public init(url: URL, recipe: EditRecipe, isDownloading: Bool = false) {
+    public init(url: URL, recipe: EditRecipe, isDownloading: Bool = false, stocks: [FilmStock] = FilmStock.all) {
         self.url = url
+        self.stocks = stocks
         var recipe = recipe
         grain = recipe.film?.grain
         halation = recipe.film?.halation
@@ -38,6 +42,29 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         recipe.film = stock.map { Film($0, grain: grain ?? 100, halation: halation ?? 100) }
         return recipe
     }
+}
+
+/// The two parts of the Mac and iPad inspector (decision 0067): Film, with the stock picker,
+/// Exposure and the film's own grain and halation, and Fine-tune, with every other card.
+public enum InspectorSegment: String, CaseIterable, Sendable {
+    case film, fineTune
+
+    public var title: String {
+        switch self {
+        case .film: "Film"
+        case .fineTune: "Fine-tune"
+        }
+    }
+
+    /// The segment the inspector opens on for a photo whose edit is `recipe`: Film for a photo with
+    /// no edits or with a film, and Fine-tune for one edited without a film. `unedited` is the
+    /// photo's edit before any change, such as the crop its camera saved.
+    public static func opening(for recipe: EditRecipe, unedited: EditRecipe = EditRecipe()) -> InspectorSegment {
+        recipe.film != nil || recipe == unedited || recipe.isNeutral ? .film : .fineTune
+    }
+
+    /// The setting Exposure changes, in either segment: one value, shown in both.
+    public static var exposure: WritableKeyPath<EditRecipe, Double> & Sendable { \.basic.exposure }
 }
 
 public typealias FilmPreviewRecord = PreviewRecord<FilmPreviewTarget>

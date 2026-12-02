@@ -1,29 +1,42 @@
 import ProofKit
 import SwiftUI
 
-/// The Film card: a pop-up of the stocks the film stage simulates, None to start (decision 0065).
-/// Choosing a stock switches the card on, so the choice shows, and takes the current spektrafilm
-/// version; the stock already chosen keeps the version it was saved with. On iPhone the Film
-/// sheet takes its place (decision 0067).
+/// The Film card, the inspector's Film segment (decision 0067): the stocks the film stage
+/// simulates as previews of the photo, None first, then Exposure, and with a film chosen, how much
+/// of the stock's own grain and halation it forms, 100% to start (decision 0066). A segmented
+/// control above the previews shows one group of stocks at a time, so only that group's previews
+/// are made; it is left out while only one group has stocks. Choosing a stock switches the card
+/// on, so the choice shows, and takes the current spektrafilm version; the stock already chosen
+/// keeps the version it was saved with. On iPhone the Film sheet takes its place.
 ///
-/// Below the pop-up, Grain and Halation set how much of the stock's own grain and halation the
-/// film forms, 100% to start (decision 0066). They replace the Effects card's Grain and
-/// Halation while a film is chosen.
+/// The film's Grain and Halation replace the Effects card's while a film is chosen.
 struct FilmCard: View {
     let library: Library
+    /// The group of stocks shown; `nil` shows the chosen stock's. Back to `nil` for each photo.
+    @State private var chosenGroup: FilmStock.Group?
+    @FocusState private var isGridFocused: Bool
 
     var body: some View {
         let film = library.selectedEdit?.recipe.film
-        InspectorCard(title: AdjustmentGroup.film.title, isOn: library.isOnBinding(.film), canReset: film != nil,
-                      reset: { library.changeEdit { $0.film = nil } }) {
-            PopUpMenu(title: film?.stock.name ?? "None",
-                      items: [.action("None", isChecked: film == nil) { choose(nil) }, .separator]
-                          + FilmStock.all.map { stock in
-                              .action(stock.name, isChecked: stock == film?.stock) { choose(stock) }
-                          })
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Film")
-                .help("The film stock the photo is printed as")
+        InspectorCard(title: AdjustmentGroup.film.title, isOn: library.isOnBinding(.film),
+                      canReset: film != nil || exposure != 0,
+                      reset: {
+                          library.changeEdit(label: "Reset Film") {
+                              $0.film = nil
+                              $0[keyPath: InspectorSegment.exposure] = 0
+                          }
+                      }) {
+            if FilmStock.Group.shown.count > 1 {
+                Picker("Film Group", selection: Binding(get: { group }, set: { chosenGroup = $0 })) {
+                    ForEach(FilmStock.Group.shown, id: \.self) { group in
+                        Text(group.title).tag(group)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            grid
+            ExposureSlider(library: library)
             if film?.formsGrain == true {
                 amountSlider("Grain", \.grain, help: "How much of the stock's own grain the film forms")
             }
@@ -33,14 +46,66 @@ struct FilmCard: View {
             }
         }
         .disabled(library.selectedEdit == nil)
+        .onChange(of: library.browse.selectedPhoto) { chosenGroup = nil }
+        .task(id: previewTarget) {
+            guard let previewTarget else { return }
+            library.filmPreviews.makePreviews(of: previewTarget)
+        }
     }
+
+    /// None and the shown group's stocks, as the Looks grid shows looks. With the grid focused,
+    /// the arrow keys move between tiles and choose as they go.
+    private var grid: some View {
+        LazyVGrid(columns: PreviewTile.gridColumns, spacing: PreviewTile.spacing) {
+            ForEach(shownStocks, id: \.self) { stock in
+                PreviewTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
+                            isSelected: stock == chosen) {
+                    isGridFocused = true
+                    choose(stock)
+                }
+                .help(stock.map { "The photo printed as \($0.name)" } ?? "The photo without a film")
+            }
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isGridFocused)
+        .onKeyPress(.rightArrow) { step(by: 1) }
+        .onKeyPress(.leftArrow) { step(by: -1) }
+        .onKeyPress(.downArrow) { step(by: PreviewTile.columns) }
+        .onKeyPress(.upArrow) { step(by: -PreviewTile.columns) }
+    }
+
+    private var group: FilmStock.Group {
+        chosenGroup ?? chosen?.group ?? FilmStock.Group.shown.first ?? .color
+    }
+
+    private var shownStocks: [FilmStock?] { [nil] + group.stocks.map(Optional.some) }
+
+    private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }
+
+    private var exposure: Double { library.selectedEdit?.recipe[keyPath: InspectorSegment.exposure] ?? 0 }
 
     private func choose(_ stock: FilmStock?) {
         let current = library.selectedEdit?.recipe.film
         if stock != current?.stock {
-            library.changeEdit { $0.film = stock.map { Film.choosing($0, after: current) } }
+            library.changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
         }
         if stock != nil, !library.isOn(.film) { library.setOn(.film, true) }
+    }
+
+    /// Chooses the tile `offset` from the chosen one, staying put at either end.
+    private func step(by offset: Int) -> KeyPress.Result {
+        let stocks = shownStocks
+        let index = (stocks.firstIndex(of: chosen) ?? 0) + offset
+        if stocks.indices.contains(index) { choose(stocks[index]) }
+        return .handled
+    }
+
+    private var previewTarget: FilmPreviewTarget? {
+        guard let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL,
+              let recipe = library.selectedEdit?.recipe else { return nil }
+        return FilmPreviewTarget(url: url, recipe: recipe, isDownloading: library.downloadingPhotos.contains(photo),
+                                 stocks: group.stocks)
     }
 
     private func amountSlider(_ title: String, _ keyPath: WritableKeyPath<Film, Double?>, help: String) -> some View {
@@ -53,5 +118,22 @@ struct FilmCard: View {
             reset: { library.changeEdit { $0.film?[keyPath: keyPath] = 100 } },
             isAdjusting: { library.isAdjusting = $0 })
             .help(help)
+    }
+}
+
+/// Exposure, in the Film card and in Basic: one setting, so the two always show the same value.
+struct ExposureSlider: View {
+    let library: Library
+
+    var body: some View {
+        let keyPath = InspectorSegment.exposure
+        AdjustmentSlider(
+            title: "Exposure",
+            value: Binding(get: { library.selectedEdit?.recipe[keyPath: keyPath] ?? 0 },
+                           set: { value in library.changeEdit { $0[keyPath: keyPath] = value } }),
+            range: -5...5, fineStep: 0.01, step: 0.1, coarseStep: 1, fractionDigits: 2,
+            showsSign: true, unit: "stops", track: AdjustmentSlider.exposureTrack,
+            reset: { library.changeEdit { $0[keyPath: keyPath] = 0 } },
+            isAdjusting: { library.isAdjusting = $0 })
     }
 }
