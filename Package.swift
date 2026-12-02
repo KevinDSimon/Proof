@@ -9,7 +9,8 @@ let package = Package(
         .library(name: "ProofUI", targets: ["ProofUI"]),
     ],
     targets: [
-        .target(name: "ProofKit"),
+        // Films holds the film stage's tables and their licence (decision 0065).
+        .target(name: "ProofKit", resources: [.copy("Films")]),
         // The app model and views the Mac and iOS apps share. SwiftUI only, never AppKit or UIKit.
         // Resources holds the manila folder image the sidebars and the iPhone grid show (decision 0059).
         .target(name: "ProofUI", dependencies: ["ProofKit"], resources: [.process("Resources")]),

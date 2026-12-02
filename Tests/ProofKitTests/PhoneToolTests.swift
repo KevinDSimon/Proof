@@ -30,6 +30,8 @@ struct PhoneToolTests {
         recipe.curve.rgb = [CurvePoint(0, 0.1), CurvePoint(1, 0.9)]
         recipe.blackAndWhite.isOn = true
         recipe.look = Look(lut: "Film/Warm.cube", strength: 0.6)
+        // The stock is chosen on the Mac; iPhone sets only its grain and halation amounts.
+        recipe.film = Film(.kodakGold200)
         recipe.lens.profile = false
         recipe.lens.distortion = 10
         recipe.lens.vignetting = LensVignetting(amount: -15, midpoint: 40)
@@ -54,6 +56,7 @@ struct PhoneToolTests {
         #expect(recipe.curve == original.curve)
         #expect(recipe.blackAndWhite == original.blackAndWhite)
         #expect(recipe.look == original.look)
+        #expect(recipe.film?.stock == original.film?.stock)
         #expect(recipe.lens.profile == false)
         #expect(recipe.transform.upright == .guided)
         #expect(recipe.transform.guides == original.transform.guides)
@@ -360,5 +363,25 @@ struct PhoneToolTests {
         #expect(asShot == macEdit)
         #expect(asShot.basic.whiteBalance == .asShot)
         #expect(asShot.basic.temperature == nil && asShot.basic.tint == nil)
+    }
+
+    @Test("While a film forms its own grain and halation, the Effects sheet shows its amounts in their place")
+    func filmAmountsReplaceEffects() {
+        var recipe = EditRecipe()
+        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(5)
+                == [.grain, .grainSize, .grainRoughness, .halation, .halationSize])
+        recipe.film = Film(.kodakPortra400)
+        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(2) == [.filmGrain, .filmHalation])
+        PhoneAdjustment.filmGrain.set(150, in: &recipe)
+        #expect(recipe.film?.grain == 150)
+        #expect(PhoneAdjustment.filmGrain.group == .film)
+        PhoneAdjustment.filmGrain.reset(in: &recipe)
+        #expect(recipe.film?.grain == 100)
+        // Switched off, or saved before the film had its own, the Effects sliders come back.
+        recipe.switchedOff = [.film]
+        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).first == .grain)
+        recipe.switchedOff = []
+        recipe.film = Film(.kodakPortra400, grain: nil, halation: nil)
+        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).first == .grain)
     }
 }
