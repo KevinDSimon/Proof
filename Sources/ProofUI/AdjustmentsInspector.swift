@@ -58,6 +58,8 @@ public struct AdjustmentsInspector: View {
     /// Whether Transform's Aspect, Scale and Offset are shown; `nil` follows whether the photo
     /// uses them. Back to `nil` for each photo.
     @State private var showsMoreTransform: Bool?
+    /// Film or Fine-tune, chosen for each photo when its edit is read; `nil` until then.
+    @State private var segment: InspectorSegment?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -77,237 +79,276 @@ public struct AdjustmentsInspector: View {
                 ProfileRow(library: library)
             }
             InfoCard(library: library)
-            // Film first among the edits, as the stage the others build on (decision 0065).
-            FilmCard(library: library)
-            // Looks next, as Lightroom's Profile: a look is where an edit starts (decision 0034).
-            LookSection(library: library)
-            InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance),
-                          canReset: basic.whiteBalance != .asShot,
-                          reset: { library.changeEdit { $0.basic.resetWhiteBalance() } }) {
-                // The eyedropper after the pop-up; Custom is listed only while it is chosen.
-                HStack {
-                    PopUpMenu(title: basic.whiteBalance.title,
-                              items: WhiteBalancePreset.menu(showing: basic.whiteBalance,
-                                                             isRAW: library.selectedEdit?.isRAW ?? true)
-                                  .map { preset in
-                                      .action(preset.title, isChecked: preset == basic.whiteBalance) {
-                                          if preset == .auto {
-                                              guard let renderer else { return }
-                                              Task { await library.autoWhiteBalance(with: renderer) }
-                                          } else {
-                                              library.changeEdit { $0.basic.choose(preset) }
-                                          }
-                                      }
-                                  })
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("White Balance Preset")
-                    if tools.contains(.eyedropper) {
-                        EyedropperButton(isOn: library.isPickingWhiteBalance) { library.toggleWhiteBalancePicker() }
-                            .disabled(renderer == nil)
-                    }
-                }
-                AdjustmentSlider(
-                    title: "Temperature",
-                    value: Binding(get: { shown.temperature },
-                                   set: { kelvin in library.changeEdit { $0.basic.setTemperature(kelvin) } }),
-                    range: WhiteBalance.temperatureRange, fineStep: 1, step: 10, coarseStep: 100, fractionDigits: 0,
-                    unit: "Kelvin", track: AdjustmentSlider.temperatureTrack,
-                    position: WhiteBalance.sliderPosition(forTemperature:),
-                    valueAtPosition: WhiteBalance.temperature(atSliderPosition:),
-                    reset: { library.changeEdit { $0.basic.resetTemperature() } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Tint",
-                    value: Binding(get: { shown.tint },
-                                   set: { tint in library.changeEdit { $0.basic.setTint(tint) } }),
-                    range: WhiteBalance.tintRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.tintTrack,
-                    reset: { library.changeEdit { $0.basic.resetTint() } },
-                    isAdjusting: { library.isAdjusting = $0 })
-            }
-            // White balance can't be shown until the camera's has been read from the photo.
-            .disabled(library.selectedEdit?.asShot == nil)
-            InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic),
-                          canReset: basic.exposure != 0 || basic.contrast != 0 || basic.texture != 0
-                              || basic.clarity != 0 || basic.dehaze != 0 || basic.highlights != 0 || basic.shadows != 0
-                              || basic.whites != 0 || basic.blacks != 0,
-                          reset: {
-                              library.changeEdit(label: "Reset Basic") {
-                                  $0.basic.exposure = 0
-                                  $0.basic.contrast = 0
-                                  $0.basic.texture = 0
-                                  $0.basic.clarity = 0
-                                  $0.basic.dehaze = 0
-                                  $0.basic.highlights = 0
-                                  $0.basic.shadows = 0
-                                  $0.basic.whites = 0
-                                  $0.basic.blacks = 0
-                              }
-                          }) {
-                // Grouped and ordered as in Lightroom's Basic panel, with Auto on the Tone row as there.
-                HStack {
-                    sectionHeading("Tone")
-                    Spacer()
-                    Button("Auto") {
-                        guard let renderer else { return }
-                        Task { await library.autoTone(with: renderer) }
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                    .disabled(renderer == nil || library.isAutoAdjusting)
-                    .help("Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
-                    .accessibilityLabel("Auto Tone")
-                }
-                AdjustmentSlider(
-                    title: "Exposure",
-                    value: Binding(get: { basic.exposure },
-                                   set: { value in library.changeEdit { $0.basic.exposure = value } }),
-                    range: -5...5, fineStep: 0.01, step: 0.1, coarseStep: 1, fractionDigits: 2,
-                    showsSign: true, unit: "stops", track: AdjustmentSlider.exposureTrack,
-                    reset: { library.changeEdit { $0.basic.exposure = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Contrast",
-                    value: Binding(get: { basic.contrast },
-                                   set: { value in library.changeEdit { $0.basic.contrast = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.contrastTrack,
-                    reset: { library.changeEdit { $0.basic.contrast = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Highlights",
-                    value: Binding(get: { basic.highlights },
-                                   set: { value in library.changeEdit { $0.basic.highlights = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.highlightsTrack,
-                    reset: { library.changeEdit { $0.basic.highlights = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Shadows",
-                    value: Binding(get: { basic.shadows },
-                                   set: { value in library.changeEdit { $0.basic.shadows = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.shadowsTrack,
-                    reset: { library.changeEdit { $0.basic.shadows = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Whites",
-                    value: Binding(get: { basic.whites },
-                                   set: { value in library.changeEdit { $0.basic.whites = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.whitesTrack,
-                    reset: { library.changeEdit { $0.basic.whites = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Blacks",
-                    value: Binding(get: { basic.blacks },
-                                   set: { value in library.changeEdit { $0.basic.blacks = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.blacksTrack,
-                    reset: { library.changeEdit { $0.basic.blacks = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                sectionHeading("Presence")
-                    .padding(.top, 6)
-                AdjustmentSlider(
-                    title: "Texture",
-                    value: Binding(get: { basic.texture },
-                                   set: { value in library.changeEdit { $0.basic.texture = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.textureTrack,
-                    reset: { library.changeEdit { $0.basic.texture = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Clarity",
-                    value: Binding(get: { basic.clarity },
-                                   set: { value in library.changeEdit { $0.basic.clarity = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.clarityTrack,
-                    reset: { library.changeEdit { $0.basic.clarity = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                AdjustmentSlider(
-                    title: "Dehaze",
-                    value: Binding(get: { basic.dehaze },
-                                   set: { value in library.changeEdit { $0.basic.dehaze = value } }),
-                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                    showsSign: true, track: AdjustmentSlider.dehazeTrack,
-                    reset: { library.changeEdit { $0.basic.dehaze = 0 } },
-                    isAdjusting: { library.isAdjusting = $0 })
-                // Each treatment shows only the sliders that change it; the other's keep their values.
-                Picker("Treatment", selection: Binding(get: { blackAndWhite.isOn },
-                                                       set: { isOn in library.changeEdit { $0.blackAndWhite.isOn = isOn } })) {
-                    Text("Color").tag(false)
-                    Text("Black & White").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                // Flexible segments span the row, as the Curve card's channel picker does.
-                .buttonSizing(.flexible)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
-                if blackAndWhite.isOn {
-                    // Custom is listed only while it is chosen, as in the White Balance menu.
-                    PopUpMenu(title: blackAndWhite.filter?.title ?? "Custom",
-                              items: BlackAndWhite.Filter.allCases.map { filter in
-                                  .action(filter.title, isChecked: filter == blackAndWhite.filter) {
-                                      library.changeEdit { $0.blackAndWhite.choose(filter) }
-                                  }
-                              } + (blackAndWhite.filter == nil ? [.action("Custom", isChecked: true) {}] : []))
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Filter")
-                    mixSlider("Red", \.red, hue: 0, help: "Lightens or darkens reds, oranges and skin, as a red filter does on film")
-                    mixSlider("Green", \.green, hue: 120, help: "Lightens or darkens greens and foliage, as a green filter does on film")
-                    mixSlider("Blue", \.blue, hue: 240, help: "Lightens or darkens blue skies and water, as a blue filter does on film")
-                } else {
-                    AdjustmentSlider(
-                        title: "Vibrance",
-                        value: Binding(get: { basic.vibrance },
-                                       set: { value in library.changeEdit { $0.basic.vibrance = value } }),
-                        range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                        showsSign: true, track: AdjustmentSlider.vibranceTrack,
-                        reset: { library.changeEdit { $0.basic.vibrance = 0 } },
-                        isAdjusting: { library.isAdjusting = $0 })
-                    AdjustmentSlider(
-                        title: "Saturation",
-                        value: Binding(get: { basic.saturation },
-                                       set: { value in library.changeEdit { $0.basic.saturation = value } }),
-                        range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                        showsSign: true, track: AdjustmentSlider.saturationTrack,
-                        reset: { library.changeEdit { $0.basic.saturation = 0 } },
-                        isAdjusting: { library.isAdjusting = $0 })
+            // Below the Histogram, which both segments show (decision 0067).
+            Picker("Inspector", selection: Binding(get: { shownSegment }, set: { segment = $0 })) {
+                ForEach(InspectorSegment.allCases, id: \.self) { segment in
+                    Text(segment.title).tag(segment)
                 }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity)
             .disabled(library.selectedEdit == nil)
-            InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve),
-                          canReset: !(library.selectedEdit?.recipe.curve.isIdentity ?? true),
-                          reset: { library.changeEdit { $0.curve = ToneCurve() } }) {
-                CurveEditor(library: library)
+            if shownSegment == .film {
+                FilmCard(library: library)
+                    // The segment's one card doesn't fold, as the crop tool's doesn't: folded, the
+                    // segment would be empty.
+                    .environment(\.foldedCards, nil)
+            } else {
+                fineTuneCards
             }
-            .disabled(library.selectedEdit == nil)
-            SelectiveColorCard(library: library)
-            // A JPEG or HEIC has no sharpening or noise reduction to set (#239).
-            if library.selectedEdit?.isRAW != false { detailCard }
-            lensCard
-            transformCard
-            effectsCard
-            if let unsaved = library.selectedEdit?.unsaved {
-                InspectorCard {
-                    Text(Self.message(for: unsaved))
-                        .foregroundStyle(.secondary)
-                    if unsaved == .noAccess {
-                        Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
-                    }
-                }
-            } else if let photo = library.browse.selectedPhoto, library.unsavedMetadata.contains(photo) {
-                InspectorCard {
-                    Text("Rating and flag not saved. Proof needs permission to save in this photo's folder.")
-                        .foregroundStyle(.secondary)
-                    Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
-                }
-            }
+            unsavedCard
         }
         // Every titled card here can fold; the crop tool's single card can't.
         .environment(\.foldedCards, Binding(get: { library.foldedCards }, set: { library.foldedCards = $0 }))
+        // Chosen once the photo's edit is read, so editing in Film doesn't switch to Fine-tune.
+        .onChange(of: openedEdit, initial: true) {
+            segment = library.selectedEdit.map { InspectorSegment.opening(for: $0.recipe, unedited: $0.cameraEdit) }
+        }
+        // The eyedropper and the guides belong to cards Film hides.
+        .onChange(of: shownSegment) {
+            guard shownSegment == .film else { return }
+            if library.isPickingWhiteBalance { library.toggleWhiteBalancePicker() }
+            library.isDrawingGuides = false
+        }
+    }
+
+    /// The photo in Edit, once its edit has been read.
+    private var openedEdit: PhotoReference? {
+        library.selectedEdit == nil ? nil : library.browse.selectedPhoto
+    }
+
+    /// The segment shown: Film until a photo's edit has been read.
+    private var shownSegment: InspectorSegment { segment ?? .film }
+
+    /// Every card but Film, as before the segments (decision 0067).
+    @ViewBuilder private var fineTuneCards: some View {
+        InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance),
+                      canReset: basic.whiteBalance != .asShot,
+                      reset: { library.changeEdit { $0.basic.resetWhiteBalance() } }) {
+            // The eyedropper after the pop-up; Custom is listed only while it is chosen.
+            HStack {
+                PopUpMenu(title: basic.whiteBalance.title,
+                          items: WhiteBalancePreset.menu(showing: basic.whiteBalance,
+                                                         isRAW: library.selectedEdit?.isRAW ?? true)
+                              .map { preset in
+                                  .action(preset.title, isChecked: preset == basic.whiteBalance) {
+                                      if preset == .auto {
+                                          guard let renderer else { return }
+                                          Task { await library.autoWhiteBalance(with: renderer) }
+                                      } else {
+                                          library.changeEdit { $0.basic.choose(preset) }
+                                      }
+                                  }
+                              })
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("White Balance Preset")
+                if tools.contains(.eyedropper) {
+                    EyedropperButton(isOn: library.isPickingWhiteBalance) { library.toggleWhiteBalancePicker() }
+                        .disabled(renderer == nil)
+                }
+            }
+            AdjustmentSlider(
+                title: "Temperature",
+                value: Binding(get: { shown.temperature },
+                               set: { kelvin in library.changeEdit { $0.basic.setTemperature(kelvin) } }),
+                range: WhiteBalance.temperatureRange, fineStep: 1, step: 10, coarseStep: 100, fractionDigits: 0,
+                unit: "Kelvin", track: AdjustmentSlider.temperatureTrack,
+                position: WhiteBalance.sliderPosition(forTemperature:),
+                valueAtPosition: WhiteBalance.temperature(atSliderPosition:),
+                reset: { library.changeEdit { $0.basic.resetTemperature() } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Tint",
+                value: Binding(get: { shown.tint },
+                               set: { tint in library.changeEdit { $0.basic.setTint(tint) } }),
+                range: WhiteBalance.tintRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.tintTrack,
+                reset: { library.changeEdit { $0.basic.resetTint() } },
+                isAdjusting: { library.isAdjusting = $0 })
+        }
+        // White balance can't be shown until the camera's has been read from the photo.
+        .disabled(library.selectedEdit?.asShot == nil)
+        InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic),
+                      canReset: basic.exposure != 0 || basic.contrast != 0 || basic.texture != 0
+                          || basic.clarity != 0 || basic.dehaze != 0 || basic.highlights != 0 || basic.shadows != 0
+                          || basic.whites != 0 || basic.blacks != 0,
+                      reset: {
+                          library.changeEdit(label: "Reset Basic") {
+                              $0.basic.exposure = 0
+                              $0.basic.contrast = 0
+                              $0.basic.texture = 0
+                              $0.basic.clarity = 0
+                              $0.basic.dehaze = 0
+                              $0.basic.highlights = 0
+                              $0.basic.shadows = 0
+                              $0.basic.whites = 0
+                              $0.basic.blacks = 0
+                          }
+                      }) {
+            // Grouped and ordered as in Lightroom's Basic panel, with Auto on the Tone row as there.
+            HStack {
+                sectionHeading("Tone")
+                Spacer()
+                Button("Auto") {
+                    guard let renderer else { return }
+                    Task { await library.autoTone(with: renderer) }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .disabled(renderer == nil || library.isAutoAdjusting)
+                .help("Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                .accessibilityLabel("Auto Tone")
+            }
+            // The Film card's Exposure too: one value, in both segments (decision 0067).
+            ExposureSlider(library: library)
+            AdjustmentSlider(
+                title: "Contrast",
+                value: Binding(get: { basic.contrast },
+                               set: { value in library.changeEdit { $0.basic.contrast = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.contrastTrack,
+                reset: { library.changeEdit { $0.basic.contrast = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Highlights",
+                value: Binding(get: { basic.highlights },
+                               set: { value in library.changeEdit { $0.basic.highlights = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.highlightsTrack,
+                reset: { library.changeEdit { $0.basic.highlights = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Shadows",
+                value: Binding(get: { basic.shadows },
+                               set: { value in library.changeEdit { $0.basic.shadows = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.shadowsTrack,
+                reset: { library.changeEdit { $0.basic.shadows = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Whites",
+                value: Binding(get: { basic.whites },
+                               set: { value in library.changeEdit { $0.basic.whites = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.whitesTrack,
+                reset: { library.changeEdit { $0.basic.whites = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Blacks",
+                value: Binding(get: { basic.blacks },
+                               set: { value in library.changeEdit { $0.basic.blacks = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.blacksTrack,
+                reset: { library.changeEdit { $0.basic.blacks = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            sectionHeading("Presence")
+                .padding(.top, 6)
+            AdjustmentSlider(
+                title: "Texture",
+                value: Binding(get: { basic.texture },
+                               set: { value in library.changeEdit { $0.basic.texture = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.textureTrack,
+                reset: { library.changeEdit { $0.basic.texture = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Clarity",
+                value: Binding(get: { basic.clarity },
+                               set: { value in library.changeEdit { $0.basic.clarity = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.clarityTrack,
+                reset: { library.changeEdit { $0.basic.clarity = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Dehaze",
+                value: Binding(get: { basic.dehaze },
+                               set: { value in library.changeEdit { $0.basic.dehaze = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.dehazeTrack,
+                reset: { library.changeEdit { $0.basic.dehaze = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            // Each treatment shows only the sliders that change it; the other's keep their values.
+            Picker("Treatment", selection: Binding(get: { blackAndWhite.isOn },
+                                                   set: { isOn in library.changeEdit { $0.blackAndWhite.isOn = isOn } })) {
+                Text("Color").tag(false)
+                Text("Black & White").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            // Flexible segments span the row, as the Curve card's channel picker does.
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+            if blackAndWhite.isOn {
+                // Custom is listed only while it is chosen, as in the White Balance menu.
+                PopUpMenu(title: blackAndWhite.filter?.title ?? "Custom",
+                          items: BlackAndWhite.Filter.allCases.map { filter in
+                              .action(filter.title, isChecked: filter == blackAndWhite.filter) {
+                                  library.changeEdit { $0.blackAndWhite.choose(filter) }
+                              }
+                          } + (blackAndWhite.filter == nil ? [.action("Custom", isChecked: true) {}] : []))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Filter")
+                mixSlider("Red", \.red, hue: 0, help: "Lightens or darkens reds, oranges and skin, as a red filter does on film")
+                mixSlider("Green", \.green, hue: 120, help: "Lightens or darkens greens and foliage, as a green filter does on film")
+                mixSlider("Blue", \.blue, hue: 240, help: "Lightens or darkens blue skies and water, as a blue filter does on film")
+            } else {
+                AdjustmentSlider(
+                    title: "Vibrance",
+                    value: Binding(get: { basic.vibrance },
+                                   set: { value in library.changeEdit { $0.basic.vibrance = value } }),
+                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                    showsSign: true, track: AdjustmentSlider.vibranceTrack,
+                    reset: { library.changeEdit { $0.basic.vibrance = 0 } },
+                    isAdjusting: { library.isAdjusting = $0 })
+                AdjustmentSlider(
+                    title: "Saturation",
+                    value: Binding(get: { basic.saturation },
+                                   set: { value in library.changeEdit { $0.basic.saturation = value } }),
+                    range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                    showsSign: true, track: AdjustmentSlider.saturationTrack,
+                    reset: { library.changeEdit { $0.basic.saturation = 0 } },
+                    isAdjusting: { library.isAdjusting = $0 })
+            }
+        }
+        .disabled(library.selectedEdit == nil)
+        InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve),
+                      canReset: !(library.selectedEdit?.recipe.curve.isIdentity ?? true),
+                      reset: { library.changeEdit { $0.curve = ToneCurve() } }) {
+            CurveEditor(library: library)
+        }
+        .disabled(library.selectedEdit == nil)
+        SelectiveColorCard(library: library)
+        // Below the color cards: the films are the built-in starting points, and Looks holds
+        // the person's own LUTs (decision 0067).
+        LookSection(library: library)
+        // A JPEG or HEIC has no sharpening or noise reduction to set (#239).
+        if library.selectedEdit?.isRAW != false { detailCard }
+        lensCard
+        transformCard
+        effectsCard
+    }
+
+    /// Why the edit, or the rating and flag, isn't saved, in both segments.
+    @ViewBuilder private var unsavedCard: some View {
+        if let unsaved = library.selectedEdit?.unsaved {
+            InspectorCard {
+                Text(Self.message(for: unsaved))
+                    .foregroundStyle(.secondary)
+                if unsaved == .noAccess {
+                    Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
+                }
+            }
+        } else if let photo = library.browse.selectedPhoto, library.unsavedMetadata.contains(photo) {
+            InspectorCard {
+                Text("Rating and flag not saved. Proof needs permission to save in this photo's folder.")
+                    .foregroundStyle(.secondary)
+                Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
+            }
+        }
     }
 
     private var basic: BasicAdjustments { library.selectedEdit?.recipe.basic ?? BasicAdjustments() }

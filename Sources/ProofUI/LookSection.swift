@@ -20,7 +20,6 @@ public struct LookSection: View {
     @State private var removing: LibraryItem?
     @State private var changeError: String?
     @FocusState private var isGridFocused: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let cubeType = UTType(filenameExtension: LUTLibrary.fileExtension, conformingTo: .data) ?? .data
 
@@ -165,8 +164,7 @@ public struct LookSection: View {
     /// With the grid focused, the arrow keys move between tiles and choose as they go.
     private var grid: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.tileSpacing), count: Self.columns),
-                      spacing: Self.tileSpacing) {
+            LazyVGrid(columns: PreviewTile.gridColumns, spacing: PreviewTile.spacing) {
                 ForEach(looks.shownNames, id: \.self) { path in
                     tile(path)
                 }
@@ -176,8 +174,8 @@ public struct LookSection: View {
             .focused($isGridFocused)
             .onKeyPress(.rightArrow) { step(by: 1) }
             .onKeyPress(.leftArrow) { step(by: -1) }
-            .onKeyPress(.downArrow) { step(by: Self.columns) }
-            .onKeyPress(.upArrow) { step(by: -Self.columns) }
+            .onKeyPress(.downArrow) { step(by: PreviewTile.columns) }
+            .onKeyPress(.upArrow) { step(by: -PreviewTile.columns) }
         }
         .dropDestination(for: URL.self) { urls, _ in
             importItems(urls)
@@ -186,31 +184,11 @@ public struct LookSection: View {
     }
 
     private func tile(_ path: String) -> some View {
-        let isSelected = look?.lut == path
         let item = LibraryItem(path: path, isFolder: false)
-        return VStack(spacing: 4) {
-            preview(of: path)
-            Text(Self.title(of: path))
-                .font(.caption)
-                .foregroundStyle(isSelected ? .primary : .secondary)
-                // Styled as the photo grid's names. Space for every line is kept, so a short name
-                // doesn't make its tile shorter than its neighbors.
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .frame(maxWidth: .infinity)
+        return PreviewTile(title: Self.title(of: path), image: looks.previews[path], isSelected: look?.lut == path) {
+            isGridFocused = true
+            choose(path)
         }
-            .selectionOutline(isSelected, padding: 4)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                isGridFocused = true
-                choose(path)
-            }
-            .accessibilityElement()
-            .accessibilityLabel(Self.title(of: path))
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { choose(path) }
             #if !os(macOS)
             .contextMenu {
                 Button("Rename…", systemImage: "pencil") { startRenaming(item) }
@@ -247,25 +225,6 @@ public struct LookSection: View {
         if names.indices.contains(index) { choose(names[index]) }
         return .handled
     }
-
-    private func preview(of path: String) -> some View {
-        Group {
-            if let image = looks.previews[path] {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .scaledToFit()
-            } else {
-                Rectangle().fill(.quaternary)
-                    .aspectRatio(3 / 2, contentMode: .fit)
-            }
-        }
-        .clipShape(.rect(cornerRadius: SelectionOutline.photoCornerRadius))
-        .frame(minWidth: 0, maxWidth: .infinity)
-    }
-
-    /// Three across: large enough to judge a look at a glance in the inspector's width.
-    private static let columns = 3
-    private static let tileSpacing: CGFloat = 6
 
     private var looks: LookBrowser { library.looks }
     private var look: Look? { library.selectedEdit?.recipe.look }
