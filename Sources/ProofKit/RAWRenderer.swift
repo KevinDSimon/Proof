@@ -574,6 +574,40 @@ public actor RAWRenderer {
         return thumbnail
     }
 
+    /// Thumbnails of `url` with each of `recipes`, decoding the file once for all of them, for
+    /// previews that differ only after the decode, such as the Film previews (#388). The decoder
+    /// takes its settings, such as white balance, exposure and noise reduction, from the first
+    /// recipe.
+    public func thumbnails(of url: URL, recipes: [EditRecipe], lut: PreparedLUT? = nil, maxPixelSize: Int) throws -> [CGImage] {
+        guard let first = recipes.first else { return [] }
+        guard let filter = CIRAWFilter(imageURL: url), filter.nativeSize != .zero else {
+            throw RAWRendererError.unsupportedFile(url)
+        }
+        Self.select(first.profile, on: filter)
+        let size = CGSize(width: maxPixelSize, height: maxPixelSize)
+        filter.scaleFactor = Float(Self.scaleFactor(nativeSize: filter.nativeSize, orientation: filter.orientation,
+                                                    crop: first.crop, fitting: size))
+        let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
+        let cameraDetail = CameraDetail(of: filter)
+        let cameraLens = CameraLens(of: filter)
+        // The decode, made once into a bitmap that each recipe's render starts from.
+        guard let raw = Self.apply(first, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                   stopsAfterDecode: true),
+              let decoded = thumbnailContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
+                                                           colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
+        else { throw RAWRendererError.renderFailed }
+        let decodedImage = CIImage(cgImage: decoded).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
+                                                                                         y: raw.extent.minY))
+        return try recipes.map { recipe in
+            guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail,
+                                         cameraLens: cameraLens, lut: lut, decoded: decodedImage),
+                  let thumbnail = thumbnailContext.createCGImage(image, from: image.extent.integral, format: .RGBA8,
+                                                                 colorSpace: Self.colorSpace)
+            else { throw RAWRendererError.renderFailed }
+            return thumbnail
+        }
+    }
+
     /// `url` with `recipe` applied at the size `settings` ask for, in their color space, for
     /// export: the only render of a whole photo at full sensor resolution. Like `thumbnail`, it
     /// decodes the file on its own, without caching, and leaves the open photo alone. The image
@@ -804,7 +838,8 @@ public actor RAWRenderer {
     /// and color range masks measure.
     static func apply(_ recipe: EditRecipe, to filter: CIRAWFilter, asShot: WhiteBalance,
                       cameraDetail: CameraDetail, cameraLens: CameraLens,
-                      lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false) -> CIImage? {
+                      lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false,
+                      stopsAfterDecode: Bool = false, decoded decodedRAW: CIImage? = nil) -> CIImage? {
         // Switched-off cards are left out here, so nothing that renders can include them.
         let recipe = recipe.rendered
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
@@ -822,7 +857,9 @@ public actor RAWRenderer {
         // Set again, unchanged: the `.dng` decoders shrink their size by the scale each time they
         // decode, so a second decode at a scale set once came out half as large.
         filter.scaleFactor = filter.scaleFactor
-        guard let raw = filter.outputImage else { return nil }
+        // `decodedRAW` is this decode made earlier, for renders that share it.
+        guard let raw = decodedRAW ?? filter.outputImage else { return nil }
+        if stopsAfterDecode { return raw }
         // Chromatic aberration next, about the center of the whole photo, where the lens's was.
         let aligned = ChromaticAberration.apply(recipe.lens.chromaticAberration, to: raw)
         // Manual lens vignetting and distortion, for lenses without a profile. Vignetting first,

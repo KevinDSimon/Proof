@@ -1,13 +1,18 @@
-/// The tools of the iPhone editor's bottom toolbar, in its order (decision 0054). Each of Looks,
-/// Light, Color and Finish opens a sheet over the same recipe the Mac edits; Crop opens the crop
-/// tool. Adjustments without a control here, such as Guided Upright or masks, are kept as they are.
+/// The tools of the iPhone editor (decision 0054). Film opens first, and with Crop it has its own
+/// button in the bottom toolbar; Looks, Light, Color and Finish are under Fine-tune between them
+/// (decision 0067). Each but Crop opens a sheet over the same recipe the Mac edits; Crop opens
+/// the crop tool. Adjustments without a control here, such as Guided Upright or masks, are kept as they are.
 public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
-    case looks, light, color, finish, crop
+    case film, looks, light, color, finish, crop
+
+    /// The tools in the Fine-tune menu, in its order.
+    public static let fineTune: [PhoneTool] = [.light, .color, .finish, .looks]
 
     public var id: Self { self }
 
     public var title: String {
         switch self {
+        case .film: "Film"
         case .looks: "Looks"
         case .light: "Light"
         case .color: "Color"
@@ -19,6 +24,7 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     /// The SF Symbol for the toolbar button.
     public var systemImage: String {
         switch self {
+        case .film: "film"
         case .looks: "camera.filters"
         case .light: "sun.max"
         case .color: "drop.halffull"
@@ -39,10 +45,14 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Every slider the tool's sheet can show, in order. A tool with segments shows them one
-    /// segment at a time. Looks shows the LUT library instead. Crop has no sheet: its sliders are
-    /// the Transform ones Perspective shows below the photo in place of Straighten.
+    /// segment at a time. Film shows its stocks above its sliders, and Looks the LUT library
+    /// instead. Crop has no sheet: its sliders are the Transform ones Perspective shows below the
+    /// photo in place of Straighten.
     public var adjustments: [PhoneAdjustment] {
         switch self {
+        // Exposure moves the photo along the film's toe and shoulder; Temperature is the fix most
+        // photos still need once a film is chosen.
+        case .film: [.exposure, .temperature]
         case .looks: []
         case .crop:
             [.transformVertical, .transformHorizontal, .transformRotate, .transformAspect, .transformScale,
@@ -492,13 +502,15 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
 }
 
 extension PhoneTool {
-    /// Resets each of the tool's sliders, leaving the rest of the recipe as it was.
+    /// Resets each of the tool's sliders, leaving the rest of the recipe as it was. Film also
+    /// goes back to None, with its grain and halation.
     public func reset(in recipe: inout EditRecipe) {
         for adjustment in adjustments { adjustment.reset(in: &recipe) }
+        if self == .film { recipe.film = nil }
     }
 
     public func isChanged(in recipe: EditRecipe) -> Bool {
-        adjustments.contains { $0.isChanged(in: recipe) }
+        adjustments.contains { $0.isChanged(in: recipe) } || (self == .film && recipe.film != nil)
     }
 }
 

@@ -3,10 +3,24 @@ import Testing
 @testable import ProofKit
 
 struct PhoneToolTests {
-    @Test("The toolbar has Looks, Light, Color, Finish and Crop, in that order")
+    @Test("The toolbar has Film, Fine-tune and Crop, and Fine-tune lists Light, Color, Finish and Looks")
     func toolOrder() {
-        #expect(PhoneTool.allCases.map(\.title) == ["Looks", "Light", "Color", "Finish", "Crop"])
-        #expect(PhoneTool.allCases.filter(\.hasSheet) == [.looks, .light, .color, .finish])
+        #expect(PhoneTool.allCases.map(\.title) == ["Film", "Looks", "Light", "Color", "Finish", "Crop"])
+        #expect(PhoneTool.allCases.filter(\.hasSheet) == [.film, .looks, .light, .color, .finish])
+        #expect(PhoneTool.fineTune == [.light, .color, .finish, .looks])
+    }
+
+    @Test("Film shows Exposure and Temperature, and its Reset goes back to None")
+    func filmSheet() {
+        #expect(PhoneTool.film.adjustments == [.exposure, .temperature])
+        var recipe = EditRecipe()
+        #expect(!PhoneTool.film.isChanged(in: recipe))
+        recipe.film = Film(.kodakGold200)
+        #expect(PhoneTool.film.isChanged(in: recipe))
+        recipe.basic.exposure = 1
+        PhoneTool.film.reset(in: &recipe)
+        #expect(recipe.film == nil)
+        #expect(recipe.basic.exposure == 0)
     }
 
     @Test("Each tool sheet shows the sliders the issue lists, and Finish has no fade")
@@ -17,8 +31,8 @@ struct PhoneToolTests {
         #expect(PhoneTool.finish.adjustments == PhoneToolSection.detail.adjustments + PhoneToolSection.effects.adjustments)
         #expect(PhoneTool.crop.adjustments.map(\.title)
                 == ["Vertical", "Horizontal", "Rotate", "Aspect", "Scale", "X Offset", "Y Offset"])
-        // Every slider belongs to exactly one tool.
-        let all = PhoneTool.allCases.flatMap(\.adjustments)
+        // Every slider belongs to exactly one tool under Fine-tune or to Crop; Film repeats two of them.
+        let all = PhoneTool.allCases.filter { $0 != .film }.flatMap(\.adjustments)
         #expect(all.count == PhoneAdjustment.allCases.count)
         #expect(Set(all) == Set(PhoneAdjustment.allCases))
     }
@@ -30,7 +44,7 @@ struct PhoneToolTests {
         recipe.curve.rgb = [CurvePoint(0, 0.1), CurvePoint(1, 0.9)]
         recipe.blackAndWhite.isOn = true
         recipe.look = Look(lut: "Film/Warm.cube", strength: 0.6)
-        // The stock is chosen on the Mac; iPhone sets only its grain and halation amounts.
+        // The stock is chosen in the Film sheet, whose Reset is tested on its own.
         recipe.film = Film(.kodakGold200)
         recipe.lens.profile = false
         recipe.lens.distortion = 10
@@ -51,7 +65,7 @@ struct PhoneToolTests {
         for adjustment in PhoneAdjustment.allCases {
             adjustment.set(adjustment.range.upperBound, in: &recipe)
         }
-        for tool in PhoneTool.allCases { tool.reset(in: &recipe) }
+        for tool in PhoneTool.allCases where tool != .film { tool.reset(in: &recipe) }
         #expect(recipe.profile == .apple)
         #expect(recipe.curve == original.curve)
         #expect(recipe.blackAndWhite == original.blackAndWhite)

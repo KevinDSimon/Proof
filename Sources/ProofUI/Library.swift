@@ -308,6 +308,8 @@ public final class Library {
     public let zoom = CanvasZoom()
     /// The LUT library and its previews of the photo in Edit, for the Look section.
     public let looks = LookBrowser()
+    /// Previews of the photo in Edit on each film stock, for the iPhone's Film sheet.
+    public let filmPreviews = FilmPreviews()
     public var isChoosingFolder = false
     /// Kept apart from `isChoosingFolder`, which SwiftUI clears before the picker's result arrives.
     public private(set) var folderRequest: FolderRequest = .add

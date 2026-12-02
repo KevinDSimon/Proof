@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The Film card: a pop-up of the stocks the film stage simulates, None to start (decision 0065).
 /// Choosing a stock switches the card on, so the choice shows, and takes the current spektrafilm
-/// version; the stock already chosen keeps the version it was saved with. The film-first editing screen
-/// (#388) replaces it as where a film is chosen.
+/// version; the stock already chosen keeps the version it was saved with. On iPhone the Film
+/// sheet takes its place (decision 0067).
 ///
 /// Below the pop-up, Grain and Halation set how much of the stock's own grain and halation the
 /// film forms, 100% to start (decision 0066). They replace the Effects card's Grain and
@@ -38,8 +38,7 @@ struct FilmCard: View {
     private func choose(_ stock: FilmStock?) {
         let current = library.selectedEdit?.recipe.film
         if stock != current?.stock {
-            // A new stock keeps the amounts set for the last one.
-            library.changeEdit { $0.film = stock.map { Film($0, grain: current?.grain ?? 100, halation: current?.halation ?? 100) } }
+            library.changeEdit { $0.film = stock.map { Film.choosing($0, after: current) } }
         }
         if stock != nil, !library.isOn(.film) { library.setOn(.film, true) }
     }
