@@ -87,9 +87,14 @@ public struct AdjustmentsInspector: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity)
             .disabled(library.selectedEdit == nil)
             if shownSegment == .film {
                 FilmCard(library: library)
+                    // The segment's one card doesn't fold, as the crop tool's doesn't: folded, the
+                    // segment would be empty.
+                    .environment(\.foldedCards, nil)
             } else {
                 fineTuneCards
             }

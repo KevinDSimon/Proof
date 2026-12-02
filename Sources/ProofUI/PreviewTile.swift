@@ -7,6 +7,9 @@ struct PreviewTile: View {
     let title: String
     let image: CGImage?
     let isSelected: Bool
+    /// Lines for the name: one for a look's file name, cut in the middle; two for a stock's,
+    /// which reads whole, as on the iPhone's Film sheet.
+    var titleLines = 1
     let choose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -23,8 +26,8 @@ struct PreviewTile: View {
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 // Styled as the photo grid's names. Space for every line is kept, so a short name
                 // doesn't make its tile shorter than its neighbors.
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
-                .truncationMode(.middle)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? titleLines + 1 : titleLines, reservesSpace: true)
+                .truncationMode(titleLines == 1 ? .middle : .tail)
                 .multilineTextAlignment(.center)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .frame(maxWidth: .infinity)

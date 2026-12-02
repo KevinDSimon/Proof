@@ -18,7 +18,9 @@ struct FilmCard: View {
 
     var body: some View {
         let film = library.selectedEdit?.recipe.film
-        InspectorCard(title: AdjustmentGroup.film.title, isOn: library.isOnBinding(.film),
+        // The switch shows once a film is chosen: before, it has nothing to compare, and switched
+        // off it would hide the picker the segment is for.
+        InspectorCard(title: AdjustmentGroup.film.title, isOn: film == nil ? nil : library.isOnBinding(.film),
                       canReset: film != nil || exposure != 0,
                       reset: {
                           library.changeEdit(label: "Reset Film") {
@@ -34,6 +36,9 @@ struct FilmCard: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                // Flexible segments span the row, as the Curve card's channel picker does.
+                .buttonSizing(.flexible)
+                .frame(maxWidth: .infinity)
             }
             grid
             ExposureSlider(library: library)
@@ -59,7 +64,7 @@ struct FilmCard: View {
         LazyVGrid(columns: PreviewTile.gridColumns, spacing: PreviewTile.spacing) {
             ForEach(shownStocks, id: \.self) { stock in
                 PreviewTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
-                            isSelected: stock == chosen) {
+                            isSelected: stock == chosen, titleLines: 2) {
                     isGridFocused = true
                     choose(stock)
                 }
