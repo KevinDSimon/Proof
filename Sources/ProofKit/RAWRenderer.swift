@@ -835,11 +835,13 @@ public actor RAWRenderer {
         // Then spot removal, on the whole photo so a spot can take from outside the crop.
         let decoded = SpotRemoval.apply(recipe.spots, to: corrected)
         // Then halation and bloom, light spreading from the highlights as it reached the film,
-        // over the whole photo so light from outside the crop still spreads into it.
-        let glowing = Glow.apply(halation: recipe.halation, bloom: recipe.bloom, to: decoded)
+        // over the whole photo so light from outside the crop still spreads into it. A film
+        // that forms its own halation replaces the Effects card's (decision 0066).
+        let formsHalation = recipe.film?.formsHalation ?? false
+        let glowing = Glow.apply(halation: formsHalation ? GlowAdjustments() : recipe.halation, bloom: recipe.bloom, to: decoded)
         // Then the film, which sees the light as exposed, halation included, and prints it to
-        // the paper's range (decision 0065).
-        let filmed = FilmStage.apply(recipe.film, to: glowing)
+        // the paper's range (decision 0065), with its own halation and grain.
+        let filmed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: glowing)
         // 2. Tone: highlights and shadows first, then texture and clarity, then dehaze, then
         // contrast, whites, blacks and the tone curve as one lookup.
         let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows)
@@ -863,8 +865,10 @@ public actor RAWRenderer {
         let shown = MaskStage.overlay(recipe.layers, index: recipe.maskOverlay, measuring: toned, on: looked)
         // 6. Turn, flip, straighten and crop.
         let framed = recipe.crop.map { Self.applyGeometry($0, to: shown) } ?? shown
-        // 7. Vignette, then grain, on the cropped frame so they follow the crop.
-        return Grain.apply(recipe.grain, to: Vignette.apply(recipe.vignette, to: framed))
+        // 7. Vignette, then grain, on the cropped frame so they follow the crop. A film that
+        // forms its own grain replaces the Effects card's.
+        let grain = recipe.film?.formsGrain == true ? GrainAdjustments() : recipe.grain
+        return Grain.apply(grain, to: Vignette.apply(recipe.vignette, to: framed))
     }
 
     /// Sets a filter just made, that nothing has changed, to decode with `profile`.

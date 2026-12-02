@@ -2,7 +2,8 @@
 # Bakes the film tables Proof ships in Sources/ProofKit/Films (decision 0065):
 # each film stock printed on its default paper, simulated by spektrafilm at a
 # pinned commit, as a 65-point 3D table from ACEScct to sRGB, then stored as
-# half floats by scripts/film-table.py.
+# half floats by scripts/film-table.py. scripts/film-bake.py adds the same
+# simulation as three tables, with the stock's halation and grain (decision 0066).
 #
 # spektrafilm runs only here, in build/film-bake (git-ignored); the app uses
 # the tables alone. Needs uv (https://github.com/astral-sh/uv) and network
@@ -26,6 +27,9 @@ cd "$root"
 # in Sources/ProofKit/FilmStage.swift moves to it (decision 0065).
 commit=3bb2c2d
 version=0.3.4
+# Each stock's own grain comes from a later commit on spektrafilm's experimental
+# branch, run for the grain alone (scripts/film-grain.py); the tables stay at $commit.
+grain_commit=28bf883
 print=kodak_portra_endura
 films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400)
 
@@ -40,6 +44,10 @@ if [[ ! -d $work/spektrafilm ]]; then
 fi
 git -C "$work/spektrafilm" fetch --quiet origin
 git -C "$work/spektrafilm" checkout --quiet "$commit"
+if [[ ! -d $work/spektrafilm-grain ]]; then
+  git -C "$work/spektrafilm" worktree add --quiet --detach "../spektrafilm-grain" "$grain_commit"
+fi
+git -C "$work/spektrafilm-grain" checkout --quiet "$grain_commit"
 
 if [[ ! -x $work/venv/bin/spektrafilm-lut ]]; then
   "$uv" venv --quiet -p 3.13 "$work/venv"
@@ -57,6 +65,10 @@ for film in $films; do
   "$work/venv/bin/spektrafilm-lut" build --film "$film" --print "$print" \
     --input acescct --output srgb --topology 1lut --resolution 65 --out "$bake"
   "$work/venv/bin/python" -I scripts/film-table.py "$bake"/*/lut_*.cube "$out/$film@$version.filmtable"
+  # The same simulation split at the film's exposure and density, with the stock's halation
+  # and grain, for the film's own halation and grain (decision 0066).
+  "$work/venv/bin/python" -I scripts/film-bake.py "$film" "$print" "$version" "$out" "$work/split"
+  "$work/venv/bin/python" -I scripts/film-grain.py "$film" "$out/$film@$version.film.json" "$root/$work/spektrafilm-grain/src"
   echo "Baked $film"
 done
 cp "$work/spektrafilm/SPEKTRAFILM_LICENSE.txt" "$out/SPEKTRAFILM_LICENSE.txt"
@@ -74,4 +86,15 @@ for the film named in its file name. The only change is the file format: the
 .cube's values are stored as little-endian half floats after a short header
 (see scripts/film-table.py in the Proof repository). Rounding to half floats
 changes each value by at most 0.0005.
+
+Each <film>@<version>.<expose|develop|print>.filmtable is one table of the same
+simulation built with --topology 3lut (expose at 33 points, the others at 65)
+and stored the same way, with one change made by scripts/film-bake.py: the log
+exposure wire between the first two tables leaves out zero exposures, so it
+spans the exposures the film records. <film>@<version>.film.json holds the
+wires between the tables and the stock's halation and grain parameters as
+spektrafilm sets them. Its "stockGrain" is the stock's own grain from spektrafilm's
+experimental branch, commit $grain_commit: the RMS granularity per stock from its
+data/presets/grain.toml, with the grain size and texture its model/grain.py derives
+from it, written by scripts/film-grain.py.
 EOF

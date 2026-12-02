@@ -73,7 +73,8 @@ struct FilmStageTests {
     func matchesDefinition() throws {
         let table = try #require(FilmTables.table(for: Film(.kodakPortra400)))
         let cube = Self.cube(table)
-        let rendered = Self.linear(FilmStage.apply(Film(.kodakPortra400), to: Self.image(Self.colors)))
+        // Without its own grain and halation the film goes through the single table.
+        let rendered = Self.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: Self.image(Self.colors)))
         try #require(rendered.count == Self.colors.count)
         for (color, pixel) in zip(Self.colors, rendered) {
             let expected = Self.expected(color, table: cube)
@@ -85,7 +86,8 @@ struct FilmStageTests {
     func shoulder() throws {
         let stops: [Float] = [-3, -1.5, 0, 1.5, 3, 4.5]
         let grays = stops.map { s -> [Float] in let v = 0.18 * exp2(s); return [v, v, v] }
-        let printed = Self.linear(FilmStage.apply(Film(.kodakPortra400), to: Self.image(grays))).map { ($0.x + $0.y + $0.z) / 3 }
+        let printed = Self.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: Self.image(grays)))
+            .map { ($0.x + $0.y + $0.z) / 3 }
         try #require(printed.count == stops.count)
         // Each stop brighter prints lighter, and 4.5 stops over still prints below white.
         #expect(zip(printed, printed.dropFirst()).allSatisfy { $0 < $1 })

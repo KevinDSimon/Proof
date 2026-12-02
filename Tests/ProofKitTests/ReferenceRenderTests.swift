@@ -48,6 +48,7 @@ struct ReferenceRenderTests {
         ("mask-combined", maskCombined, nil),
         ("film", film(exposure: 0), nil),
         ("film-overexposed", film(exposure: 3), nil),
+        ("film-gold-overexposed", film(.kodakGold200, exposure: 2), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -127,9 +128,10 @@ struct ReferenceRenderTests {
     /// A LUT alone, at part strength, so a change to the cube, the color space it is applied
     /// in or the blend shows.
     /// Portra 400 at the photo's exposure and 3 stops over, where the film's shoulder keeps the
-    /// highlights that the neutral render clips.
-    static func film(exposure: Double) -> EditRecipe {
-        var recipe = EditRecipe(film: Film(.kodakPortra400))
+    /// highlights that the neutral render clips, with its own grain and halation. Gold 200 2 stops
+    /// over, whose weaker antihalation layer spreads more red light around the bright sky.
+    static func film(_ stock: FilmStock = .kodakPortra400, exposure: Double) -> EditRecipe {
+        var recipe = EditRecipe(film: Film(stock))
         recipe.basic.exposure = exposure
         return recipe
     }
@@ -399,6 +401,8 @@ struct ReferenceRenderTests {
         ("noise-reduction", EditRecipe(profile: .apple, detail: DetailAdjustments(sharpening: 0, noiseReduction: 100,
                                                                                   noiseReductionDetail: 0, colorNoiseReduction: 100))),
         ("detail-mask-luminance", detailMaskLuminance),
+        // The film's own grain and scatter at full resolution, where each pixel is 3.7 µm of film.
+        ("film-grain", apple(film(exposure: 0))),
     ]
 
     /// The shadows lifted through a luminance range, at full resolution, where the range is

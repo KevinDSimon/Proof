@@ -147,7 +147,44 @@ struct EditRecipeTests {
         let recipe = try JSONDecoder().decode(EditRecipe.self, from: Data(json.utf8))
         #expect(recipe.film == nil)
         #expect(recipe.processVersion == 2)
-        #expect(EditRecipe().processVersion == 3)
+        #expect(EditRecipe().processVersion == 5)
+    }
+
+    @Test("A film saved before process version 4 has no grain or halation of its own; from 4 on, missing amounts read as 100%")
+    func filmAmountsMigration() throws {
+        let old = #"{"formatVersion": 3, "processVersion": 3, "film": {"stock": "kodak_gold_200", "version": "0.3.4"}, "grain": {"amount": 30}}"#
+        let opened = try JSONDecoder().decode(EditRecipe.self, from: Data(old.utf8))
+        #expect(opened.processVersion == 3)
+        #expect(opened.film?.grain == nil && opened.film?.halation == nil)
+        #expect(opened.film?.formsGrain == false)
+        // It saves as it opened, so it keeps rendering with the Effects card's grain.
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any]
+        #expect((saved?["film"] as? [String: Any])?["grain"] == nil)
+
+        let current = #"{"formatVersion": 3, "processVersion": 4, "film": {"stock": "kodak_gold_200", "version": "0.3.4", "grain": 40}}"#
+        let film = try #require(try JSONDecoder().decode(EditRecipe.self, from: Data(current.utf8)).film)
+        #expect(film.grain == 40)
+        #expect(film.halation == 100)
+        #expect(film.formsGrain && film.formsHalation)
+    }
+
+    @Test("A film saved at process version 4 keeps the grain every stock shared; from 5 on, the grain is the stock's own")
+    func stockGrainMigration() throws {
+        let saved = #"{"formatVersion": 3, "processVersion": 4, "film": {"stock": "kodak_portra_400", "version": "0.3.4"}}"#
+        let opened = try JSONDecoder().decode(EditRecipe.self, from: Data(saved.utf8))
+        #expect(opened.processVersion == 4)
+        let resaved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any]
+        #expect(resaved?["processVersion"] as? Int == 4)
+
+        // spektrafilm 0.3.4's grain is coarser than Portra 400's own, so it varies more.
+        let film = try #require(opened.film)
+        let gray = FilmEffectsTests.image(width: 96, height: 96) { _, _ in SIMD3(repeating: 0.18) }
+        func rms(_ version: Int) -> Float {
+            let values = FilmEffectsTests.pixels(FilmStage.apply(film, processVersion: version, to: gray)).map { $0.y }
+            let mean = values.reduce(0, +) / Float(values.count)
+            return (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Float(values.count)).squareRoot()
+        }
+        #expect(rms(4) > 1.5 * rms(5), "version 4 \(rms(4)), version 5 \(rms(5))")
     }
 
     @Test("A film is saved with its stock and spektrafilm version, survives a round trip, and an unknown one is kept")
@@ -164,7 +201,8 @@ struct EditRecipeTests {
 
         // An edit made with an older or newer spektrafilm keeps its version, so it renders with that table or none.
         let older = #"{"formatVersion": 3, "processVersion": 3, "film": {"stock": "kodak_portra_400", "version": "0.2.0"}}"#
-        #expect(try JSONDecoder().decode(EditRecipe.self, from: Data(older.utf8)).film == Film(.kodakPortra400, version: "0.2.0"))
+        #expect(try JSONDecoder().decode(EditRecipe.self, from: Data(older.utf8)).film
+                == Film(.kodakPortra400, version: "0.2.0", grain: nil, halation: nil))
         let newer = #"{"formatVersion": 3, "processVersion": 3, "film": {"stock": "kodak_aerochrome", "version": "0.3.4"}}"#
         let unknown = try JSONDecoder().decode(EditRecipe.self, from: Data(newer.utf8))
         #expect(unknown.film?.stock.rawValue == "kodak_aerochrome")

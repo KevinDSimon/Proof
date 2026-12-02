@@ -664,22 +664,27 @@ public struct AdjustmentsInspector: View {
                              help: "How gradually the vignette fades in. At 0 it has a hard edge")
             }
             .disabled(recipe.vignette.amount == 0)
-            sectionHeading("Grain")
-            effectSlider("Amount", spoken: "Grain Amount", \.grain.amount, range: GrainAdjustments.amountRange,
-                         help: "Adds film grain. Judge it at 100%; smaller views show it as a shrunk export would")
-            Group {
-                effectSlider("Size", spoken: "Grain Size", \.grain.size, range: GrainAdjustments.sizeRange,
-                             help: "How large the grains are, relative to the photo")
-                effectSlider("Roughness", spoken: "Grain Roughness", \.grain.roughness, range: GrainAdjustments.roughnessRange,
-                             help: "From soft, even grain to a mix of finer, sharper grains")
+            // A film that forms its own grain or halation replaces these; the Film card sets it.
+            if !filmForms(\.formsGrain, in: recipe) {
+                sectionHeading("Grain")
+                effectSlider("Amount", spoken: "Grain Amount", \.grain.amount, range: GrainAdjustments.amountRange,
+                             help: "Adds film grain. Judge it at 100%; smaller views show it as a shrunk export would")
+                Group {
+                    effectSlider("Size", spoken: "Grain Size", \.grain.size, range: GrainAdjustments.sizeRange,
+                                 help: "How large the grains are, relative to the photo")
+                    effectSlider("Roughness", spoken: "Grain Roughness", \.grain.roughness, range: GrainAdjustments.roughnessRange,
+                                 help: "From soft, even grain to a mix of finer, sharper grains")
+                }
+                .disabled(recipe.grain.amount == 0)
             }
-            .disabled(recipe.grain.amount == 0)
-            sectionHeading("Halation")
-            effectSlider("Amount", spoken: "Halation Amount", \.halation.amount, range: GlowAdjustments.amountRange,
-                         help: "A red glow around bright lights, as film shows where light reflects off its base")
-            effectSlider("Size", spoken: "Halation Size", \.halation.size, range: GlowAdjustments.sizeRange,
-                         help: "How far the glow spreads from the lights")
-                .disabled(recipe.halation.amount == 0)
+            if !filmForms(\.formsHalation, in: recipe) {
+                sectionHeading("Halation")
+                effectSlider("Amount", spoken: "Halation Amount", \.halation.amount, range: GlowAdjustments.amountRange,
+                             help: "A red glow around bright lights, as film shows where light reflects off its base")
+                effectSlider("Size", spoken: "Halation Size", \.halation.size, range: GlowAdjustments.sizeRange,
+                             help: "How far the glow spreads from the lights")
+                    .disabled(recipe.halation.amount == 0)
+            }
             sectionHeading("Bloom")
             effectSlider("Amount", spoken: "Bloom Amount", \.bloom.amount, range: GlowAdjustments.amountRange,
                          help: "A soft glow around highlights, as a diffusion filter gives")
@@ -688,6 +693,11 @@ public struct AdjustmentsInspector: View {
                 .disabled(recipe.bloom.amount == 0)
         }
         .disabled(library.selectedEdit == nil)
+    }
+
+    /// Whether the film, switched on, forms its own grain or halation.
+    private func filmForms(_ forms: KeyPath<Film, Bool>, in recipe: EditRecipe) -> Bool {
+        library.isOn(.film) && recipe.film?[keyPath: forms] == true
     }
 
     private func effectSlider(_ title: String, spoken: String, _ keyPath: WritableKeyPath<EditRecipe, Double>,
