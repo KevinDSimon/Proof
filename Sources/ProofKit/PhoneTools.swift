@@ -1,6 +1,6 @@
 /// The tools of the iPhone editor's bottom toolbar, in its order (decision 0054). Each of Looks,
 /// Light, Color and Finish opens a sheet over the same recipe the Mac edits; Crop opens the crop
-/// tool. Adjustments without a control here, such as curves or masks, are kept as they are.
+/// tool. Adjustments without a control here, such as Guided Upright or masks, are kept as they are.
 public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     case looks, light, color, finish, crop
 
@@ -31,6 +31,7 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     /// more than fits one list. Empty for a sheet of one list.
     public var sections: [PhoneToolSection] {
         switch self {
+        case .light: [.tone, .curve]
         case .color: [.basic, .selectiveColor]
         case .finish: [.detail, .effects]
         default: []
@@ -46,8 +47,7 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
         case .crop:
             [.transformVertical, .transformHorizontal, .transformRotate, .transformAspect, .transformScale,
              .transformXOffset, .transformYOffset]
-        case .light: [.exposure, .contrast, .highlights, .shadows, .whites, .blacks]
-        case .color, .finish: sections.flatMap(\.adjustments)
+        case .light, .color, .finish: sections.flatMap(\.adjustments)
         }
     }
 
@@ -59,18 +59,21 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     public var hasAuto: Bool { self == .light }
 
     /// Whether the sheet opens at the medium height rather than the compact one: the segments and
-    /// rows above the sliders leave no room for one at the compact height.
-    public var opensAtMediumHeight: Bool { !sections.isEmpty }
+    /// rows above the sliders leave no room for one at the compact height. Light opens on Tone,
+    /// whose sliders start right under the segments, so it keeps the compact height.
+    public var opensAtMediumHeight: Bool { self == .color || self == .finish }
 }
 
 /// One segment of an iPhone tool sheet, named for the Mac's card it comes from.
 public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
-    case basic, selectiveColor, detail, effects
+    case tone, curve, basic, selectiveColor, detail, effects
 
     public var id: Self { self }
 
     public var title: String {
         switch self {
+        case .tone: "Tone"
+        case .curve: "Curve"
         case .basic: "Basic"
         case .selectiveColor: "Selective Color"
         case .detail: "Detail"
@@ -78,9 +81,15 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether choosing the segment raises a compact sheet to the medium height: the curve's
+    /// graph and handles need the room under the pickers that the compact height doesn't have.
+    public var needsMediumHeight: Bool { self == .curve }
+
     /// Every slider the segment can show, for Reset.
     public var adjustments: [PhoneAdjustment] {
         switch self {
+        case .tone: [.exposure, .contrast, .highlights, .shadows, .whites, .blacks]
+        case .curve: []
         case .basic: [.temperature, .tint, .saturation, .vibrance, .mixRed, .mixGreen, .mixBlue]
         case .selectiveColor:
             ColorRange.allCases.flatMap { [.selectiveHue($0), .selectiveSaturation($0), .selectiveBrightness($0)] }
@@ -102,6 +111,8 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
 
     private func allGroups(in recipe: EditRecipe, range: ColorRange) -> [PhoneSheetGroup] {
         switch self {
+        case .tone: [PhoneSheetGroup(sliders: PhoneToolSection.tone.adjustments)]
+        case .curve: [PhoneSheetGroup(controls: [.curve])]
         case .basic:
             [PhoneSheetGroup(controls: [.blackAndWhite]),
              PhoneSheetGroup("Profile", controls: [.profile]),
@@ -143,13 +154,16 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
 
     /// Resets each of the segment's sliders, leaving the rest of the recipe as it was. The Black
     /// & White switch, the profile and the lens switches stay, as no Mac card's Reset of a
-    /// slider changes them.
+    /// slider changes them. Curve returns every channel to a straight line, as the Mac's Curve
+    /// card's Reset does.
     public func reset(in recipe: inout EditRecipe) {
+        if self == .curve { recipe.curve = ToneCurve() }
         for adjustment in adjustments { adjustment.reset(in: &recipe) }
     }
 
     public func isChanged(in recipe: EditRecipe) -> Bool {
-        adjustments.contains { $0.isChanged(in: recipe) }
+        if self == .curve { return !recipe.curve.isIdentity }
+        return adjustments.contains { $0.isChanged(in: recipe) }
     }
 }
 
@@ -165,6 +179,8 @@ public enum PhoneSheetControl: Hashable, Sendable {
     case colorRanges
     /// The lens profile and chromatic aberration switches.
     case lensSwitches
+    /// The tone curve: its channels, graph and black, midtone and white handles.
+    case curve
 }
 
 /// A group of controls in a tool sheet's segment: a heading, then its other controls and its
@@ -202,7 +218,7 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
     case transformXOffset, transformYOffset
 
     public static let allCases: [PhoneAdjustment] =
-        PhoneTool.light.adjustments + PhoneToolSection.allCases.flatMap(\.adjustments) + PhoneTool.crop.adjustments
+        PhoneToolSection.allCases.flatMap(\.adjustments) + PhoneTool.crop.adjustments
 
     public var id: Self { self }
 
