@@ -8,6 +8,16 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     /// The tools in the Fine-tune menu, in its order.
     public static let fineTune: [PhoneTool] = [.light, .color, .finish, .looks]
 
+    /// The tool the editor opens on, as the Mac inspector chooses its segment (decision 0067):
+    /// Film for a photo with no edits or with a film, and the first of Fine-tune, Light, for one
+    /// edited without a film (#390).
+    public static func opening(for recipe: EditRecipe, unedited: EditRecipe = EditRecipe()) -> PhoneTool {
+        switch InspectorSegment.opening(for: recipe, unedited: unedited) {
+        case .film: .film
+        case .fineTune: fineTune[0]
+        }
+    }
+
     public var id: Self { self }
 
     public var title: String {

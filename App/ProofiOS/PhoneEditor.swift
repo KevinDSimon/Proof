@@ -130,8 +130,17 @@ struct PhoneEditor: View {
             isPerspective = false
         }
         .toolbar { toolbar }
-        // Editing starts on the film and exposure (decision 0067).
-        .onAppear { if tool == nil && isEditable { open(.film) } }
+        // Editing starts on the film and exposure, or on Light for a photo edited without a film
+        // (decision 0067). Chosen once the photo's edit is read, as the Mac inspector's segment is.
+        .onChange(of: openedEdit, initial: true) {
+            guard tool == nil, isEditable, !library.isCropping, let edit = library.selectedEdit else { return }
+            open(PhoneTool.opening(for: edit.recipe, unedited: edit.cameraEdit))
+        }
+    }
+
+    /// The photo in Edit, once its edit has been read.
+    private var openedEdit: PhotoReference? {
+        library.selectedEdit == nil ? nil : photo
     }
 
     // MARK: Sheets

@@ -398,4 +398,20 @@ struct PhoneToolTests {
         recipe.film = Film(.kodakPortra400, grain: nil, halation: nil)
         #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).first == .grain)
     }
+
+    @Test("Editing opens on Film for a photo with no edits or with a film, and on Light for one edited without a film")
+    func openingTool() {
+        #expect(PhoneTool.opening(for: EditRecipe()) == .film)
+        var edited = EditRecipe()
+        edited.basic.exposure = 0.5
+        #expect(PhoneTool.opening(for: edited) == .light)
+        // Choosing a film later keeps the adjustments already made, and reopens on Film.
+        var filmed = edited
+        filmed.film = Film.choosing(.kodakPortra400, after: edited.film)
+        #expect(filmed.basic == edited.basic)
+        #expect(PhoneTool.opening(for: filmed) == .film)
+        var camera = EditRecipe()
+        camera.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        #expect(PhoneTool.opening(for: camera, unedited: camera) == .film)
+    }
 }
