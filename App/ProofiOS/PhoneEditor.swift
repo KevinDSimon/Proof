@@ -353,7 +353,7 @@ private struct ToolSheet: View {
                     if tool == .looks {
                         LookSection(library: library, isCard: false)
                     } else if tool == .film {
-                        PhoneFilmControls(library: library)
+                        PhoneFilmControls(library: library, renderer: renderer)
                     } else if let section {
                         VStack(alignment: .leading, spacing: 14) {
                             Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {

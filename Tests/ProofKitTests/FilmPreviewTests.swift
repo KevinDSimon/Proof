@@ -78,13 +78,47 @@ struct FilmPreviewTests {
         let renderer = try RAWRenderer()
         let target = FilmPreviewTarget(url: url, recipe: .exposure(0.3))
         let stocks: [FilmStock?] = [nil, .kodakPortra400, .fujifilmXtra400]
-        let previews = try await renderer.thumbnails(of: url, recipes: stocks.map(target.recipe(for:)), maxPixelSize: 160)
+        let previews = try await renderer.thumbnails(of: url, recipes: stocks.map { target.recipe(for: $0) }, maxPixelSize: 160)
         for (stock, preview) in zip(stocks, previews) {
             let single = try await renderer.thumbnail(of: url, recipe: target.recipe(for: stock), maxPixelSize: 160)
             #expect(preview.width == single.width && preview.height == single.height)
             let a = Array(try #require(preview.dataProvider?.data) as Data)
             let b = Array(try #require(single.dataProvider?.data) as Data)
             #expect(zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 2 }, "\(stock?.rawValue ?? "none")")
+        }
+    }
+
+    @Test("Stock previews show the metered Exposure when choosing a stock would meter, and None its own")
+    func previewsAtMeteredExposure() {
+        let url = URL(fileURLWithPath: "/photo.dng")
+        let fresh = FilmPreviewTarget(url: url, recipe: EditRecipe())
+        #expect(fresh.metersStocks)
+        #expect(fresh.recipe(for: .kodakPortra400, metered: 0.6).basic.exposure == 0.6)
+        #expect(fresh.recipe(for: .kodakPortra400, metered: 0.6).basic.metering == .centerWeighted)
+        #expect(fresh.recipe(for: nil, metered: 0.6).basic.exposure == 0)
+        // Exposure set by hand, or a film already chosen, is what every preview shows.
+        let exposed = FilmPreviewTarget(url: url, recipe: .exposure(0.3))
+        #expect(!exposed.metersStocks)
+        #expect(exposed.recipe(for: .kodakPortra400, metered: 0.6).basic.exposure == 0.3)
+        let filmed = FilmPreviewTarget(url: url, recipe: EditRecipe(film: Film(.kodakGold200)))
+        #expect(!filmed.metersStocks)
+        #expect(!EditRecipe(film: Film(.kodakGold200)).metersOnChoosingFilm)
+    }
+
+    @Test("Previews at two exposures each match a thumbnail rendered on its own")
+    func previewsAtTwoExposures() async throws {
+        let url = ExposureMeteringTests.sampleJPEG
+        let renderer = try RAWRenderer()
+        let target = FilmPreviewTarget(url: url, recipe: EditRecipe())
+        let stocks: [FilmStock?] = [nil, .kodakPortra400]
+        let recipes = stocks.map { target.recipe(for: $0, metered: 1) }
+        let previews = try await renderer.thumbnails(of: url, recipes: recipes, maxPixelSize: 120)
+        for (recipe, preview) in zip(recipes, previews) {
+            let single = try await renderer.thumbnail(of: url, recipe: recipe, maxPixelSize: 120)
+            let a = Array(try #require(preview.dataProvider?.data) as Data)
+            let b = Array(try #require(single.dataProvider?.data) as Data)
+            #expect(a.count == b.count)
+            #expect(zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 2 })
         }
     }
 }

@@ -9,9 +9,13 @@ import SwiftUI
 /// on, so the choice shows, and takes the current spektrafilm version; the stock already chosen
 /// keeps the version it was saved with. On iPhone the Film sheet takes its place.
 ///
+/// Below Exposure, a switch for Auto exposure and, while it is on, its Metering menu (decision
+/// 0068). The first stock chosen for a photo turns it on.
+///
 /// The film's Grain and Halation replace the Effects card's while a film is chosen.
 struct FilmCard: View {
     let library: Library
+    let renderer: RAWRenderer?
     /// The group of stocks shown; `nil` shows the chosen stock's. Back to `nil` for each photo.
     @State private var chosenGroup: FilmStock.Group?
     @FocusState private var isGridFocused: Bool
@@ -42,6 +46,7 @@ struct FilmCard: View {
             }
             grid
             ExposureSlider(library: library)
+            autoExposure
             if film?.formsGrain == true {
                 amountSlider("Grain", \.grain, help: "How much of the stock's own grain the film forms")
             }
@@ -91,11 +96,46 @@ struct FilmCard: View {
     private var exposure: Double { library.selectedEdit?.recipe[keyPath: InspectorSegment.exposure] ?? 0 }
 
     private func choose(_ stock: FilmStock?) {
-        let current = library.selectedEdit?.recipe.film
-        if stock != current?.stock {
-            library.changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
+        library.chooseFilm(stock, with: renderer)
+    }
+
+    private var metering: Metering? { library.selectedEdit?.recipe.basic.metering }
+
+    /// The Auto switch on the card's trailing edge, lined up with the cards' own, and with Auto
+    /// on, how it meters. Moving Exposure turns it off and keeps the value moved to.
+    @ViewBuilder private var autoExposure: some View {
+        HStack {
+            Text("Auto Exposure")
+                .inspectorLabelStyle()
+                .accessibilityHidden(true)
+            Spacer()
+            if library.isMetering {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Metering")
+            }
+            Toggle("Auto Exposure", isOn: Binding(get: { metering != nil || library.isMetering },
+                                                  set: { library.setAutoExposure($0, with: renderer) }))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                // The highlight, as the cards' own switches are.
+                .tint(.highlight)
+                .labelsHidden()
+                .disabled(renderer == nil || library.isAutoAdjusting)
         }
-        if stock != nil, !library.isOn(.film) { library.setOn(.film, true) }
+        .help("Sets Exposure so the middle tones reach the film at middle gray. Moving Exposure turns it off.")
+        if let metering {
+            PopUpMenu(title: metering.title, items: Metering.allCases.map { choice in
+                .action(choice.title, isChecked: choice == metering) {
+                    guard let renderer, choice != metering else { return }
+                    library.chooseMetering(choice, with: renderer)
+                }
+            })
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Metering")
+            .help(metering.summary)
+            .disabled(renderer == nil || library.isAutoAdjusting)
+        }
     }
 
     /// Chooses the tile `offset` from the chosen one, staying put at either end.

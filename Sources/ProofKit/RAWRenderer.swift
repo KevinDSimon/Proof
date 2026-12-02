@@ -333,6 +333,17 @@ public actor RAWRenderer {
         AutoAdjust.tone(luminances: try samples(of: Self.measuring(recipe)).map(AutoAdjust.luminance))
     }
 
+    /// The Exposure Auto exposure sets for the open photo with `metering` (decision 0068), from
+    /// the light as it reaches the film: `recipe`'s profile, white balance, detail, lens
+    /// corrections and perspective, at Exposure 0. It meters the whole photo, as Negs does before
+    /// its crop, so the crop doesn't change it and choosing it again gives the same.
+    public func meteredExposure(recipe: EditRecipe, metering: Metering) throws -> Double {
+        var measured = Self.measuring(recipe)
+        measured.crop = nil
+        let sampled = try sampledImage(of: measured)
+        return metering.exposure(for: sampled.pixels, width: sampled.width, height: sampled.height)
+    }
+
     /// The chromatic aberration Remove Chromatic Aberration corrects in the open photo, measured
     /// on the whole uncropped photo with `recipe`'s white balance, detail and lens profile, so the
     /// measurement doesn't depend on the crop or the tone. Only the render runs on the actor; the
@@ -415,6 +426,12 @@ public actor RAWRenderer {
     /// With `region`, from 0 to 1 on each axis from the top left, only that part, at a scale that
     /// makes it about `AutoAdjust.patchSize` pixels across, up to full resolution.
     private func samples(of recipe: EditRecipe, in region: CGRect? = nil) throws -> [SIMD3<Float>] {
+        try sampledImage(of: recipe, in: region).pixels
+    }
+
+    /// `samples(of:in:)` with the size of the image they came from, row by row from the top left.
+    private func sampledImage(of recipe: EditRecipe, in region: CGRect? = nil) throws
+        -> (pixels: [SIMD3<Float>], width: Int, height: Int) {
         let filter = try decoder(for: recipe)
         if let region {
             let photo = Self.photoSize(nativeSize: nativeSize, orientation: filter.orientation, crop: recipe.crop)
@@ -444,7 +461,8 @@ public actor RAWRenderer {
         histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
-        return stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) }
+        return (stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) },
+                width, height)
     }
 
     /// Renders `region` of the open photo, from 0 to 1 on each axis from the top left, at `scale`
@@ -576,8 +594,8 @@ public actor RAWRenderer {
 
     /// Thumbnails of `url` with each of `recipes`, decoding the file once for all of them, for
     /// previews that differ only after the decode, such as the Film previews (#388). The decoder
-    /// takes its settings, such as white balance, exposure and noise reduction, from the first
-    /// recipe.
+    /// takes its settings, such as white balance and noise reduction, from the first recipe,
+    /// except the exposure: the file is decoded once for each exposure among `recipes`.
     public func thumbnails(of url: URL, recipes: [EditRecipe], lut: PreparedLUT? = nil, maxPixelSize: Int) throws -> [CGImage] {
         guard let first = recipes.first else { return [] }
         guard let filter = CIRAWFilter(imageURL: url), filter.nativeSize != .zero else {
@@ -590,15 +608,25 @@ public actor RAWRenderer {
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         let cameraDetail = CameraDetail(of: filter)
         let cameraLens = CameraLens(of: filter)
-        // The decode, made once into a bitmap that each recipe's render starts from.
-        guard let raw = Self.apply(first, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
-                                   stopsAfterDecode: true),
-              let decoded = thumbnailContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
-                                                           colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
-        else { throw RAWRendererError.renderFailed }
-        let decodedImage = CIImage(cgImage: decoded).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
-                                                                                         y: raw.extent.minY))
+        // The decode, made once into a bitmap that each recipe's render starts from. The decoder
+        // takes the exposure, so each exposure has its own: the stocks' previews at the metered
+        // one and None's at the photo's own.
+        var decodes: [Double: CIImage] = [:]
+        func decode(_ recipe: EditRecipe) throws -> CIImage {
+            let exposure = recipe.rendered.basic.exposure
+            if let decoded = decodes[exposure] { return decoded }
+            guard let raw = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                       stopsAfterDecode: true),
+                  let decoded = thumbnailContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
+                                                               colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
+            else { throw RAWRendererError.renderFailed }
+            let image = CIImage(cgImage: decoded).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
+                                                                                    y: raw.extent.minY))
+            decodes[exposure] = image
+            return image
+        }
         return try recipes.map { recipe in
+            let decodedImage = try decode(recipe)
             guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail,
                                          cameraLens: cameraLens, lut: lut, decoded: decodedImage),
                   let thumbnail = thumbnailContext.createCGImage(image, from: image.extent.integral, format: .RGBA8,

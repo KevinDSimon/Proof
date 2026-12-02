@@ -91,7 +91,7 @@ public struct AdjustmentsInspector: View {
             .frame(maxWidth: .infinity)
             .disabled(library.selectedEdit == nil)
             if shownSegment == .film {
-                FilmCard(library: library)
+                FilmCard(library: library, renderer: renderer)
                     // The segment's one card doesn't fold, as the crop tool's doesn't: folded, the
                     // segment would be empty.
                     .environment(\.foldedCards, nil)

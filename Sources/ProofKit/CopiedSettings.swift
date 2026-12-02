@@ -92,6 +92,7 @@ extension EditRecipe {
                 recipe.basic.whiteBalance = source.basic.whiteBalance
                 recipe.basic.temperature = source.basic.temperature
                 recipe.basic.tint = source.basic.tint
+            // The value only: it was metered on the copied photo, so Auto is off on the others.
             case .exposure: recipe.basic.exposure = source.basic.exposure
             case .contrast: recipe.basic.contrast = source.basic.contrast
             case .highlights: recipe.basic.highlights = source.basic.highlights

@@ -22,11 +22,15 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     /// The stocks to preview, besides None: every one on iPhone, the shown group's on the Mac and
     /// iPad, so the other groups' previews aren't made until they're shown.
     public var stocks: [FilmStock]
+    /// Choosing a stock would turn Auto exposure on, so the stocks' previews show the photo at the
+    /// metered Exposure, as choosing one would, and None's at its own (decision 0068).
+    public private(set) var metersStocks: Bool
 
     public init(url: URL, recipe: EditRecipe, isDownloading: Bool = false, stocks: [FilmStock] = FilmStock.all) {
         self.url = url
         self.stocks = stocks
         var recipe = recipe
+        metersStocks = recipe.metersOnChoosingFilm
         grain = recipe.film?.grain
         halation = recipe.film?.halation
         recipe.film = nil
@@ -36,10 +40,12 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         self.isDownloading = isDownloading
     }
 
-    /// The recipe of `stock`'s preview, or of None's for `nil`.
-    public func recipe(for stock: FilmStock?) -> EditRecipe {
+    /// The recipe of `stock`'s preview, or of None's for `nil`. `metered` is the Exposure Auto
+    /// meters for the photo, which a stock's preview takes when `metersStocks`.
+    public func recipe(for stock: FilmStock?, metered: Double? = nil) -> EditRecipe {
         var recipe = recipe
         recipe.film = stock.map { Film($0, grain: grain ?? 100, halation: halation ?? 100) }
+        if stock != nil, metersStocks, let metered { recipe.basic.setMetered(metered, by: .default) }
         return recipe
     }
 }

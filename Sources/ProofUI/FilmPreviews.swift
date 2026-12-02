@@ -36,9 +36,16 @@ public final class FilmPreviews {
             guard let renderer else { return }
             let lut: PreparedLUT? = if let look = target.recipe.look { await LUTLibrary.shared.lut(named: look.lut) } else { nil }
             let stocks = [nil] + target.stocks.map(Optional.some)
-            // One decode for all of them: they differ only in the film, after it.
-            let images = try? await renderer.thumbnails(of: target.url, recipes: stocks.map(target.recipe(for:)), lut: lut,
-                                                        maxPixelSize: Self.previewSize)
+            // A small render of its own, as choosing the stock would meter.
+            var metered: Double?
+            if target.metersStocks {
+                try? await renderer.open(target.url)
+                metered = try? await renderer.meteredExposure(recipe: target.recipe, metering: .default)
+            }
+            // One decode for all of them: they differ only in the film and the metered Exposure,
+            // which the decode doesn't take.
+            let images = try? await renderer.thumbnails(of: target.url, recipes: stocks.map { target.recipe(for: $0, metered: metered) },
+                                                        lut: lut, maxPixelSize: Self.previewSize)
             guard !Task.isCancelled else { return }
             guard let images else {
                 // Such as a photo whose download hasn't finished: try again when asked next.

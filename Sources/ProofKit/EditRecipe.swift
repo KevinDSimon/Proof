@@ -198,7 +198,14 @@ public struct BasicAdjustments: Codable, Equatable, Sendable {
     public var temperature: Double?
     /// Green (negative) to magenta (positive), `nil` for the camera's.
     public var tint: Double?
-    public var exposure: Double = 0
+    /// Any change to it, by a slider, Reset, Auto Tone or a paste, turns Auto exposure off;
+    /// only `setMetered(_:by:)` leaves it on. Decoding doesn't run the observer.
+    public var exposure: Double = 0 {
+        didSet { metering = nil }
+    }
+    /// How Auto exposure metered `exposure`, `nil` when Auto is off (decision 0068). It labels
+    /// `exposure` as `whiteBalance` labels the temperature and tint; only `exposure` renders.
+    public var metering: Metering?
     public var contrast: Double = 0
     public var texture: Double = 0
     public var clarity: Double = 0
@@ -211,7 +218,7 @@ public struct BasicAdjustments: Codable, Equatable, Sendable {
     public var saturation: Double = 0
 
     private enum CodingKeys: String, CodingKey {
-        case whiteBalance, temperature, tint, exposure, contrast, texture, clarity, dehaze, highlights, shadows, whites, blacks, vibrance, saturation
+        case whiteBalance, temperature, tint, exposure, metering, contrast, texture, clarity, dehaze, highlights, shadows, whites, blacks, vibrance, saturation
     }
 
     public init() {}
@@ -225,6 +232,9 @@ public struct BasicAdjustments: Codable, Equatable, Sendable {
         let preset = try c.decodeIfPresent(String.self, forKey: .whiteBalance)
         whiteBalance = preset.map { WhiteBalancePreset(rawValue: $0) ?? .custom } ?? (temperature == nil && tint == nil ? .asShot : .custom)
         exposure = try value(.exposure)
+        // Edits saved before Auto exposure have it off. A metering this version doesn't know
+        // reads as off; the exposure it set renders as it is.
+        metering = try c.decodeIfPresent(String.self, forKey: .metering).flatMap(Metering.init)
         contrast = try value(.contrast)
         texture = try value(.texture)
         clarity = try value(.clarity)
@@ -237,7 +247,7 @@ public struct BasicAdjustments: Codable, Equatable, Sendable {
         saturation = try value(.saturation)
     }
 
-    /// Writes As Shot's `nil` temperature and tint as `null`, so saving over a sidecar that had
+    /// Writes As Shot's `nil` temperature and tint, and `metering` with Auto off, as `null`, so saving over a sidecar that had
     /// values replaces them instead of keeping the old ones (see `Sidecar`).
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -245,6 +255,7 @@ public struct BasicAdjustments: Codable, Equatable, Sendable {
         try c.encode(temperature, forKey: .temperature)
         try c.encode(tint, forKey: .tint)
         try c.encode(exposure, forKey: .exposure)
+        try c.encode(metering, forKey: .metering)
         try c.encode(contrast, forKey: .contrast)
         try c.encode(texture, forKey: .texture)
         try c.encode(clarity, forKey: .clarity)

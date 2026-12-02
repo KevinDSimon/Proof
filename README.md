@@ -38,7 +38,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 
 **Looks and effects**
 
-- Film stocks (Kodak Portra 160 and 400, Ektar 100, Gold 200, Fujifilm X-TRA 400) simulated by spektrafilm, where exposure changes the look as it does on film, with each stock's own grain and halation. On the Mac and iPad, the inspector's Film segment shows the stocks as previews of the photo, beside Exposure, and Fine-tune holds every other tool. On iPhone, editing starts with the film and the exposure, and the other tools are under Fine-tune
+- Film stocks (Kodak Portra 160 and 400, Ektar 100, Gold 200, Fujifilm X-TRA 400) simulated by spektrafilm, where exposure changes the look as it does on film, with each stock's own grain and halation. Choosing a stock meters the photo first, center-weighted, as Negs does, and sets Exposure so the middle tones reach the film at middle gray; on the Mac and iPad, Auto Exposure can also meter with Matrix, Partial or Highlight-weighted. On the Mac and iPad, the inspector's Film segment shows the stocks as previews of the photo, beside Exposure, and Fine-tune holds every other tool. On iPhone, editing starts with the film and the exposure, and the other tools are under Fine-tune
 - Import `.cube` LUT files into a library, preview them on the photo and set their strength
 - Vignette, film grain, halation and bloom
 
