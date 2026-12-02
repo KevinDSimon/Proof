@@ -2030,6 +2030,58 @@ public final class Library {
         }
     }
 
+    // MARK: Film and Auto exposure
+
+    /// Auto exposure is metering the selected photo, which its switch shows as on meanwhile.
+    public private(set) var isMetering = false
+
+    /// Chooses `stock` as the selected photo's film, or no film for `nil`, taking the current
+    /// spektrafilm version; the stock already chosen keeps the version it was saved with.
+    /// Choosing a stock switches the film on, so the choice shows. The first stock chosen for a
+    /// photo whose Exposure hasn't been set turns Auto exposure on, Center-weighted, so the
+    /// photo's middle tones reach the film at middle gray (decision 0068). The metered value lands
+    /// on the Exposure slider, in the same Undo step when metering finishes in time.
+    public func chooseFilm(_ stock: FilmStock?, with renderer: RAWRenderer?) {
+        guard let recipe = selectedEdit?.recipe else { return }
+        let current = recipe.film
+        if stock != current?.stock {
+            changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
+        }
+        if stock != nil, !isOn(.film) { setOn(.film, true) }
+        guard stock != nil, recipe.metersOnChoosingFilm, let renderer else { return }
+        Task { await meter(.default, with: renderer, label: "Film") }
+    }
+
+    /// Turns Auto exposure on, metering Center-weighted, or off, which puts Exposure back to 0,
+    /// the photo as the camera exposed it.
+    public func setAutoExposure(_ isOn: Bool, with renderer: RAWRenderer?) {
+        if isOn {
+            guard let renderer else { return }
+            Task { await meter(selectedEdit?.recipe.basic.metering ?? .default, with: renderer, label: "Auto Exposure") }
+        } else {
+            changeEdit(label: "Auto Exposure Off") { $0.basic.exposure = 0 }
+        }
+    }
+
+    /// Meters the selected photo with `metering` and sets Exposure to the result, with Auto on.
+    public func chooseMetering(_ metering: Metering, with renderer: RAWRenderer) {
+        Task { await meter(metering, with: renderer, label: "Metering") }
+    }
+
+    /// Sets Exposure to what `metering` measures. A change to Exposure made meanwhile wins.
+    private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String) async {
+        guard !isMetering, let exposure = selectedEdit?.recipe.basic.exposure else { return }
+        isMetering = true
+        defer { isMetering = false }
+        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, recipe in
+            let stops = try await renderer.meteredExposure(recipe: recipe, metering: metering)
+            return { recipe in
+                guard recipe.basic.exposure == exposure else { return }
+                recipe.basic.setMetered(stops, by: metering)
+            }
+        }
+    }
+
     /// Opens or closes the White Balance eyedropper.
     public func toggleWhiteBalancePicker() {
         guard isEditing, !isCropping, selectedEdit?.asShot != nil else { return }

@@ -7,10 +7,11 @@ import SwiftUI
 /// Everything else is under Fine-tune.
 struct PhoneFilmControls: View {
     let library: Library
+    let renderer: RAWRenderer?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PhoneFilmStrip(library: library)
+            PhoneFilmStrip(library: library, renderer: renderer)
             PhoneToolSliders(library: library, tool: .film)
             if film?.formsGrain == true {
                 Toggle("Grain", isOn: Binding(
@@ -31,6 +32,7 @@ struct PhoneFilmControls: View {
 /// chosen one has the filmstrip's outline.
 private struct PhoneFilmStrip: View {
     let library: Library
+    let renderer: RAWRenderer?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -97,13 +99,10 @@ private struct PhoneFilmStrip: View {
 
     private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }
 
+    /// The sheet has no card switches, so choosing a stock turns Film on, as the Mac's card does.
+    /// The first stock chosen meters the photo, as on the Mac (decision 0068).
     private func choose(_ stock: FilmStock?) {
-        let current = library.selectedEdit?.recipe.film
-        if stock != current?.stock {
-            library.changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
-        }
-        // The sheet has no card switches, so choosing a stock turns Film on, as the Mac's card does.
-        if stock != nil, !library.isOn(.film) { library.setOn(.film, true) }
+        library.chooseFilm(stock, with: renderer)
     }
 
     private var previewTarget: FilmPreviewTarget? {
