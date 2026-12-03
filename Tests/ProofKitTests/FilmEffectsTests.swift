@@ -68,7 +68,10 @@ struct FilmEffectsTests {
             #expect(split.develop.size == 65)
             #expect(split.print.size == 65)
             #expect(split.data.grain.layerTable.count == 3)
-            #expect(split.data.logExposure.min < -3 && split.data.logExposure.max > 3)
+            // The exposures the film records. The black-and-white profiles start recording near
+            // -2.9, about six decades; the color stocks reach below -4.
+            let floor: Float = stock.group == .blackAndWhite ? -2.5 : -3
+            #expect(split.data.logExposure.min < floor && split.data.logExposure.max > 3, "\(stock.rawValue)")
         }
     }
 
@@ -148,6 +151,63 @@ struct FilmEffectsTests {
         }
         let portra160 = try rms(.kodakPortra160), portra400 = try rms(.kodakPortra400), gold = try rms(.kodakGold200)
         #expect(portra160 < portra400 && portra400 < gold, "\(portra160), \(portra400), \(gold)")
+    }
+
+    @Test("A black-and-white stock's grain is the same in every channel, and finer for a slower stock: Acros 100 II, then HP5 Plus and Tri-X 400, then Delta 3200")
+    func blackAndWhiteGrain() throws {
+        let input = Self.image(width: 128, height: 128) { _, _ in SIMD3(repeating: 0.3) }
+        func rms(_ stock: FilmStock) throws -> Float {
+            let data = try Self.data(stock)
+            #expect(data.monochrome && data.grain.version4 == nil)
+            let span = data.density.max[0] - data.density.min[0]
+            let pixels = Self.pixels(FilmGrain.apply(data, amount: 1, to: input, micrometersPerPixel: 5))
+            for pixel in pixels { #expect(pixel.x == pixel.y && pixel.y == pixel.z) }
+            // Process version 4 named 0.3.4's grain, which a black-and-white stock doesn't have; it draws its own.
+            #expect(Self.pixels(FilmGrain.apply(data, model: .version4, amount: 1, to: input, micrometersPerPixel: 5)) == pixels)
+            let values = pixels.map { $0.x * span }
+            let mean = values.reduce(0, +) / Float(values.count)
+            return (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Float(values.count)).squareRoot()
+        }
+        let acros = try rms(.fujifilmAcros100II), hp5 = try rms(.ilfordHP5Plus), triX = try rms(.kodakTriX400)
+        let delta = try rms(.ilfordDelta3200)
+        #expect(acros < hp5 && acros < triX && hp5 < delta && triX < delta, "\(acros), \(hp5), \(triX), \(delta)")
+        #expect(try !Self.data(.kodakPortra400).monochrome)
+    }
+
+    /// Process version 5 blurred each stock's grain alike in every channel (decision 0066). Edits
+    /// saved at 5 keep it, so its pixels are recorded: CineStill 800T's grain, where the shared
+    /// blur differs most from version 6's, on an even patch at 3.5 µm pixels. Record again with
+    /// `PROOF_RECORD_REFERENCES=1 swift test --filter version5GrainIsUnchanged` only for a change
+    /// meant to alter version 5, which needs a new process version instead.
+    @Test("Process version 5's film grain renders the pixels it was recorded with")
+    func version5GrainIsUnchanged() throws {
+        struct Recorded: Codable {
+            var stock: String
+            var pixelMicrometers: Float
+            var size: Int
+            var code: Float
+            /// The grain added to the density code, per pixel and channel, row by row.
+            var grain: [Float]
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Samples/film-grain-version5.json")
+        let size = 16, code: Float = 0.4, micrometers: Float = 3.5
+        let data = try Self.data(.cinestill800T)
+        let input = Self.image(width: size, height: size) { _, _ in SIMD3(repeating: code) }
+        let grain = Self.pixels(FilmGrain.apply(data, model: .stockVersion5, amount: 1, to: input, micrometersPerPixel: micrometers))
+            .flatMap { [$0.x - code, $0.y - code, $0.z - code] }
+        if ProcessInfo.processInfo.environment["PROOF_RECORD_REFERENCES"] == "1" {
+            let recorded = Recorded(stock: FilmStock.cinestill800T.rawValue, pixelMicrometers: micrometers, size: size, code: code,
+                                    grain: grain.map { ($0 * 1e6).rounded() / 1e6 })
+            try JSONEncoder().encode(recorded).write(to: url)
+            return
+        }
+        let recorded = try JSONDecoder().decode(Recorded.self, from: Data(contentsOf: url))
+        #expect(recorded.grain.count == grain.count)
+        // Rounding differs a little between GPUs; a changed blur moves most pixels by far more.
+        let differing = zip(recorded.grain, grain).filter { abs($0 - $1) > 2e-5 }.count
+        #expect(differing <= 1, "\(differing) of \(grain.count) values differ")
+        let rms = (grain.map { $0 * $0 }.reduce(0, +) / Float(grain.count)).squareRoot()
+        #expect(rms > 1e-3, "the recorded patch has grain to compare: RMS \(rms)")
     }
 
     static func grainMatches(_ g: Fixtures.Grain, model: FilmGrain.Model, within tolerance: Float) throws {

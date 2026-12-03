@@ -251,7 +251,7 @@ public final class Library {
             closedGroups.insert(group)
             return
         }
-        commitTask?.cancel()
+        stepCommitter.cancel()
         commitEdit(of: photo)
         if isOn { edits[photo]!.recipe.switchedOff.remove(group) } else { edits[photo]!.recipe.switchedOff.insert(group) }
         commitEdit(of: photo)
@@ -259,7 +259,7 @@ public final class Library {
     /// A control is being dragged. The change becomes one undo step, and is saved, when it ends.
     public var isAdjusting = false {
         didSet {
-            commitTask?.cancel()
+            stepCommitter.cancel()
             if !isAdjusting, let photo = browse.selectedPhoto { commitEdit(of: photo) }
         }
     }
@@ -340,7 +340,7 @@ public final class Library {
     /// Available saved locations on network volumes, which are rescanned instead of watched.
     private var networkLocations: Set<UUID> = []
     /// Commits a change made without a drag, such as a double-click reset, once the controls are idle.
-    private var commitTask: Task<Void, Never>?
+    private let stepCommitter = StepCommitter()
     /// Saved locations Proof has asked once this session to grant again for writing.
     private var askedForWriteAccess: Set<UUID> = []
     /// Photos whose rating or flag was changed since the filter or folder last changed. They stay
@@ -778,13 +778,9 @@ public final class Library {
         change(&edits[photo]!.recipe)
         // A later change before the step is made gets the step named by what changed.
         pendingStepLabel = label
-        commitTask?.cancel()
+        stepCommitter.cancel()
         guard !isAdjusting else { return }
-        commitTask = Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            commitEdit(of: photo)
-        }
+        stepCommitter.schedule { [weak self] in self?.commitEdit(of: photo) }
     }
 
     /// The name `changeEdit` was given for the step it is about to make.
@@ -898,7 +894,7 @@ public final class Library {
 
     /// The photos with the edits Proof has for them now, saved first.
     private func exportItems(_ photos: [PhotoReference]) -> [ExportQueue.Item] {
-        commitTask?.cancel()
+        stepCommitter.cancel()
         for photo in photos where edits[photo] != nil { commitEdit(of: photo) }
         return photos.compactMap { photo in
             url(ofPhoto: photo.name, in: photo.folder).map {
@@ -963,7 +959,7 @@ public final class Library {
     public func pasteSettings(to photos: [PhotoReference]? = nil) {
         guard !isCropping, let copied = copiedSettings else { return }
         let photos = photos ?? selectedPhotosInOrder
-        commitTask?.cancel()
+        stepCommitter.cancel()
         showEdited()
         for photo in photos where photo.isEditable && loadEdit(of: photo) {
             commitEdit(of: photo)
@@ -1013,7 +1009,7 @@ public final class Library {
     /// Returns the edit of each photo to the one it opens with, as one undo step in its own
     /// history, and deletes its sidecar (decision 0007). Undo writes the edit back as a new sidecar.
     private func revertEdit(of photos: [PhotoReference]) {
-        commitTask?.cancel()
+        stepCommitter.cancel()
         showEdited()
         for photo in photos where loadEdit(of: photo) {
             commitEdit(of: photo)
@@ -1413,7 +1409,7 @@ public final class Library {
         guard let index = selectedEdit?.recipe.spots.indices.last, let recipe = selectedEdit?.recipe else { return }
         selectedSpot = index
         // Held until the source is in, so adding a spot is one step.
-        commitTask?.cancel()
+        stepCommitter.cancel()
         findingSourceFor = index
         defer { if findingSourceFor == index { findingSourceFor = nil } }
         var before = recipe
@@ -1943,7 +1939,7 @@ public final class Library {
 
     public func startCropping() {
         guard isEditing, !isCropping, let photo = browse.selectedPhoto, let edit = edits[photo] else { return }
-        commitTask?.cancel()
+        stepCommitter.cancel()
         commitEdit(of: photo)
         recipeBeforeCrop = edit.recipe
         showEdited()
@@ -1965,7 +1961,7 @@ public final class Library {
     /// Cancel: returns to the edit from when the tool opened, as one undo step.
     public func cancelCropping() {
         guard isCropping, let photo = browse.selectedPhoto else { return }
-        commitTask?.cancel()
+        stepCommitter.cancel()
         if let recipeBeforeCrop { edits[photo]?.recipe = recipeBeforeCrop }
         endCropping(of: photo)
         commitEdit(of: photo)
@@ -2040,7 +2036,8 @@ public final class Library {
     /// Choosing a stock switches the film on, so the choice shows. The first stock chosen for a
     /// photo whose Exposure hasn't been set turns Auto exposure on, Center-weighted, so the
     /// photo's middle tones reach the film at middle gray (decision 0068). The metered value lands
-    /// on the Exposure slider, in the same Undo step when metering finishes in time.
+    /// on the Exposure slider, in the same Undo step however long metering takes. With Auto on
+    /// Camera, another stock is matched to the camera's preview again (decision 0072).
     public func chooseFilm(_ stock: FilmStock?, with renderer: RAWRenderer?) {
         guard let recipe = selectedEdit?.recipe else { return }
         let current = recipe.film
@@ -2048,8 +2045,8 @@ public final class Library {
             changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
         }
         if stock != nil, !isOn(.film) { setOn(.film, true) }
-        guard stock != nil, recipe.metersOnChoosingFilm, let renderer else { return }
-        Task { await meter(.default, with: renderer, label: "Film") }
+        guard let metering = recipe.metering(onChoosing: stock), let renderer else { return }
+        Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
 
     /// Turns Auto exposure on, metering Center-weighted, or off, which puts Exposure back to 0,
@@ -2068,19 +2065,55 @@ public final class Library {
         Task { await meter(metering, with: renderer, label: "Metering") }
     }
 
-    /// Sets Exposure to what `metering` measures. A change to Exposure made meanwhile wins.
+    /// Sets Exposure to what `metering` measures. A change made meanwhile to Exposure or the
+    /// stock, such as Undo of the film being metered for, or another photo chosen, drops it.
+    /// Camera's refusal leaves Exposure and Auto as they were and says why (`cameraMatchRefusal`).
+    /// One metering runs at a time; a stock chosen meanwhile is metered once it finishes, so
+    /// stepping through stocks ends with the Exposure of the last one (`LatestRequestRunner`).
     private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String) async {
-        guard !isMetering, let exposure = selectedEdit?.recipe.basic.exposure else { return }
-        isMetering = true
-        defer { isMetering = false }
-        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, recipe in
-            let stops = try await renderer.meteredExposure(recipe: recipe, metering: metering)
+        guard selectedEdit != nil else { return }
+        await meteringRunner.run(metering) { metering in
+            isMetering = true
+            return await meterOnce(metering, with: renderer, label: label)
+        }
+        isMetering = meteringRunner.isRunning
+    }
+
+    @ObservationIgnored private let meteringRunner = LatestRequestRunner<Metering>()
+
+    /// Meters once, returning whether the result was dropped because another stock was chosen
+    /// meanwhile, which `meteringRunner` meters again.
+    private func meterOnce(_ metering: Metering, with renderer: RAWRenderer, label: String) async -> Bool {
+        refusedCameraMatch = nil
+        let photo = browse.selectedPhoto
+        var metersAgain = false
+        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, measured in
+            let lut = metering == .camera ? await LUTLibrary.shared.lut(for: measured.look) : nil
+            let stops: Double
+            do {
+                stops = try await renderer.meteredExposure(recipe: measured, metering: metering, lut: lut)
+            } catch let refusal as CameraMatch.Refusal {
+                if let photo { refusedCameraMatch = (photo, measured.basic.exposure, refusal) }
+                return { _ in }
+            }
             return { recipe in
-                guard recipe.basic.exposure == exposure else { return }
-                recipe.basic.setMetered(stops, by: metering)
+                if !recipe.setMetered(stops, by: metering, measuredFor: measured) {
+                    metersAgain = recipe.metersAgain(afterDropping: measured)
+                }
             }
         }
+        return metersAgain
     }
+
+    /// Why Match Camera Brightness last couldn't match the selected photo, while its Exposure is
+    /// still the one it kept.
+    public var cameraMatchRefusal: CameraMatch.Refusal? {
+        guard let refused = refusedCameraMatch, refused.photo == browse.selectedPhoto,
+              refused.exposure == selectedEdit?.recipe.basic.exposure else { return nil }
+        return refused.refusal
+    }
+
+    private var refusedCameraMatch: (photo: PhotoReference, exposure: Double, refusal: CameraMatch.Refusal)?
 
     /// Opens or closes the White Balance eyedropper.
     public func toggleWhiteBalancePicker() {
@@ -2131,7 +2164,7 @@ public final class Library {
     public func startSamplingWhiteBalance() {
         guard isEditing, !isCropping, !isSamplingWhiteBalance, !keepsWhiteBalanceWhenMeasured, let photo = browse.selectedPhoto,
               let edit = edits[photo], edit.asShot != nil else { return }
-        commitTask?.cancel()
+        stepCommitter.cancel()
         commitEdit(of: photo)
         showEdited()
         isPickingWhiteBalance = false

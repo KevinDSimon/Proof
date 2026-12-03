@@ -14,6 +14,10 @@ import SwiftUI
 ///
 /// The red, green and blue curves are drawn in the histogram's colors, so like the histogram
 /// they are an exception to the inspector's gray.
+///
+/// With a film chosen, a thin gray line behind the curve shows the film's own response, from
+/// −6 to +6 EV at the photo's Exposure (`FilmResponse`, #400). It is only a reference: the
+/// editable curve works on top of the film.
 public struct CurveEditor: View {
     let library: Library
     /// For the iPhone's Light sheet (#380): a regular-size channel picker for a finger, larger
@@ -32,6 +36,9 @@ public struct CurveEditor: View {
     @State private var stopWatchingKeys: (@MainActor () -> Void)?
     /// The graph's frame in the window, to tell a click on it from a click elsewhere.
     @State private var graphFrame: CGRect = .zero
+    /// The film's response for `filmLineKey`, worked out off the main thread: the first time a
+    /// stock is drawn its tables may not have been read yet.
+    @State private var filmLine: [SIMD2<Double>] = []
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.doubleClickCheck) private var doubleClickCheck
     @Environment(\.editKeyWatch) private var editKeyWatch
@@ -102,6 +109,12 @@ public struct CurveEditor: View {
                     .gesture(dragGesture)
                     .onChange(of: isDragging) { if !isDragging { endDrag() } }
                     .onChange(of: selected) { updateKeyWatch() }
+                    .task(id: filmLineKey) {
+                        let key = filmLineKey
+                        filmLine = await Task.detached(priority: .userInitiated) {
+                            FilmResponse.points(for: key.film, exposure: key.exposure)
+                        }.value
+                    }
                     .onDisappear { selected = nil; updateKeyWatch() }
                     .accessibilityElement()
                     .accessibilityLabel("Tone curve")
@@ -138,6 +151,17 @@ public struct CurveEditor: View {
     private var points: [CurvePoint] { curve[channel] }
     private var levels: LevelsMap { LevelsMap(curve[levels: channel]) }
 
+    /// The film and Exposure the photo renders with: none while the Film card is switched off.
+    private struct FilmLineKey: Equatable, Sendable {
+        var film: Film?
+        var exposure: Double
+    }
+
+    private var filmLineKey: FilmLineKey {
+        let recipe = library.selectedEdit?.recipe.rendered
+        return FilmLineKey(film: recipe?.film, exposure: recipe?.basic.exposure ?? 0)
+    }
+
     // MARK: Drawing
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {
@@ -172,6 +196,16 @@ public struct CurveEditor: View {
         context.stroke(Path(CGRect(origin: .zero, size: size)), with: .color(faint), lineWidth: 1)
         context.stroke(Path { $0.move(to: CGPoint(x: 0, y: size.height)); $0.addLine(to: CGPoint(x: size.width, y: 0)) },
                        with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+        // The film's response, behind every curve, in gray on every channel: it is what a
+        // neutral tone brings to the curve, whichever channel is shown.
+        if filmLineKey.film != nil, filmLine.count > 1 {
+            context.stroke(Path { path in
+                for (i, point) in filmLine.enumerated() {
+                    let location = CGPoint(x: point.x * size.width, y: (1 - point.y) * size.height)
+                    if i == 0 { path.move(to: location) } else { path.addLine(to: location) }
+                }
+            }, with: .color(Color.primary.opacity(0.3)), lineWidth: 1)
+        }
 
         // The other channels' curves, faintly, where they aren't straight.
         for other in ToneCurve.Channel.allCases where other != channel && !curve.isIdentity(other) {

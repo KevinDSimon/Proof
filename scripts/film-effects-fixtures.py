@@ -7,6 +7,8 @@ Grain: patches of even density, from fog to the shoulder, through spektrafilm's
 apply_grain with its sublayers; the fixture keeps each patch's grain RMS per channel.
 "grain" is spektrafilm 0.3.4's, the same for every stock; "stockGrain" is each stock's
 own, from the grain commit scripts/film-grain.py bakes from, run in a second process.
+A black-and-white stock (#391) has one channel; its RMS is repeated in all three, and
+its fourth sublayer takes the finest grain size, as scripts/film-bake-bw.py bakes it.
 
 Run by scripts/bake-film-tables.sh's environment:
   build/film-bake/venv/bin/python -I scripts/film-effects-fixtures.py OUT.json GRAIN_SRC
@@ -29,7 +31,8 @@ HALATION_STOCKS = STOCKS + ["cinestill_800t"]
 # New stocks go at the end: the draws are seeded once, so earlier stocks keep their fixtures.
 STOCK_GRAIN_STOCKS = ["kodak_portra_160", "kodak_portra_400", "kodak_gold_200",
                       "kodak_portra_800", "kodak_ultramax_400", "fujifilm_pro_400h", "fujifilm_c200",
-                      "kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_500t", "cinestill_800t"]
+                      "kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_500t", "cinestill_800t",
+                      "kodak_trix400_d76_8min", "ilford_hp5_plus", "ilford_delta_3200", "fujifilm_acros_100_ii"]
 HALATION_SIZE = 201
 HALATION_PIXEL_UM = 10.0
 GRAIN_PIXEL_UM = [3.5, 10.0]
@@ -51,15 +54,21 @@ def grain_rms(stock):
     data = params.film.data
     curves = np.asarray(data.density_curves)
     curves = curves - np.nanmin(curves, axis=0)
+    channels = curves.shape[1]
+    grain = params.film_render.grain
+    layers = np.asarray(data.density_curves_layers).shape[1]
+    scales = list(grain.particle_scale_sublayers)
+    grain.particle_scale_sublayers = tuple(scales[min(i, len(scales) - 1)] for i in range(max(layers, len(scales))))
     rms = []
     for pixel in GRAIN_PIXEL_UM:
         per_density = []
         for density in GRAIN_DENSITIES:
-            patch = np.full((GRAIN_PATCH, GRAIN_PATCH, 3), density, dtype=float)
-            grained = apply_grain(patch.copy(), pixel, params.film_render.grain, curves,
+            patch = np.full((GRAIN_PATCH, GRAIN_PATCH, channels), density, dtype=float)
+            grained = apply_grain(patch.copy(), pixel, grain, curves,
                                   data.density_curves_layers, params.film.info.type)
             inner = grained[8:-8, 8:-8]
-            per_density.append(inner.reshape(-1, 3).std(axis=0).round(6).tolist())
+            std = inner.reshape(-1, channels).std(axis=0).round(6).tolist()
+            per_density.append(std * 3 if channels == 1 else std)
         rms.append(per_density)
     return rms
 

@@ -16,7 +16,7 @@ struct ExposureMeteringTests {
     @Test("An even field meters as its value with every pattern")
     func evenField() throws {
         let even = [Double](repeating: 0.3, count: 60 * 40)
-        for metering in Metering.allCases {
+        for metering in Metering.allCases where metering != .camera {
             let metered = try #require(metering.metered(even, width: 60, height: 40))
             #expect(abs(metered - 0.3) < 1e-9, "\(metering)")
         }
@@ -100,7 +100,7 @@ struct ExposureMeteringTests {
         let off = try JSONSerialization.jsonObject(with: JSONEncoder().encode(recipe)) as? [String: Any]
         #expect((off?["basic"] as? [String: Any])?["metering"] is NSNull)
         // A metering a newer Proof adds reads as off and keeps its exposure.
-        let newer = #"{"basic": {"exposure": 1.2, "metering": "camera"}}"#
+        let newer = #"{"basic": {"exposure": 1.2, "metering": "spot"}}"#
         let read = try JSONDecoder().decode(EditRecipe.self, from: Data(newer.utf8))
         #expect(read.basic.metering == nil && read.basic.exposure == 1.2)
     }
@@ -152,5 +152,102 @@ struct ExposureMeteringTests {
             print("Metered \(metering): \(metered)")
             #expect(abs(metered - stops) <= 0.05, "\(metering): \(metered)")
         }
+    }
+
+    /// Stands in for the selected photo's edit in `Library`: the recipe the controls change, and
+    /// the history its steps are recorded in.
+    @MainActor final class EditedPhoto {
+        var recipe = EditRecipe()
+        var history = EditHistory(EditRecipe())
+        func commit() { history.record(recipe, label: "Film") }
+    }
+
+    @Test("Choosing a film and the Exposure metered for it are one Undo step, however long metering takes")
+    @MainActor func filmAndSlowMeteringAreOneStep() async throws {
+        let photo = EditedPhoto()
+        let committer = StepCommitter(delay: .milliseconds(20))
+        // As `Library.chooseFilm` does: the film is changed and its step scheduled, then metering
+        // holds the step open.
+        photo.recipe.film = Film.choosing(.kodakPortra400, after: nil)
+        committer.schedule { photo.commit() }
+        await committer.holding {
+            // Metering takes many times the idle delay.
+            try? await Task.sleep(for: .milliseconds(200))
+            #expect(photo.history.steps.count == 1)
+            photo.recipe.basic.setMetered(-0.67, by: .default)
+            committer.schedule { photo.commit() }
+        }
+        #expect(photo.history.steps.count == 2)
+        let undone = photo.history.undo()
+        let restored = try #require(undone)
+        #expect(restored.film == nil)
+        #expect(restored.basic.exposure == 0)
+        #expect(restored.basic.metering == nil)
+    }
+
+    @Test("Undo while the chosen film is metering drops the metered Exposure and keeps Redo")
+    @MainActor func undoDuringMetering() async throws {
+        let photo = EditedPhoto()
+        let committer = StepCommitter(delay: .milliseconds(20))
+        photo.recipe.film = Film.choosing(.kodakPortra400, after: nil)
+        committer.schedule { photo.commit() }
+        let measured = photo.recipe
+        await committer.holding {
+            try? await Task.sleep(for: .milliseconds(100))
+            // As `Library.undoEdit` does: commit what's shown, then step back.
+            photo.commit()
+            if let undone = photo.history.undo() { photo.recipe = undone }
+            try? await Task.sleep(for: .milliseconds(100))
+            let applied = photo.recipe.setMetered(-0.67, by: .default, measuredFor: measured)
+            #expect(!applied)
+            committer.schedule { photo.commit() }
+        }
+        #expect(photo.recipe.film == nil)
+        #expect(photo.recipe.basic.exposure == 0)
+        #expect(photo.recipe.basic.metering == nil)
+        #expect(photo.history.recipe == photo.recipe)
+        #expect(photo.history.canRedo)
+        let redone = photo.history.redo()
+        #expect(redone?.film?.stock == .kodakPortra400)
+    }
+
+    @Test("A metered Exposure is dropped when the stock or Exposure changed while it metered, and kept otherwise")
+    func meteredResultFitsOnlyWhatWasMetered() {
+        var measured = EditRecipe()
+        measured.film = Film.choosing(.kodakPortra400, after: nil)
+
+        var same = measured
+        same.film?.grain = 50
+        let sameApplied = same.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(sameApplied)
+        #expect(same.basic.exposure == -0.67 && same.basic.metering == .default)
+
+        var otherStock = measured
+        otherStock.film = Film.choosing(.kodakGold200, after: nil)
+        let otherStockApplied = otherStock.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(!otherStockApplied)
+        #expect(otherStock.basic.exposure == 0 && otherStock.basic.metering == nil)
+
+        var noFilm = measured
+        noFilm.film = nil
+        let noFilmApplied = noFilm.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(!noFilmApplied)
+
+        var ownExposure = measured
+        ownExposure.basic.exposure = 0.5
+        let ownExposureApplied = ownExposure.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(!ownExposureApplied)
+        #expect(ownExposure.basic.exposure == 0.5)
+    }
+
+    @Test("A film whose metering fails is still its own Undo step")
+    @MainActor func filmWithoutMeteringIsAStep() async throws {
+        let photo = EditedPhoto()
+        let committer = StepCommitter(delay: .milliseconds(20))
+        photo.recipe.film = Film.choosing(.kodakPortra400, after: nil)
+        committer.schedule { photo.commit() }
+        await committer.holding { try? await Task.sleep(for: .milliseconds(100)) }
+        #expect(photo.history.steps.count == 2)
+        #expect(photo.history.recipe.film?.stock == .kodakPortra400)
     }
 }

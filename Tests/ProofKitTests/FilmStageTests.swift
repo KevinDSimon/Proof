@@ -70,6 +70,29 @@ struct FilmStageTests {
         }
     }
 
+    @Test("A black-and-white stock prints every color as a gray, through the single table and through the split tables")
+    func blackAndWhitePrintsGray() throws {
+        func encoded(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
+        let image = Self.image(Self.colors)
+        for stock in FilmStock.Group.blackAndWhite.stocks {
+            #expect(Film(stock).version == Film.blackAndWhiteVersion)
+            let single = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: image))
+            let split = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0.0001), to: image))
+            for (a, b) in zip(single, split) {
+                for pixel in [a, b] {
+                    let channels = [encoded(pixel.x), encoded(pixel.y), encoded(pixel.z)]
+                    // Within one 8-bit step: the half-float tables round each channel a little differently.
+                    #expect((channels.max()! - channels.min()!) * 255 < 1, "\(stock.rawValue): \(channels)")
+                }
+                // The split tables print as the single table does, as for the color stocks.
+                #expect(abs(encoded(a.y) - encoded(b.y)) * 255 < 3, "\(stock.rawValue): \(a) vs \(b)")
+            }
+            // The film still sees color: a saturated blue and an orange of similar brightness print as different grays.
+            let colors = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: Self.image([[0.05, 0.4, 0.9], [0.7, 0.2, 0.03]])))
+            #expect(abs(colors[0].y - colors[1].y) > 0.005, "\(stock.rawValue): \(colors)")
+        }
+    }
+
     @Test("A new choice of X-TRA 400 prints on Crystal Archive; an edit saved with 0.3.4 keeps Portra Endura")
     func xtraKeepsSavedPaper() throws {
         #expect(Film(.fujifilmXtra400).version == "0.3.4-2")
