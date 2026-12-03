@@ -10,7 +10,8 @@ import SwiftUI
 /// keeps the version it was saved with. On iPhone the Film sheet takes its place.
 ///
 /// Below Exposure, a switch for Auto exposure and, while it is on, its Metering menu (decision
-/// 0068). The first stock chosen for a photo turns it on.
+/// 0068). The first stock chosen for a photo turns it on. When Camera can't match the photo, a
+/// line below the menu says why (decision 0072).
 ///
 /// The film's Grain and Halation replace the Effects card's while a film is chosen.
 struct FilmCard: View {
@@ -135,6 +136,12 @@ struct FilmCard: View {
             .accessibilityLabel("Metering")
             .help(metering.summary)
             .disabled(renderer == nil || library.isAutoAdjusting)
+            if let refusal = library.cameraMatchRefusal {
+                Text(refusal.message)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

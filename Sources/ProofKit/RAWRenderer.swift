@@ -372,12 +372,72 @@ public actor RAWRenderer {
     /// The Exposure Auto exposure sets for the open photo with `metering` (decision 0068), from
     /// the light as it reaches the film: `recipe`'s profile, white balance, detail, lens
     /// corrections and perspective, at Exposure 0. It meters the whole photo, as Negs does before
-    /// its crop, so the crop doesn't change it and choosing it again gives the same.
-    public func meteredExposure(recipe: EditRecipe, metering: Metering) throws -> Double {
+    /// its crop, so the crop doesn't change it and choosing it again gives the same. Camera
+    /// renders the photo through `recipe`'s film and `lut` instead (`cameraMatchedExposure`).
+    public func meteredExposure(recipe: EditRecipe, metering: Metering, lut: PreparedLUT? = nil) throws -> Double {
+        if metering == .camera { return try cameraMatchedExposure(recipe: recipe, lut: lut) }
         var measured = Self.measuring(recipe)
         measured.crop = nil
         let sampled = try sampledImage(of: measured)
         return metering.exposure(for: sampled.pixels, width: sampled.width, height: sampled.height)
+    }
+
+    /// The Exposure Match Camera Brightness sets for the open photo (decision 0072): the one at
+    /// which the whole photo, rendered with `recipe` as the person sees it but uncropped and
+    /// without layers or effects, is about as bright as the preview the camera stored in the file.
+    /// Throws a `CameraMatch.Refusal` when the preview can't be matched by.
+    func cameraMatchedExposure(recipe: EditRecipe, lut: PreparedLUT?) throws -> Double {
+        guard let openURL else { throw RAWRendererError.noPhotoOpen }
+        let filter = try decoder(for: recipe)
+        guard let image = CameraMatch.preview(of: openURL, isRAW: defaultDecoder != nil),
+              let preview = CameraMatch.brightness(of: image)
+        else { throw CameraMatch.Refusal.noPreview }
+        // The preview shows the frame as the camera took it, so the crop's turns are left out too.
+        var proxy = recipe
+        proxy.crop = nil
+        proxy.layers = []
+        proxy.maskOverlay = nil
+        proxy.removeEffects()
+        let size = CGSize(width: CameraMatch.size, height: CameraMatch.size)
+        filter.scaleFactor = Float(Self.scaleFactor(nativeSize: nativeSize, orientation: filter.orientation, fitting: size))
+        // Each Exposure tried is a gain in linear light on one decode, so the search doesn't
+        // decode the file again for each. The decoder's own exposure isn't quite a gain: on the
+        // Leica M11 photo a match from the decode at 0 came out up to a tenth of a stop off. So
+        // the search runs twice, the second time on a decode at the first one's result.
+        var stops = 0.0
+        for _ in 0..<2 {
+            stops = try cameraMatch(proxy, decodedAt: stops, preview: preview, filter: filter, lut: lut)
+        }
+        return stops
+    }
+
+    /// `cameraMatchedExposure`'s search on one decode of `proxy` at Exposure `base`.
+    private func cameraMatch(_ proxy: EditRecipe, decodedAt base: Double, preview: (values: [Double], aspect: Double),
+                             filter: CIRAWFilter, lut: PreparedLUT?) throws -> Double {
+        var proxy = proxy
+        proxy.basic.exposure = base
+        guard let raw = Self.apply(proxy, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                   stopsAfterDecode: true),
+              let decodedImage = histogramContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
+                                                                colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
+        else { throw RAWRendererError.renderFailed }
+        let decoded = CIImage(cgImage: decodedImage).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
+                                                                                       y: raw.extent.minY))
+        return try CameraMatch.exposure(preview: preview.values, previewAspect: preview.aspect,
+                                        photoAspect: CameraMatch.aspect(Int(raw.extent.width), Int(raw.extent.height))) { stops in
+            let exposed = decoded.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: stops - base])
+            guard let image = Self.apply(proxy, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                         lut: lut, decoded: exposed)
+            else { throw RAWRendererError.renderFailed }
+            let extent = image.extent.integral
+            let width = Int(extent.width), height = Int(extent.height)
+            guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
+            var bitmap = [Float](repeating: 0, count: width * height * 4)
+            histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+                                    bounds: extent, format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            let pixels = stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) }
+            return CameraMatch.brightness(of: pixels, width: width, height: height)
+        }
     }
 
     /// The chromatic aberration Remove Chromatic Aberration corrects in the open photo, measured

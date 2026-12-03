@@ -16,7 +16,7 @@ struct ExposureMeteringTests {
     @Test("An even field meters as its value with every pattern")
     func evenField() throws {
         let even = [Double](repeating: 0.3, count: 60 * 40)
-        for metering in Metering.allCases {
+        for metering in Metering.allCases where metering != .camera {
             let metered = try #require(metering.metered(even, width: 60, height: 40))
             #expect(abs(metered - 0.3) < 1e-9, "\(metering)")
         }
@@ -100,7 +100,7 @@ struct ExposureMeteringTests {
         let off = try JSONSerialization.jsonObject(with: JSONEncoder().encode(recipe)) as? [String: Any]
         #expect((off?["basic"] as? [String: Any])?["metering"] is NSNull)
         // A metering a newer Proof adds reads as off and keeps its exposure.
-        let newer = #"{"basic": {"exposure": 1.2, "metering": "camera"}}"#
+        let newer = #"{"basic": {"exposure": 1.2, "metering": "spot"}}"#
         let read = try JSONDecoder().decode(EditRecipe.self, from: Data(newer.utf8))
         #expect(read.basic.metering == nil && read.basic.exposure == 1.2)
     }
