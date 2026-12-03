@@ -154,6 +154,7 @@ public struct CopySettingsSheet: View {
         case .vignette: "Vignette"
         case .grain: "Grain"
         case .halation: "Halation"
+        case .diffusion: "Diffusion"
         case .bloom: "Bloom"
         case .look: "Look"
         case .film: "Film"

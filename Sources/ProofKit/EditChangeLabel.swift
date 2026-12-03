@@ -59,6 +59,7 @@ extension EditRecipe {
             ("Vignette", vignette != previous.vignette),
             ("Grain", grain != previous.grain),
             ("Halation", halation != previous.halation),
+            ("Diffusion", diffusion != previous.diffusion),
             ("Bloom", bloom != previous.bloom),
             ("Lens Corrections", lens != previous.lens),
             ("Transform", transform != previous.transform),

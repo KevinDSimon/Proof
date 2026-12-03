@@ -1005,11 +1005,14 @@ public actor RAWRenderer {
         let corrected = PerspectiveTransform.apply(recipe.transform, to: undistorted)
         // Then spot removal, on the whole photo so a spot can take from outside the crop.
         let decoded = SpotRemoval.apply(recipe.spots, to: corrected)
-        // Then halation and bloom, light spreading from the highlights as it reached the film,
-        // over the whole photo so light from outside the crop still spreads into it. A film
-        // that forms its own halation replaces the Effects card's (decision 0066).
+        // Then the diffusion filter on the lens, then halation and bloom, light spreading from the
+        // highlights as it reached the film, over the whole photo so light from outside the crop
+        // still spreads into it. A film that forms its own halation replaces the Effects card's
+        // (decision 0066), and a diffusion filter replaces Bloom (decision 0073).
+        let diffused = LensDiffusion.apply(recipe.diffusion, to: decoded)
         let formsHalation = recipe.film?.formsHalation ?? false
-        let glowing = Glow.apply(halation: formsHalation ? GlowAdjustments() : recipe.halation, bloom: recipe.bloom, to: decoded)
+        let glowing = Glow.apply(halation: formsHalation ? GlowAdjustments() : recipe.halation,
+                                 bloom: recipe.rendersBloom ? recipe.bloom : GlowAdjustments(), to: diffused)
         // Then the film, which sees the light as exposed, halation included, and prints it to
         // the paper's range (decision 0065), with its own halation and grain.
         let filmed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: glowing)

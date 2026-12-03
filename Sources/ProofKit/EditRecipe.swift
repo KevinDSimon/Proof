@@ -29,6 +29,9 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var vignette: VignetteAdjustments
     public var grain: GrainAdjustments
     public var halation: GlowAdjustments
+    /// The diffusion filter on the lens, `nil` for none (decision 0073). While it has one, it
+    /// replaces `bloom`, which is kept but doesn't render.
+    public var diffusion: DiffusionFilter?
     public var bloom: GlowAdjustments
     public var lens: LensCorrections
     public var transform: PerspectiveTransform
@@ -43,7 +46,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var maskOverlay: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case formatVersion, processVersion, profile, film, basic, curve, selectiveColor, blackAndWhite, detail, look, vignette, grain, halation, bloom, lens, transform, crop, spots, layers, switchedOff
+        case formatVersion, processVersion, profile, film, basic, curve, selectiveColor, blackAndWhite, detail, look, vignette, grain, halation, diffusion, bloom, lens, transform, crop, spots, layers, switchedOff
     }
 
     public init(
@@ -58,6 +61,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         vignette: VignetteAdjustments = VignetteAdjustments(),
         grain: GrainAdjustments = GrainAdjustments(),
         halation: GlowAdjustments = GlowAdjustments(),
+        diffusion: DiffusionFilter? = nil,
         bloom: GlowAdjustments = GlowAdjustments(),
         lens: LensCorrections = LensCorrections(),
         transform: PerspectiveTransform = PerspectiveTransform(),
@@ -78,6 +82,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         self.vignette = vignette
         self.grain = grain
         self.halation = halation
+        self.diffusion = diffusion
         self.bloom = bloom
         self.lens = lens
         self.transform = transform
@@ -116,6 +121,8 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         grain = try c.decodeIfPresent(GrainAdjustments.self, forKey: .grain) ?? GrainAdjustments()
         halation = try c.decodeIfPresent(GlowAdjustments.self, forKey: .halation) ?? GlowAdjustments()
         bloom = try c.decodeIfPresent(GlowAdjustments.self, forKey: .bloom) ?? GlowAdjustments()
+        // Edits saved before diffusion filters have none, so they render as they did.
+        diffusion = try c.decodeIfPresent(DiffusionFilter.self, forKey: .diffusion)
         // Edits saved before Lens Corrections keep the decoder's default, as they always rendered.
         lens = try c.decodeIfPresent(LensCorrections.self, forKey: .lens) ?? LensCorrections()
         // Edits saved before Transform have none.
@@ -135,7 +142,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         formatVersion = Self.currentFormatVersion
     }
 
-    /// Writes `film`, `look` and `crop` as `null` when there are none, so saving over a sidecar that had
+    /// Writes `film`, `diffusion`, `look` and `crop` as `null` when there are none, so saving over a sidecar that had
     /// one replaces it instead of keeping the old value (see `Sidecar`).
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -152,6 +159,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
         try c.encode(vignette, forKey: .vignette)
         try c.encode(grain, forKey: .grain)
         try c.encode(halation, forKey: .halation)
+        try c.encode(diffusion, forKey: .diffusion)
         try c.encode(bloom, forKey: .bloom)
         try c.encode(lens, forKey: .lens)
         try c.encode(transform, forKey: .transform)
@@ -166,7 +174,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// profile does, since for a photo that offers a choice it isn't where the photo starts. A
     /// switched-off card counts only where it changes the render, as Lens Corrections does.
     public var isNeutral: Bool {
-        !switchedOff.contains { rendersDifferently(without: $0) } && profile == .embedded && film == nil && basic.isNeutral && curve == ToneCurve() && selectiveColor.isNeutral && blackAndWhite.isNeutral && detail.isNeutral && look == nil && vignette.isNeutral && grain.isNeutral && halation.isNeutral && bloom.isNeutral && lens.isNeutral && transform.isNeutral && (crop?.isIdentity ?? true) && spots.isEmpty && layers.isEmpty
+        !switchedOff.contains { rendersDifferently(without: $0) } && profile == .embedded && film == nil && basic.isNeutral && curve == ToneCurve() && selectiveColor.isNeutral && blackAndWhite.isNeutral && detail.isNeutral && look == nil && vignette.isNeutral && grain.isNeutral && halation.isNeutral && diffusion == nil && bloom.isNeutral && lens.isNeutral && transform.isNeutral && (crop?.isIdentity ?? true) && spots.isEmpty && layers.isEmpty
     }
 
     /// The photo without its adjustments, for Show Original: the profile, lens corrections, the

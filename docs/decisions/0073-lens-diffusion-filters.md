@@ -1,0 +1,25 @@
+# 0073. Lens diffusion filters, ported from spektrafilm through Negs
+
+Date: 2026-12-02
+Status: Accepted
+
+## Context
+A diffusion filter on the lens, such as a Black Pro-Mist, deflects part of the light into a soft glow around highlights, which also lifts the shadows and lowers contrast. Proof's Bloom (decision 0028) imitates the glow by eye: it finds highlights, counts clipped lights up to 16 times brighter, and spreads them by two Gaussians. spektrafilm models the filters themselves in `model/diffusion.py`, and Negs (github.com/noahhaasis/negs, GPL-3.0) ports that model to Rust in `crates/spektrafilm-model/src/diffusion.rs` with four families: Glimmerglass, Black Pro-Mist, Pro-Mist and CineBloom, each with a strength and seven finer controls. Issue #399 asks for the filter and its strength, applied before the film, and whether Bloom stays.
+
+## Decision
+- The model is spektrafilm's as Negs has it at commit 91bf26d. The filter deflects a share of the light that grows with its grade, interpolated in stops between 10% at 1/8 and 75% at 2, times the family's gain (0.65 to 1.05); the rest passes as it was. The deflected light spreads by a sum of exponentials in three groups, a core, a halo and a bloom, with each family's decay lengths, counts and shares. The halo is tinted by moving each channel's light between its narrow and wide parts, so Black Pro-Mist and CineBloom spread red wider than blue. The spread keeps each channel's total.
+- It applies in linear light on the whole photo before the crop, after spot removal and before halation, Bloom and the film stage, so the film sees the glow as part of the exposure. It is sized in micrometers of spektrafilm's 35 mm frame against the photo's long edge at the render's scale, as the film's grain and halation are, so the canvas, thumbnails and export agree. It renders with or without a film.
+- Each exponential is spektrafilm's three-Gaussian fit, as Negs' GPU path uses. For speed, each Gaussian's share is split between the two nearest of a fixed set of widths √2 apart, and each width is blurred on a copy of the photo halved as often as keeps it 2 to 4 of its pixels wide, so a wide glow costs no more than a narrow one; the copies are summed from the smallest up. Halving and enlarging widen a blur by about 0.4 of a copy pixel squared, which each blur on a copy is narrowed by. Gaussians narrower than half a pixel move almost nothing and are left where they fell.
+- The controls are the filter and its strength. Strength is offered as the grades filters are sold in, 1/8, 1/4, 1/2, 1 and 2, in a segmented control; a new choice starts at 1/2, Negs' default, and choosing another filter keeps the grade. Below 1/8 spektrafilm deflects as much light as at 1/8, so a slider's lower end would change nothing. Halo warmth, spatial scale and the groups' sizes and shares stay at each family's own, as the issue asks.
+- The filter is in the Effects card, as a Diffusion section between Halation and Bloom. While a filter is chosen it replaces Bloom: the render leaves Bloom out and the card hides it, as a film that forms its own halation replaces the card's Halation (decision 0066). Bloom stays for photos without a filter and for edits made with it. The two overlap in purpose, but Bloom rebuilds lights the sensor clipped, which the filter, spreading only the light that was recorded, doesn't; stacking both would double the glow.
+- The recipe saves `diffusion` as the family's spektrafilm name and the grade, `null` for none. Edits saved before it have none and render as they did, so `processVersion` stays 6. A family this Proof doesn't know is kept and renders as no filter. Copy Settings has a Diffusion item, ticked by default, since a filter suits every photo it is pasted on. Switching Effects off leaves the filter out.
+- The iPhone Effects sheet has the same two controls in a Diffusion group between Halation and Bloom: the filter as a full-width menu, None first, and with one chosen, the five grades in a segmented control. It hides Bloom while a filter is chosen, as the Mac card does, and the sheet's Reset for Effects removes the filter.
+
+## Measured
+- Around a single bright pixel in a 1200 × 800 render (29 µm pixels), every family's glow matches spektrafilm's exponentials within 15% from 3 to 192 pixels out, averaged over four directions, and within 6% for most radii; the three-Gaussian fit alone is within 12% of an exponential.
+- At 3456 × 2234 each filter adds about 35 to 43 ms to a render without cached intermediates on the Mac it was built on. The halved copies are cached, so a change of grade only mixes again.
+
+## Consequences
+- A filter gives the glow, lifted shadows and lower contrast of the real one, sized as on 35 mm film.
+- Around clipped lights the glow is weaker than Bloom's, since the filter can only spread the light the sensor recorded. spektrafilm's highlight boost, which rebuilds it, isn't ported.
+- The finer controls can be added later without changing the saved format, which already holds any grade.
