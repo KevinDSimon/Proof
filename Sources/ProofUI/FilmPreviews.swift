@@ -40,7 +40,7 @@ public final class FilmPreviews {
             var metered: Double?
             if target.metersStocks {
                 try? await renderer.open(target.url)
-                metered = try? await renderer.meteredExposure(recipe: target.recipe, metering: .default)
+                metered = try? await renderer.meteredExposure(recipe: target.meteringRecipe, metering: .default)
             }
             // They differ only in the film and the Exposure, so the file is decoded once for each
             // exposure: None's at the photo's own, and the stocks' at the metered one.

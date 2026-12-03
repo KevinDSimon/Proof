@@ -72,6 +72,9 @@ struct ReferenceRenderTests {
         ("film-kodachrome-64", film(.kodakKodachrome64, exposure: 0), nil),
         // A red filter on Tri-X: the blue sky darker than film-trix-400's, middle gray the same (#398).
         ("film-trix-400-red", film(.kodakTriX400, exposure: 0, filter: .red), nil),
+        // A film saved at process version 6, decoded with the decoder's tone curve as before #435:
+        // the same pixels `film` had then.
+        ("film-version-6", { var recipe = film(exposure: 0); recipe.processVersion = 6; return recipe }(), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),

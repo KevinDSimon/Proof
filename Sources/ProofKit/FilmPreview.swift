@@ -11,6 +11,28 @@ extension Film {
     }
 }
 
+extension EditRecipe {
+    /// Whether the photo is decoded without the decoder's tone curve (`DecoderTone`): with a film,
+    /// from process version 7 (#435).
+    var decodesFlat: Bool {
+        film != nil && processVersion >= 7
+    }
+
+    /// The process version the edit takes when `stock` is chosen in place of its film. Choosing a
+    /// film for a photo without one brings its edit to the current version, so the film gets the
+    /// current decode: without a film, nothing renders differently between the versions. A film
+    /// already chosen keeps the version it renders with.
+    public func processVersion(choosing stock: FilmStock?) -> Int {
+        film == nil && stock != nil ? Self.currentProcessVersion : processVersion
+    }
+
+    /// Chooses `stock` in place of the film, `nil` for none (`Film.choosing`).
+    public mutating func chooseFilm(_ stock: FilmStock?) {
+        processVersion = processVersion(choosing: stock)
+        film = stock.map { Film.choosing($0, after: film) }
+    }
+}
+
 /// The photo in Edit as the Film previews show it: its edit without the film, and the film settings
 /// each stock's preview takes from the current film when it is chosen.
 public struct FilmPreviewTarget: Equatable, Sendable {
@@ -21,6 +43,8 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     private var grain: Double?
     private var halation: Double?
     private var filter: FilmFilter?
+    /// The process version a stock's preview renders with, as choosing it would set it.
+    private var filmProcessVersion: Int
     /// A photo still downloading usually can't be read yet, so the end of its download is a new
     /// target and the previews are made again.
     public var isDownloading: Bool
@@ -39,11 +63,18 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         grain = recipe.film?.grain
         halation = recipe.film?.halation
         filter = recipe.film?.filter
+        filmProcessVersion = recipe.processVersion(choosing: stocks.first ?? .kodakPortra400)
         recipe.film = nil
         // The previews show each stock, so the film's switch doesn't hide them.
         recipe.switchedOff.remove(.film)
         self.recipe = recipe
         self.isDownloading = isDownloading
+    }
+
+    /// The recipe Auto meters for the stocks' previews: a stock's, so the photo is decoded as a
+    /// film takes it (#435). The patterns other than Camera don't depend on which stock.
+    public var meteringRecipe: EditRecipe {
+        recipe(for: stocks.first ?? .kodakPortra400)
     }
 
     /// The recipe of `stock`'s preview, or of None's for `nil`. `metered` is the Exposure Auto
@@ -55,6 +86,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
             if film.takesFilters { film.filter = filter }
             return film
         }
+        if stock != nil { recipe.processVersion = filmProcessVersion }
         if stock != nil, metersStocks, let metered { recipe.basic.setMetered(metered, by: .default) }
         return recipe
     }

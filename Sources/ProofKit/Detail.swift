@@ -63,17 +63,19 @@ public struct DetailAdjustments: Codable, Equatable, Sendable {
         func amount(_ value: Double?, scale: Double, camera: Double) -> Double {
             value.map { min(max($0, Self.range.lowerBound), Self.range.upperBound) / scale } ?? camera
         }
-        return CameraDetail(
+        var decoded = CameraDetail(
             sharpness: amount(sharpening, scale: CameraDetail.sharpnessScale, camera: camera.sharpness),
             luminanceNoiseReduction: amount(noiseReduction, scale: 100, camera: camera.luminanceNoiseReduction),
             detail: amount(noiseReductionDetail, scale: 100, camera: camera.detail),
             colorNoiseReduction: amount(colorNoiseReduction, scale: 100, camera: camera.colorNoiseReduction)
         )
+        decoded.tone = camera.tone
+        return decoded
     }
 }
 
-/// Sharpening and noise reduction as `CIRAWFilter` takes them. Read from a fresh filter, these
-/// are the camera's defaults for that photo.
+/// Sharpening and noise reduction as `CIRAWFilter` takes them, with the decoder's own tone curve.
+/// Read from a fresh filter, these are the camera's defaults for that photo.
 public struct CameraDetail: Equatable, Sendable {
     /// `sharpnessAmount`, from 0 to 2. Higher values look harsh and are left out.
     public var sharpness: Double
@@ -83,6 +85,9 @@ public struct CameraDetail: Equatable, Sendable {
     public var detail: Double
     /// `colorNoiseReductionAmount`, from 0 to 1.
     public var colorNoiseReduction: Double
+    /// The decoder's tone curve for the photo, which a film turns off (#435). `nil` leaves the
+    /// filter's as it is, for amounts not read from a filter.
+    var tone: DecoderTone?
 
     /// Sharpening's slider value per unit of `sharpnessAmount`: the slider's 0 to 100 covers 0 to 2,
     /// so a camera default of 1 shows as 50.
@@ -101,6 +106,7 @@ public struct CameraDetail: Equatable, Sendable {
         luminanceNoiseReduction = Double(filter.luminanceNoiseReductionAmount)
         detail = Double(filter.detailAmount)
         colorNoiseReduction = Double(filter.colorNoiseReductionAmount)
+        tone = DecoderTone(of: filter)
     }
 
     /// These amounts as slider values, from 0 to 100.
@@ -116,5 +122,42 @@ public struct CameraDetail: Equatable, Sendable {
         if filter.isLuminanceNoiseReductionSupported { filter.luminanceNoiseReductionAmount = Float(luminanceNoiseReduction) }
         if filter.isDetailSupported { filter.detailAmount = Float(detail) }
         if filter.isColorNoiseReductionSupported { filter.colorNoiseReductionAmount = Float(colorNoiseReduction) }
+        tone?.apply(to: filter)
+    }
+}
+
+/// The tone curve Core Image's RAW decoder applies by default: its boost, an S-curve that also
+/// darkens the shadows, the shadow bias, which lowers the black point, and the local tone map.
+/// A film shapes the tones itself, from the light that reaches it, so with a film the photo is
+/// decoded without them, as Negs does (#435). The baseline exposure stays: it is the file's own
+/// brightness calibration, 4 stops on iPhone ProRAW, not part of the look.
+struct DecoderTone: Equatable, Sendable {
+    var boost: Float
+    var boostShadow: Float
+    var shadowBias: Float
+    var localToneMap: Float
+
+    /// No tone curve: linear light, as the film takes it.
+    static let flat = DecoderTone(boost: 0, boostShadow: 0, shadowBias: 0, localToneMap: 0)
+
+    init(boost: Float, boostShadow: Float, shadowBias: Float, localToneMap: Float) {
+        self.boost = boost
+        self.boostShadow = boostShadow
+        self.shadowBias = shadowBias
+        self.localToneMap = localToneMap
+    }
+
+    init(of filter: CIRAWFilter) {
+        boost = filter.boostAmount
+        boostShadow = filter.boostShadowAmount
+        shadowBias = filter.shadowBias
+        localToneMap = filter.isLocalToneMapSupported ? filter.localToneMapAmount : 0
+    }
+
+    func apply(to filter: CIRAWFilter) {
+        filter.boostAmount = boost
+        filter.boostShadowAmount = boostShadow
+        filter.shadowBias = shadowBias
+        if filter.isLocalToneMapSupported { filter.localToneMapAmount = localToneMap }
     }
 }

@@ -377,13 +377,14 @@ public actor RAWRenderer {
     /// The Exposure Auto exposure sets for the open photo with `metering` (decision 0068), from
     /// the light as it reaches the film: `recipe`'s profile, white balance, detail, lens
     /// corrections and perspective, at Exposure 0. It meters the whole photo, as Negs does before
-    /// its crop, so the crop doesn't change it and choosing it again gives the same. Camera
+    /// its crop, so the crop doesn't change it and choosing it again gives the same. With a film,
+    /// the photo is decoded as the film takes it, without the decoder's tone curve (#435). Camera
     /// renders the photo through `recipe`'s film and `lut` instead (`cameraMatchedExposure`).
     public func meteredExposure(recipe: EditRecipe, metering: Metering, lut: PreparedLUT? = nil) throws -> Double {
         if metering == .camera { return try cameraMatchedExposure(recipe: recipe, lut: lut) }
         var measured = Self.measuring(recipe)
         measured.crop = nil
-        let sampled = try sampledImage(of: measured)
+        let sampled = try sampledImage(of: measured, decodesFlat: recipe.rendered.decodesFlat)
         return metering.exposure(for: sampled.pixels, width: sampled.width, height: sampled.height)
     }
 
@@ -531,7 +532,8 @@ public actor RAWRenderer {
     }
 
     /// `samples(of:in:)` with the size of the image they came from, row by row from the top left.
-    private func sampledImage(of recipe: EditRecipe, in region: CGRect? = nil) throws
+    /// `decodesFlat` decodes it as for a film, without the decoder's tone curve.
+    private func sampledImage(of recipe: EditRecipe, in region: CGRect? = nil, decodesFlat: Bool = false) throws
         -> (pixels: [SIMD3<Float>], width: Int, height: Int) {
         let filter = try decoder(for: recipe)
         if let region {
@@ -543,7 +545,8 @@ public actor RAWRenderer {
             filter.scaleFactor = Float(Self.scaleFactor(nativeSize: nativeSize, orientation: filter.orientation,
                                                         crop: recipe.crop, fitting: size))
         }
-        guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens) else {
+        guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                     decodesFlat: decodesFlat) else {
             throw RAWRendererError.renderFailed
         }
         var extent = image.extent.integral
@@ -702,7 +705,8 @@ public actor RAWRenderer {
     /// Thumbnails of `url` with each of `recipes`, decoding the file once for all of them, for
     /// previews that differ only after the decode, such as the Film previews (#388). The decoder
     /// takes its settings, such as white balance and noise reduction, from the first recipe,
-    /// except the exposure: the file is decoded once for each exposure among `recipes`.
+    /// except the exposure and the tone curve: the file is decoded once for each exposure among
+    /// `recipes`, with and without a film.
     public func thumbnails(of url: URL, recipes: [EditRecipe], lut: PreparedLUT? = nil, maxPixelSize: Int) throws -> [CGImage] {
         guard let first = recipes.first else { return [] }
         guard let filter = CIRAWFilter(imageURL: url), filter.nativeSize != .zero else {
@@ -718,10 +722,12 @@ public actor RAWRenderer {
         // The decode, made once into a bitmap that each recipe's render starts from. The decoder
         // takes the exposure, so each exposure has its own: the stocks' previews at the metered
         // one and None's at the photo's own.
-        var decodes: [Double: CIImage] = [:]
+        // A film's is decoded without the tone curve, so None's has a decode of its own (#435).
+        struct Decode: Hashable { var exposure: Double, flat: Bool }
+        var decodes: [Decode: CIImage] = [:]
         func decode(_ recipe: EditRecipe) throws -> CIImage {
-            let exposure = recipe.rendered.basic.exposure
-            if let decoded = decodes[exposure] { return decoded }
+            let key = Decode(exposure: recipe.rendered.basic.exposure, flat: recipe.rendered.decodesFlat)
+            if let decoded = decodes[key] { return decoded }
             guard let raw = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
                                        stopsAfterDecode: true),
                   let decoded = thumbnailContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
@@ -729,7 +735,7 @@ public actor RAWRenderer {
             else { throw RAWRendererError.renderFailed }
             let image = CIImage(cgImage: decoded).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
                                                                                     y: raw.extent.minY))
-            decodes[exposure] = image
+            decodes[key] = image
             return image
         }
         return try recipes.map { recipe in
@@ -986,7 +992,7 @@ public actor RAWRenderer {
                       cameraDetail: CameraDetail, cameraLens: CameraLens,
                       lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false,
                       stopsAfterDecode: Bool = false, decoded decodedRAW: CIImage? = nil,
-                      diffusionCache: DiffusionCache? = nil) -> CIImage? {
+                      diffusionCache: DiffusionCache? = nil, decodesFlat: Bool? = nil) -> CIImage? {
         // Switched-off cards are left out here, so nothing that renders can include them.
         let recipe = recipe.rendered
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
@@ -997,7 +1003,10 @@ public actor RAWRenderer {
         filter.neutralTemperature = Float(whiteBalance.temperature)
         filter.neutralTint = Float(whiteBalance.tint)
         filter.exposure = Float(recipe.basic.exposure)
-        recipe.detail.decoded(camera: cameraDetail).apply(to: filter)
+        // With a film, without the decoder's tone curve, so the film's own shapes the tones (#435).
+        var detail = recipe.detail.decoded(camera: cameraDetail)
+        if decodesFlat ?? recipe.decodesFlat, detail.tone != nil { detail.tone = .flat }
+        detail.apply(to: filter)
         // The lens profile corrects distortion and vignetting as the decoder reads the file.
         // A photo without one is left alone.
         if cameraLens.hasProfile { filter.isLensCorrectionEnabled = recipe.lens.appliesProfile(for: cameraLens) }
@@ -1069,7 +1078,9 @@ public actor RAWRenderer {
         input.diffusion?.strength = 0
         input.halation = defaults.halation
         input.bloom = defaults.bloom
-        input.film = defaults.film
+        // Any film stands for the film's decode without the tone curve (`decodesFlat`), which the
+        // spread is made from.
+        input.film = recipe.decodesFlat ? Film(.kodakPortra400) : defaults.film
         input.basic.highlights = defaults.basic.highlights
         input.basic.shadows = defaults.basic.shadows
         input.basic.texture = defaults.basic.texture
