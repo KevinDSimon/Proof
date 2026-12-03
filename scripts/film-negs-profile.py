@@ -13,7 +13,8 @@ checkouts in build/film-bake:
     only for its plots, as zeros. The bake reads the profile's sampled curves and
     spectra, which are unchanged.
   - the 0.3.4 checkout: Negs' neutral print filters for the stock on its
-    target_print paper, so a mid gray prints neutral.
+    target_print paper, so a mid gray prints neutral. A slide film (#394) has no
+    target_print, since it is viewed or scanned itself, and needs none.
   - the grain checkout: the profile as Negs ships it, and its grain section from
     Negs' presets/grain.toml, for scripts/film-grain.py.
 
@@ -114,16 +115,17 @@ def main(film, negs, spektrafilm, grain):
     with open(os.path.join(data, "profiles", f"{film}.json"), "w") as f:
         json.dump(converted(profile), f)
 
-    with open(os.path.join(negs, "data", "filters", "neutral_print_filters.json")) as f:
-        negs_filters = json.load(f)
-    path = os.path.join(data, "filters", "neutral_print_filters.json")
-    with open(path) as f:
-        filters = json.load(f)
-    for illuminant, films in negs_filters[paper].items():
-        if film in films:
-            filters[paper].setdefault(illuminant, {})[film] = films[film]
-    with open(path, "w") as f:
-        json.dump(filters, f, indent=4)
+    if paper is not None:
+        with open(os.path.join(negs, "data", "filters", "neutral_print_filters.json")) as f:
+            negs_filters = json.load(f)
+        path = os.path.join(data, "filters", "neutral_print_filters.json")
+        with open(path) as f:
+            filters = json.load(f)
+        for illuminant, films in negs_filters[paper].items():
+            if film in films:
+                filters[paper].setdefault(illuminant, {})[film] = films[film]
+        with open(path, "w") as f:
+            json.dump(filters, f, indent=4)
 
     with open(os.path.join(grain_data, "profiles", f"{film}.json"), "w") as f:
         json.dump(profile, f)

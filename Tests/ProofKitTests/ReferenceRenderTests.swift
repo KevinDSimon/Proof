@@ -65,6 +65,11 @@ struct ReferenceRenderTests {
         ("film-hp5-plus", film(.ilfordHP5Plus, exposure: 0), nil),
         ("film-delta-3200", film(.ilfordDelta3200, exposure: 0), nil),
         ("film-acros-100-ii", film(.fujifilmAcros100II, exposure: 0), nil),
+        // The slide films (#394), scanned with no paper.
+        ("film-velvia-50", film(.fujifilmVelvia50, exposure: 0), nil),
+        ("film-provia-100f", film(.fujifilmProvia100F, exposure: 0), nil),
+        ("film-ektachrome-100", film(.kodakEktachrome100, exposure: 0), nil),
+        ("film-kodachrome-64", film(.kodakKodachrome64, exposure: 0), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),

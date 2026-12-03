@@ -71,12 +71,13 @@ struct FilmPreviewTests {
         #expect(FilmPreviewTarget(url: url, recipe: EditRecipe(), stocks: [.kodakPortra400]) != color)
     }
 
-    @Test("Vision3 and CineStill 800T are the Cine group and the black-and-white stocks the Black & White group, so the picker shows Color, Cine and Black & White")
+    @Test("Vision3 and CineStill 800T are the Cine group, the slide films the Slide group and the black-and-white stocks the Black & White group, so the picker shows Color, Cine, Slide and Black & White")
     func groups() {
         #expect(FilmStock.Group.cine.stocks == [.kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T])
+        #expect(FilmStock.Group.slide.stocks == [.fujifilmVelvia50, .fujifilmProvia100F, .kodakEktachrome100, .kodakKodachrome64])
         #expect(FilmStock.Group.blackAndWhite.stocks == [.kodakTriX400, .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II])
         #expect(FilmStock.Group.color.stocks.count == 9)
-        #expect(FilmStock.Group.shown == [.color, .cine, .blackAndWhite])
+        #expect(FilmStock.Group.shown == [.color, .cine, .slide, .blackAndWhite])
         #expect(Set(FilmStock.all.map(\.name)).count == FilmStock.all.count)
         #expect(!FilmStock.all.contains { $0.name == $0.rawValue })
     }
