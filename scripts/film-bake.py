@@ -17,6 +17,13 @@ decades, of which the film uses 6, leaving the develop table a third of its
 points. Samples at the floor are left out of the span; inputs that dark clamp to
 its bottom, far below the film's fog.
 
+A slide film (#394) is viewed itself, with no print: PRINT "scan" bakes it with
+spektrafilm's scan_film, which scans the film's own densities under its viewing
+illuminant, so the third table runs from the film's density to sRGB. spektrafilm-lut
+has no option for it, so the bake sets it on each pipeline; the CLI still needs a
+paper, which the scan leaves unused. A scanned film's single table is baked here too,
+as <film>@<version>.filmtable.
+
 Usage: python -I scripts/film-bake.py FILM PRINT VERSION OUT_DIR WORK_DIR
 """
 
@@ -61,11 +68,34 @@ def _compute_log_e_wire(self, pipeline, spec, tap):
 
 builders.BundleBuilder._compute_log_e_wire = _compute_log_e_wire
 
+# The paper spektrafilm-lut is given for a scanned film; the scan doesn't use it.
+_SCAN = "scan"
+_UNUSED_PAPER = "kodak_portra_endura"
 
-def bake(film, paper, resolution, work):
-    out = os.path.join(work, f"{film}-{resolution}")
+
+def _scanning_pipeline(self, spec, in_entry, out_entry, print_stock):
+    """BundleBuilder._make_pipeline with scan_film set before the parameters are digested."""
+    from spektrafilm.runtime.params_builder import digest_params, init_params
+    from spektrafilm.runtime.pipeline import SimulationPipeline
+
+    params = init_params(film_profile=spec.film_profile, print_profile=print_stock)
+    if not params.film.is_positive:
+        sys.exit(f"{spec.film_profile} is a negative; only a slide film is scanned")
+    params.debug.lut_mode = True
+    params.io.scan_film = True
+    params.io.input_color_space = in_entry.primaries
+    params.io.output_color_space = out_entry.primaries
+    params.io.input_cctf_decoding = False
+    params.io.output_cctf_encoding = False
+    params.io.input_gamut_compress = spec.input_gamut_compress
+    params.io.output_gamut_compress = spec.output_gamut_compress
+    return SimulationPipeline(digest_params(params))
+
+
+def bake(film, paper, resolution, work, topology="3lut"):
+    out = os.path.join(work, f"{film}-{topology}-{resolution}")
     if cli.main(["build", "--film", film, "--print", paper, "--input", "acescct", "--output", "srgb",
-                 "--topology", "3lut", "--resolution", str(resolution), "--out", out]) != 0:
+                 "--topology", topology, "--resolution", str(resolution), "--out", out]) != 0:
         sys.exit(f"bake of {film} failed")
     bundle = glob.glob(os.path.join(out, "*", "bundle.json"))[0]
     with open(bundle) as f:
@@ -119,6 +149,12 @@ def film_data(film, wires):
 
 
 def main(film, paper, version, out_dir, work):
+    if paper == _SCAN:
+        builders.BundleBuilder._make_pipeline = _scanning_pipeline
+        paper = _UNUSED_PAPER
+        directory, _ = bake(film, paper, 65, work, topology="1lut")
+        cube = glob.glob(os.path.join(directory, "lut_*.cube"))[0]
+        film_table.main(cube, os.path.join(out_dir, f"{film}@{version}.filmtable"))
     bakes = {}
     for resolution in sorted(set(_RESOLUTIONS.values())):
         bakes[resolution] = bake(film, paper, resolution, work)

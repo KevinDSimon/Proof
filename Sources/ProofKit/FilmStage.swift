@@ -7,7 +7,7 @@ import simd
 /// its profile was tuned against (#393): Kodak Portra Endura for the Kodak still stocks and
 /// CineStill 800T, Fujifilm Crystal Archive Type II for the Fujifilm stocks, Kodak 2383 print
 /// film for Kodak Vision3, and Ilford Multigrade RC Deluxe grade 2 for the black-and-white
-/// stocks (#391).
+/// stocks (#391). Slide films have no paper: the film itself is scanned (#394).
 public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifiable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -33,12 +33,19 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     public static let ilfordDelta3200 = FilmStock(rawValue: "ilford_delta_3200")
     public static let fujifilmAcros100II = FilmStock(rawValue: "fujifilm_acros_100_ii")
     public static let kodakTriX400 = FilmStock(rawValue: "kodak_trix400_d76_8min")
+    /// The slide films (#394). Velvia 50 is from Negs' profile, adapted from Fotufilm (CC BY-SA
+    /// 4.0); spektrafilm has Velvia 100 but not 50.
+    public static let fujifilmVelvia50 = FilmStock(rawValue: "fujifilm_velvia_50")
+    public static let fujifilmProvia100F = FilmStock(rawValue: "fujifilm_provia_100f")
+    public static let kodakEktachrome100 = FilmStock(rawValue: "kodak_ektachrome_100")
+    public static let kodakKodachrome64 = FilmStock(rawValue: "kodak_kodachrome_64")
 
     /// The stocks the pickers list, in their order. Each has a table at its `currentVersion`.
     public static let all: [FilmStock] = [
         .kodakPortra160, .kodakPortra400, .kodakPortra800, .kodakEktar100, .kodakGold200, .kodakUltramax400,
         .fujifilmC200, .fujifilmXtra400, .fujifilmPro400H,
         .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T,
+        .fujifilmVelvia50, .fujifilmProvia100F, .kodakEktachrome100, .kodakKodachrome64,
         .kodakTriX400, .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II,
     ]
 
@@ -46,7 +53,7 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     /// 0.3.4, and edits saved with it keep those tables; on its own paper it is the second bake of
     /// the same spektrafilm version (#393). spektrafilm 0.3.4 can't simulate black-and-white film,
     /// so those stocks are baked with the later commit the stocks' grain comes from (#391). Every
-    /// other stock was baked on its own paper at 0.3.4.
+    /// other stock was baked at 0.3.4, on its own paper or, for a slide film, scanned (#394).
     public var currentVersion: String {
         switch self {
         case .fujifilmXtra400: "\(Film.currentVersion)-2"
@@ -76,10 +83,11 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     }
 
     /// The stock's group. CineStill 800T is Vision3 500T sold for still cameras, so it is a cine
-    /// stock with Vision3. #394 adds the slide stocks.
+    /// stock with Vision3.
     public var group: Group {
         switch self {
         case .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T: .cine
+        case .fujifilmVelvia50, .fujifilmProvia100F, .kodakEktachrome100, .kodakKodachrome64: .slide
         case .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .kodakTriX400: .blackAndWhite
         default: .color
         }
@@ -105,6 +113,10 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         case .ilfordDelta3200: "Ilford Delta 3200"
         case .fujifilmAcros100II: "Fujifilm Acros 100 II"
         case .kodakTriX400: "Kodak Tri-X 400"
+        case .fujifilmVelvia50: "Fujifilm Velvia 50"
+        case .fujifilmProvia100F: "Fujifilm Provia 100F"
+        case .kodakEktachrome100: "Kodak Ektachrome 100"
+        case .kodakKodachrome64: "Kodak Kodachrome 64"
         default: rawValue
         }
     }

@@ -40,6 +40,17 @@ reads only for its plots. Its neutral print filters and its grain come from Negs
 data/filters/neutral_print_filters.json and data/presets/grain.toml at the same
 commit.
 
+fujifilm_velvia_50, fujifilm_provia_100f, kodak_ektachrome_100 and kodak_kodachrome_64
+are slide films, which have no print: each is baked with spektrafilm's scan_film setting,
+which scans the film's own densities under its viewing illuminant, set on each pipeline
+by scripts/film-bake.py since spektrafilm-lut has no option for it. Their third split
+table runs from the film's density to sRGB; the paper the command names is unused. Their
+single table is that scanned simulation at 65 points, stored as half floats.
+fujifilm_velvia_50 is from Negs at the same commit (data/profiles/fujifilm_velvia_50.json),
+adapted by Noah Haasis from the Fotufilm film profiles by MUAStudio Inc. (CC BY-SA 4.0,
+FOTUFILM_LICENSE.txt), converted by scripts/film-negs-profile.py as CineStill 800T's is,
+with no print filters, and with its grain from Negs' data/presets/grain.toml.
+
 The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
 ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm
 film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and

@@ -57,7 +57,7 @@ struct FilmStageTests {
         }
     }
 
-    @Test("Mid gray prints neutral on every stock, the tungsten ones too, so a daylight photo doesn't turn blue")
+    @Test("Mid gray prints neutral on every stock, the tungsten ones too, so a daylight photo doesn't turn blue; a slide film keeps its own slight cast")
     func midGrayPrintsNeutral() throws {
         func encoded(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
         for stock in FilmStock.all {
@@ -65,8 +65,11 @@ struct FilmStageTests {
                                                                 to: Self.image([[0.18, 0.18, 0.18]]))).first)
             let channels = [encoded(gray.x), encoded(gray.y), encoded(gray.z)]
             // spektrafilm lights the scene with each stock's own balance light, as a daylight or
-            // tungsten film is meant to be shot, so the photo's white balance carries over.
-            #expect((channels.max()! - channels.min()!) * 255 < 6, "\(stock.rawValue): \(channels)")
+            // tungsten film is meant to be shot, so the photo's white balance carries over. A slide
+            // has no printer to balance it and keeps its own cast, as a projected slide shows it:
+            // Velvia 50 is warm by about 7 of 255.
+            let tolerance: Float = stock.group == .slide ? 8 : 6
+            #expect((channels.max()! - channels.min()!) * 255 < tolerance, "\(stock.rawValue): \(channels)")
         }
     }
 
@@ -90,6 +93,25 @@ struct FilmStageTests {
             // The film still sees color: a saturated blue and an orange of similar brightness print as different grays.
             let colors = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: Self.image([[0.05, 0.4, 0.9], [0.7, 0.2, 0.03]])))
             #expect(abs(colors[0].y - colors[1].y) > 0.005, "\(stock.rawValue): \(colors)")
+        }
+    }
+
+    @Test("A slide film is scanned itself, with no paper: it reaches its white 3 stops over mid gray and its shadows go far deeper than a negative's print")
+    func slideHasNoPaper() throws {
+        func encoded(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
+        // Stops from mid gray: −4, 0, +3, +6.
+        func grays(_ stock: FilmStock) -> [Float] {
+            let image = Self.image([-4, 0, 3, 6].map { [Float](repeating: 0.18 * exp2($0), count: 3) })
+            return Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: image)).map { encoded($0.y) * 255 }
+        }
+        let negative = grays(.kodakPortra400)
+        try #require(!FilmStock.Group.slide.stocks.isEmpty)
+        for stock in FilmStock.Group.slide.stocks {
+            #expect(Film(stock).version == Film.currentVersion)
+            let slide = grays(stock)
+            #expect(abs(slide[1] - negative[1]) < 4, "\(stock.rawValue): mid gray \(slide[1])")
+            #expect(slide[3] - slide[2] < 5, "\(stock.rawValue): \(slide)")
+            #expect(slide[0] < negative[0] / 2, "\(stock.rawValue): \(slide[0]) against Portra 400's \(negative[0])")
         }
     }
 

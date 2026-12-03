@@ -32,7 +32,8 @@ HALATION_STOCKS = STOCKS + ["cinestill_800t"]
 STOCK_GRAIN_STOCKS = ["kodak_portra_160", "kodak_portra_400", "kodak_gold_200",
                       "kodak_portra_800", "kodak_ultramax_400", "fujifilm_pro_400h", "fujifilm_c200",
                       "kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_500t", "cinestill_800t",
-                      "kodak_trix400_d76_8min", "ilford_hp5_plus", "ilford_delta_3200", "fujifilm_acros_100_ii"]
+                      "kodak_trix400_d76_8min", "ilford_hp5_plus", "ilford_delta_3200", "fujifilm_acros_100_ii",
+                      "fujifilm_velvia_50", "fujifilm_provia_100f", "kodak_ektachrome_100", "kodak_kodachrome_64"]
 HALATION_SIZE = 201
 HALATION_PIXEL_UM = 10.0
 GRAIN_PIXEL_UM = [3.5, 10.0]
@@ -57,8 +58,10 @@ def grain_rms(stock):
     channels = curves.shape[1]
     grain = params.film_render.grain
     layers = np.asarray(data.density_curves_layers).shape[1]
-    scales = list(grain.particle_scale_sublayers)
-    grain.particle_scale_sublayers = tuple(scales[min(i, len(scales) - 1)] for i in range(max(layers, len(scales))))
+    # Only the grain commit has sublayer scales; 0.3.4's grain, for "grain", has none.
+    if hasattr(grain, "particle_scale_sublayers"):
+        scales = list(grain.particle_scale_sublayers)
+        grain.particle_scale_sublayers = tuple(scales[min(i, len(scales) - 1)] for i in range(max(layers, len(scales))))
     rms = []
     for pixel in GRAIN_PIXEL_UM:
         per_density = []

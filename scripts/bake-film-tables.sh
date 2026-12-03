@@ -12,7 +12,9 @@
 # doesn't have come from Negs at a pinned commit, converted for spektrafilm 0.3.4
 # by scripts/film-negs-profile.py. Black-and-white stocks (#391) are baked with the
 # grain commit, since spektrafilm 0.3.4 has no black-and-white pipeline, by
-# scripts/film-bake-bw.py, and their tables are named with that commit.
+# scripts/film-bake-bw.py, and their tables are named with that commit. Slide films
+# (#394) have no print: scripts/film-bake.py bakes them scanned, as spektrafilm's
+# scan_film does, for the single table and the split.
 #
 # Usage: scripts/bake-film-tables.sh [film ...]
 #   With films named, bakes only those; the licence notes are written either way.
@@ -34,15 +36,20 @@ grain_commit=28bf883
 all_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
   kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
   kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
-  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
+  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min
+  fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 films=(${@:-$all_films})
 # CineStill 800T, adapted from Fotufilm under CC BY-SA 4.0 (Negs' data/FOTUFILM_LICENSE.txt).
 negs_commit=91bf26d
-negs_films=(cinestill_800t ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
+negs_films=(cinestill_800t ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min
+  fujifilm_velvia_50)
 # Black-and-white, from Negs: Fotufilm's HP5 Plus, Delta 3200 and Acros 100 II, and Negs'
 # own Tri-X 400 from Kodak's data sheet, all printed on Negs' Ilford Multigrade RC Deluxe
 # grade 2. Baked with spektrafilm at $grain_commit (scripts/film-bake-bw.py).
 bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
+# Slide films, viewed themselves rather than printed (#394): Fujifilm Velvia 50 from Negs,
+# adapted from Fotufilm, and spektrafilm's Provia 100F, Ektachrome 100 and Kodachrome 64.
+slide_films=(fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 # A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
 # edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
 # its own paper it is 0.3.4-2 (FilmStock.currentVersion). Its 0.3.4 tables stay in the app as
@@ -107,6 +114,12 @@ for film in $films; do
     continue
   fi
   tables=${revisions[$film]:-$version}
+  if (( ${slide_films[(Ie)$film]} )); then
+    "$work/venv/bin/python" -I scripts/film-bake.py "$film" scan "$tables" "$out" "$work/split"
+    "$work/venv/bin/python" -I scripts/film-grain.py "$film" "$out/$film@$tables.film.json" "$root/$work/spektrafilm-grain/src"
+    echo "Baked $film, scanned"
+    continue
+  fi
   print=$("$work/venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["info"]["target_print"])' \
     "$work/spektrafilm/src/spektrafilm/data/profiles/$film.json")
   bake=$work/bake/$film
@@ -165,6 +178,17 @@ does, and adding "midscale_neutral_density" as zeros, which spektrafilm $version
 reads only for its plots. Its neutral print filters and its grain come from Negs'
 data/filters/neutral_print_filters.json and data/presets/grain.toml at the same
 commit.
+
+fujifilm_velvia_50, fujifilm_provia_100f, kodak_ektachrome_100 and kodak_kodachrome_64
+are slide films, which have no print: each is baked with spektrafilm's scan_film setting,
+which scans the film's own densities under its viewing illuminant, set on each pipeline
+by scripts/film-bake.py since spektrafilm-lut has no option for it. Their third split
+table runs from the film's density to sRGB; the paper the command names is unused. Their
+single table is that scanned simulation at 65 points, stored as half floats.
+fujifilm_velvia_50 is from Negs at the same commit (data/profiles/fujifilm_velvia_50.json),
+adapted by Noah Haasis from the Fotufilm film profiles by MUAStudio Inc. (CC BY-SA 4.0,
+FOTUFILM_LICENSE.txt), converted by scripts/film-negs-profile.py as CineStill 800T's is,
+with no print filters, and with its grain from Negs' data/presets/grain.toml.
 
 The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
 ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm
