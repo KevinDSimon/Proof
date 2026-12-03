@@ -137,4 +137,14 @@ extension EditRecipe {
     public var metersOnChoosingFilm: Bool {
         film == nil && basic.exposure == 0 && basic.metering == nil
     }
+
+    /// Sets the Exposure Auto metered for `measured`, unless the stock or the Exposure changed
+    /// while it metered, as by Undo, another stock or the person's own Exposure: the result no
+    /// longer fits the photo then, and is dropped. Returns whether it was set.
+    @discardableResult
+    public mutating func setMetered(_ stops: Double, by metering: Metering, measuredFor measured: EditRecipe) -> Bool {
+        guard film?.stock == measured.film?.stock, basic.exposure == measured.basic.exposure else { return false }
+        basic.setMetered(stops, by: metering)
+        return true
+    }
 }
