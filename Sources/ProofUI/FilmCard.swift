@@ -38,7 +38,12 @@ struct FilmCard: View {
             if FilmStock.Group.shown.count > 1 {
                 Picker("Film Group", selection: Binding(get: { group }, set: { chosenGroup = $0 })) {
                     ForEach(FilmStock.Group.shown, id: \.self) { group in
-                        Text(group.title).tag(group)
+                        // A segmented control is never narrower than its labels. With "Black &
+                        // White" it needed 271 points, more than the card has at the inspector's
+                        // narrowest, and every card was pushed past the column's edges (#425).
+                        Text(group == .blackAndWhite ? "B&W" : group.title)
+                            .accessibilityLabel(group.title)
+                            .tag(group)
                     }
                 }
                 .segmentedPicker()
