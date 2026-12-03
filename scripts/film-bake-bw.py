@@ -14,6 +14,8 @@ the one channel in all three, as Proof's film stage reads tables. Writes, into O
                                       through the paper's print of that density
   <film>@<version>.film.json          the wires between them, the stock's halation and
                                       grain, and "monochrome": true
+  <film>@<version>.<filter>.expose.filmtable
+                                      the expose table behind each taking filter (#398)
 
 The develop and print tables act on each channel alone, so a pixel whose channels agree,
 as every pixel from the expose table does, prints as the film's one channel would. The
@@ -24,10 +26,18 @@ the film data repeats it in all three. The profiles from Negs have four sublayer
 spektrafilm's grain settings give three sizes; as in Negs' engine, the fourth takes the
 finest size.
 
+A color taking filter changes only how the film is exposed (#398): spektrafilm multiplies the
+film's spectral sensitivity by the glass's measured transmittance. Each filter's expose table
+is coded on the open film's log exposure wire, so it shares the develop and print tables, and
+is exposed more by the filter factor that brings middle gray back to where the open film puts
+it, as a photographer opens up for the filter. The filters are Hoya's glass in spektrafilm's
+color filter library at the grain commit, as Negs offers them.
+
 Usage: python -I scripts/film-bake-bw.py FILM PRINT VERSION OUT_DIR WORK_DIR
   Run with a Python that imports spektrafilm at the grain commit.
 """
 
+import copy
 import importlib
 import json
 import os
@@ -35,6 +45,7 @@ import sys
 
 import numpy as np
 
+from spektrafilm.runtime.pipeline import SimulationPipeline
 from spektrafilm_lut_creator import builders, cli
 from spektrafilm_lut_creator.builders import (
     _CMY_FILM_FOG_HEADROOM, _DENSITY_MARGIN, _DENSITY_PROBE_RESOLUTION, _LOG_E_MARGIN,
@@ -50,6 +61,10 @@ film_table = importlib.import_module("film-table")
 _ZERO_EXPOSURE_LOG = -9.0
 _RESOLUTIONS = {"expose": 33, "develop": 65, "print": 65}
 _LAYER_SAMPLES = 256
+# spektrafilm's camera.color_filter keys: Hoya X1 (green), X0 (yellow-green), Y2 (yellow),
+# YA3 (orange) and R1 (red).
+FILTERS = ["hoya_x1", "hoya_x0", "hoya_y2", "hoya_ya3", "hoya_r1"]
+_MIDDLE_GRAY = 0.18
 
 
 def sublayer_scales(scales, n_layers):
@@ -127,6 +142,25 @@ def main(film, paper, version, out_dir, work):
     printed = np.asarray(pipeline.process(density_in, inject="cmy_film", collect="rgb_out"), dtype=float).reshape(n, 3)
     printed = np.clip(builder._encode_at_tap(printed, "rgb_out", wires, spec), 0, 1)
     tables["print"] = separable([printed[:, c] for c in range(3)], n)
+
+    # lut_mode turns auto exposure off and zeroes exposure compensation in the digest; the
+    # filming stage reads both fields when it runs, so they're set on the digested params.
+    params = builder._baked[paper][0]
+    middle_gray = np.full((1, 1, 3), _MIDDLE_GRAY * gain, dtype=np.float32)
+
+    def log_e_middle_gray(pipe):
+        return float(np.asarray(pipe.process(middle_gray, collect="log_e_film"), dtype=float).ravel()[0])
+
+    open_middle_gray = log_e_middle_gray(pipeline)
+    n = _RESOLUTIONS["expose"]
+    for key in FILTERS:
+        filtered = copy.deepcopy(params)
+        filtered.camera.color_filter = key
+        factor = open_middle_gray - log_e_middle_gray(SimulationPipeline(filtered))
+        filtered.camera.exposure_compensation_ev = factor / np.log10(2)
+        exposed = np.asarray(SimulationPipeline(filtered).process(scene(n), collect="log_e_film"),
+                             dtype=float).reshape(n, n, n)
+        tables[f"{key}.expose"] = np.repeat(code_log_e(exposed)[..., None], 3, axis=-1)
 
     for role, table in tables.items():
         cube = os.path.join(work, f"{film}.{role}.cube")

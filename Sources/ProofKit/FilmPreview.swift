@@ -2,9 +2,12 @@ import Foundation
 
 extension Film {
     /// The film after choosing `stock` in place of `current` (#388). The grain and halation
-    /// amounts set for the last stock stay.
+    /// amounts set for the last stock stay, and so does a color filter while the stock takes one
+    /// (decision 0074).
     public static func choosing(_ stock: FilmStock, after current: Film?) -> Film {
-        Film(stock, grain: current?.grain ?? 100, halation: current?.halation ?? 100)
+        var film = Film(stock, grain: current?.grain ?? 100, halation: current?.halation ?? 100)
+        if film.takesFilters { film.filter = current?.filter }
+        return film
     }
 }
 
@@ -13,9 +16,11 @@ extension Film {
 public struct FilmPreviewTarget: Equatable, Sendable {
     public var url: URL
     public private(set) var recipe: EditRecipe
-    /// What a stock's preview takes from the current film: its amounts.
+    /// What a stock's preview takes from the current film: its amounts and filter. Not the stock,
+    /// so choosing another one doesn't make the previews again.
     private var grain: Double?
     private var halation: Double?
+    private var filter: FilmFilter?
     /// A photo still downloading usually can't be read yet, so the end of its download is a new
     /// target and the previews are made again.
     public var isDownloading: Bool
@@ -33,6 +38,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         metersStocks = recipe.metersOnChoosingFilm
         grain = recipe.film?.grain
         halation = recipe.film?.halation
+        filter = recipe.film?.filter
         recipe.film = nil
         // The previews show each stock, so the film's switch doesn't hide them.
         recipe.switchedOff.remove(.film)
@@ -44,7 +50,11 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     /// meters for the photo, which a stock's preview takes when `metersStocks`.
     public func recipe(for stock: FilmStock?, metered: Double? = nil) -> EditRecipe {
         var recipe = recipe
-        recipe.film = stock.map { Film($0, grain: grain ?? 100, halation: halation ?? 100) }
+        recipe.film = stock.map { stock in
+            var film = Film(stock, grain: grain ?? 100, halation: halation ?? 100)
+            if film.takesFilters { film.filter = filter }
+            return film
+        }
         if stock != nil, metersStocks, let metered { recipe.basic.setMetered(metered, by: .default) }
         return recipe
     }

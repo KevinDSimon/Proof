@@ -78,3 +78,13 @@ sublayers where spektrafilm's grain settings give three sizes, and as in Negs' e
 the fourth takes the finest. Their grain is Negs' data/presets/grain.toml at the same
 commit: the RMS granularity per stock, with spektrafilm's black-and-white defaults for
 the rest.
+
+Each <film>@28bf883.<filter>.expose.filmtable is the expose table of the same
+black-and-white simulation with a color taking filter on the lens, spektrafilm's
+camera.color_filter at that commit, for its five Hoya filters: hoya_x1 (X1, green),
+hoya_x0 (X0, yellow-green), hoya_y2 (Y2, yellow), hoya_ya3 (YA3, orange) and hoya_r1
+(R1, red), whose transmittances are spektrafilm's data/filters/colored/hoya/*.csv.
+Modified by the Proof project: scripts/film-bake-bw.py sets the exposure compensation
+that brings middle gray to the log exposure it has without the filter, since the LUT
+bake turns auto exposure off, and codes the table on the unfiltered film's log exposure
+wire, so it shares that film's develop and print tables.

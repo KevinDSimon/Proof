@@ -3,7 +3,8 @@ import ProofUI
 import SwiftUI
 
 /// The Film sheet, where editing on iPhone starts (decision 0067): the stocks as previews of the
-/// photo, then Exposure and Temperature, and with a film chosen, a switch for its grain.
+/// photo, with a black-and-white stock its color filters (decision 0074), then Exposure and
+/// Temperature, and with a film chosen, a switch for its grain.
 /// Everything else is under Fine-tune.
 struct PhoneFilmControls: View {
     let library: Library
@@ -12,6 +13,9 @@ struct PhoneFilmControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PhoneFilmStrip(library: library, renderer: renderer)
+            if film?.takesFilters == true {
+                FilmFilterPicker(library: library)
+            }
             PhoneToolSliders(library: library, tool: .film)
             if film?.formsGrain == true {
                 Toggle("Grain", isOn: Binding(

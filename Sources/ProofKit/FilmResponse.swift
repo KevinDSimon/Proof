@@ -26,8 +26,12 @@ public enum FilmResponse {
     /// The line for `film` at `exposure` stops, `stops` from left to right, or empty with no
     /// film or for a stock this Proof has no tables for. The response is worked out once per
     /// stock, across every exposure, and kept, so an Exposure drag or a redraw only reads it.
+    /// A color filter's exposure brings middle gray back to where the open film puts it, and every
+    /// gray passes the glass alike, so a filter leaves the line as it is (decision 0074).
     public static func points(for film: Film?, exposure: Double) -> [SIMD2<Double>] {
-        guard let film, let neutral = neutral(for: film) else { return [] }
+        guard var film else { return [] }
+        film.filter = nil
+        guard let neutral = neutral(for: film) else { return [] }
         let count = Int(stops.upperBound - stops.lowerBound) * stepsPerStop
         return (0...count).map { i in
             let ev = stops.lowerBound + Double(i) / Double(stepsPerStop)

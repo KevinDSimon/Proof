@@ -70,6 +70,8 @@ struct ReferenceRenderTests {
         ("film-provia-100f", film(.fujifilmProvia100F, exposure: 0), nil),
         ("film-ektachrome-100", film(.kodakEktachrome100, exposure: 0), nil),
         ("film-kodachrome-64", film(.kodakKodachrome64, exposure: 0), nil),
+        // A red filter on Tri-X: the blue sky darker than film-trix-400's, middle gray the same (#398).
+        ("film-trix-400-red", film(.kodakTriX400, exposure: 0, filter: .red), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -151,8 +153,8 @@ struct ReferenceRenderTests {
     /// Portra 400 at the photo's exposure and 3 stops over, where the film's shoulder keeps the
     /// highlights that the neutral render clips, with its own grain and halation. Gold 200 2 stops
     /// over, whose weaker antihalation layer spreads more red light around the bright sky.
-    static func film(_ stock: FilmStock = .kodakPortra400, exposure: Double) -> EditRecipe {
-        var recipe = EditRecipe(film: Film(stock))
+    static func film(_ stock: FilmStock = .kodakPortra400, exposure: Double, filter: FilmFilter? = nil) -> EditRecipe {
+        var recipe = EditRecipe(film: Film(stock, filter: filter))
         recipe.basic.exposure = exposure
         return recipe
     }

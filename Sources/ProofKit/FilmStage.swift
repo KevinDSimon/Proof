@@ -145,13 +145,19 @@ public struct Film: Codable, Hashable, Sendable {
     /// How much of the stock's own halation and scatter the film forms, in percent. `nil` in
     /// edits saved before process version 4, as `grain` is.
     public var halation: Double?
+    /// The color filter on the lens, for a black-and-white stock (decision 0074). `nil` for none, and
+    /// in edits saved before filters, which render as they did. Kept but not rendered on a stock
+    /// without the filter's table, such as a color stock.
+    public var filter: FilmFilter?
 
     /// `version` `nil` takes the stock's current version.
-    public init(_ stock: FilmStock, version: String? = nil, grain: Double? = 100, halation: Double? = 100) {
+    public init(_ stock: FilmStock, version: String? = nil, grain: Double? = 100, halation: Double? = 100,
+                filter: FilmFilter? = nil) {
         self.stock = stock
         self.version = version ?? stock.currentVersion
         self.grain = grain
         self.halation = halation
+        self.filter = filter
     }
 
     /// The table's file name in `Films`, without its extension.
@@ -162,12 +168,23 @@ public struct Film: Codable, Hashable, Sendable {
     public var formsGrain: Bool { grain != nil && FilmTables.split(for: self) != nil }
     /// Whether the film forms its own halation, in place of the Effects card's.
     public var formsHalation: Bool { halation != nil && FilmTables.split(for: self) != nil }
+
+    /// Whether the stock takes the color filters: the black-and-white stocks, which have an expose
+    /// table for each. The inspector shows the filters only for them.
+    public var takesFilters: Bool { stock.group == .blackAndWhite }
+
+    /// The filter the film renders with: `filter`, where this Proof has its table for the stock.
+    public var renderedFilter: FilmFilter? {
+        guard let filter, FilmTables.filteredExpose(for: self, filter: filter) != nil else { return nil }
+        return filter
+    }
 }
 
 /// The tables in `Films`, baked by scripts/bake-film-tables.sh (decision 0065): each stock
 /// printed on its own paper, from ACEScct to sRGB, one file per stock and version. Beside each, the same simulation split in three at the film's exposure and density,
-/// with the stock's halation and grain parameters (decision 0066). A table is read once, the
-/// first time a render uses it, and kept.
+/// with the stock's halation and grain parameters (decision 0066), and for a black-and-white stock,
+/// an expose table behind each color filter, which shares the develop and print tables (decision
+/// 0074). A table is read once, the first time a render uses it, and kept.
 enum FilmTables {
     static let fileExtension = "filmtable"
     private static let cache = OSAllocatedUnfairLock<[String: PreparedLUT]>(initialState: [:])
@@ -181,8 +198,24 @@ enum FilmTables {
         return table
     }
 
-    /// The film's split tables and data, or `nil` for a stock or version without them.
+    /// The film's split tables and data, or `nil` for a stock or version without them. With a
+    /// filter this Proof has the table for, the expose table is the filter's.
     static func split(for film: Film) -> FilmSplit? {
+        guard let open = openSplit(for: film) else { return nil }
+        guard let filter = film.filter, let expose = filteredExpose(for: film, filter: filter) else { return open }
+        return FilmSplit(expose: expose, develop: open.develop, print: open.print, data: open.data)
+    }
+
+    /// The expose table behind `filter` for the film's stock and version, or `nil` without one.
+    static func filteredExpose(for film: Film, filter: FilmFilter) -> PreparedLUT? {
+        let name = "\(film.tableName).\(filter.rawValue).expose"
+        if let table = cache.withLock({ $0[name] }) { return table }
+        guard let table = load(name) else { return nil }
+        cache.withLock { $0[name] = table }
+        return table
+    }
+
+    private static func openSplit(for film: Film) -> FilmSplit? {
         if let split = splitCache.withLock({ $0[film.tableName] }) { return split }
         guard let expose = load("\(film.tableName).expose"), let develop = load("\(film.tableName).develop"),
               let print = load("\(film.tableName).print"),
@@ -233,12 +266,13 @@ enum FilmStage {
     /// render's scale, as the negative is: grain and halation are sized against its long edge.
     /// Edits saved at process version 4 keep spektrafilm 0.3.4's grain, the same for every stock;
     /// from 5 on, the grain is the stock's own, blurred alike in every channel at 5 and by each
-    /// channel's own amount from 6.
+    /// channel's own amount from 6. A color filter has only an expose table, so a film with one
+    /// renders through the split tables even without grain or halation (decision 0074).
     static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
         let grain = film.grain.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
         let halation = film.halation.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
-        if grain > 0 || halation > 0, let split = FilmTables.split(for: film),
+        if grain > 0 || halation > 0 || film.renderedFilter != nil, let split = FilmTables.split(for: film),
            let encoded = encode.apply(extent: image.extent, arguments: [image]) {
             let extent = image.extent
             let micrometersPerPixel = FilmData.frameMicrometers / Float(max(extent.width, extent.height))
