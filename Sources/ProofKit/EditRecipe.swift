@@ -9,8 +9,10 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// they read as `apple` and render as they did. 3 added `film`; edits saved before it have
     /// none and render as they did. 4 added the film's own grain and halation (decision 0066); a
     /// film saved before it has neither and renders as it did, with the Effects card's. 5 gives
-    /// each stock its own grain; a film saved at 4 keeps the grain every stock shared.
-    public static let currentProcessVersion = 5
+    /// each stock its own grain; a film saved at 4 keeps the grain every stock shared. 6 blurs the
+    /// stock's grain by each channel's own amount (#393); a film saved at 5 keeps one blur for all
+    /// three channels.
+    public static let currentProcessVersion = 6
 
     public var formatVersion: Int
     public var processVersion: Int

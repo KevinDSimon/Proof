@@ -90,7 +90,7 @@ struct ExposureMeteringTests {
         var metered = recipe
         metered.basic.setMetered(0.7, by: .centerWeighted)
         #expect(metered.rendered.basic.exposure == recipe.rendered.basic.exposure)
-        #expect(EditRecipe.currentProcessVersion == 5)
+        #expect(EditRecipe.currentProcessVersion == 6)
 
         let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(metered)) as? [String: Any]
         let basic = try #require(written?["basic"] as? [String: Any])

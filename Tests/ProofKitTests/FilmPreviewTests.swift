@@ -71,6 +71,15 @@ struct FilmPreviewTests {
         #expect(FilmPreviewTarget(url: url, recipe: EditRecipe(), stocks: [.kodakPortra400]) != color)
     }
 
+    @Test("Vision3 and CineStill 800T are the Cine group, so the picker shows Color and Cine")
+    func cineGroup() {
+        #expect(FilmStock.Group.cine.stocks == [.kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T])
+        #expect(FilmStock.Group.color.stocks.count == 9)
+        #expect(FilmStock.Group.shown == [.color, .cine])
+        #expect(Set(FilmStock.all.map(\.name)).count == FilmStock.all.count)
+        #expect(!FilmStock.all.contains { $0.name == $0.rawValue })
+    }
+
     /// Runs only with `PROOF_SAMPLE_DNG`, like the other tests of real photos.
     @Test("Film previews decoded once match thumbnails rendered one at a time", .enabled(if: sampleDNG != nil))
     func previewsMatchThumbnails() async throws {

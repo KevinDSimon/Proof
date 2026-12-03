@@ -28,6 +28,9 @@ struct PreviewTile: View {
                 // doesn't make its tile shorter than its neighbors.
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? titleLines + 1 : titleLines, reservesSpace: true)
                 .truncationMode(titleLines == 1 ? .middle : .tail)
+                // A stock's name shrinks a little rather than being cut where the inspector is
+                // narrow.
+                .minimumScaleFactor(titleLines == 1 ? 1 : 0.8)
                 .multilineTextAlignment(.center)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .frame(maxWidth: .infinity)

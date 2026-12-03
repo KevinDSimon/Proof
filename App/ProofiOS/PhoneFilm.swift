@@ -66,6 +66,8 @@ private struct PhoneFilmStrip: View {
                 .font(.caption)
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2, reservesSpace: true)
+                // Shrinks a little rather than cut "Kodak Ultramax 400" or "Kodak Vision3 250D".
+                .minimumScaleFactor(0.8)
                 .multilineTextAlignment(.center)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .frame(width: Self.tileWidth)
