@@ -10,7 +10,9 @@
 # the tables alone. Needs uv (https://github.com/astral-sh/uv) and network
 # access the first time, to fetch spektrafilm and Python 3.13. Stocks spektrafilm
 # doesn't have come from Negs at a pinned commit, converted for spektrafilm 0.3.4
-# by scripts/film-negs-profile.py.
+# by scripts/film-negs-profile.py. Black-and-white stocks (#391) are baked with the
+# grain commit, since spektrafilm 0.3.4 has no black-and-white pipeline, by
+# scripts/film-bake-bw.py, and their tables are named with that commit.
 #
 # Usage: scripts/bake-film-tables.sh [film ...]
 #   With films named, bakes only those; the licence notes are written either way.
@@ -31,11 +33,16 @@ version=0.3.4
 grain_commit=28bf883
 all_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
   kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
-  kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t)
+  kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
+  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
 films=(${@:-$all_films})
 # CineStill 800T, adapted from Fotufilm under CC BY-SA 4.0 (Negs' data/FOTUFILM_LICENSE.txt).
 negs_commit=91bf26d
-negs_films=(cinestill_800t)
+negs_films=(cinestill_800t ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
+# Black-and-white, from Negs: Fotufilm's HP5 Plus, Delta 3200 and Acros 100 II, and Negs'
+# own Tri-X 400 from Kodak's data sheet, all printed on Negs' Ilford Multigrade RC Deluxe
+# grade 2. Baked with spektrafilm at $grain_commit (scripts/film-bake-bw.py).
+bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
 # A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
 # edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
 # its own paper it is 0.3.4-2 (FilmStock.currentVersion). Its 0.3.4 tables stay in the app as
@@ -71,6 +78,14 @@ if [[ ! -x $work/venv/bin/spektrafilm-lut ]]; then
   # --no-deps leaves out the Qt and napari interface, which baking doesn't use.
   "$uv" pip install --quiet -p "$work/venv/bin/python" --no-deps -e "$work/spektrafilm"
 fi
+# The grain commit in its own environment, for the black-and-white bake.
+if [[ ! -x $work/venv-bw/bin/spektrafilm-lut ]]; then
+  "$uv" venv --quiet -p 3.13 "$work/venv-bw"
+  "$uv" pip install --quiet -p "$work/venv-bw/bin/python" "numpy~=2.4" "scipy~=1.17" "colour-science~=0.4.6" \
+    "scikit-image~=0.26" "matplotlib~=3.10" "opt-einsum~=3.4.0" "numba~=0.64" "OpenImageIO~=3.1.11" \
+    "pyfftw~=0.15.0" "rawpy~=0.26.1" "exiv2~=0.18.1" "lensfunpy~=1.18.0" "Pillow~=12.1" "markdown~=3.7"
+  "$uv" pip install --quiet -p "$work/venv-bw/bin/python" --no-deps -e "$work/spektrafilm-grain"
+fi
 
 for film in $negs_films; do
   "$work/venv/bin/python" -I scripts/film-negs-profile.py "$film" "$work/negs" "$work/spektrafilm" "$work/spektrafilm-grain"
@@ -79,6 +94,18 @@ done
 mkdir -p "$out"
 for film in $films; do
   (( ${all_films[(Ie)$film]} )) || { echo "Unknown film $film" >&2; exit 64; }
+  if (( ${bw_films[(Ie)$film]} )); then
+    print=$("$work/venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["info"]["target_print"])' \
+      "$work/spektrafilm-grain/src/spektrafilm/data/profiles/$film.json")
+    bake=$work/bake/$film
+    rm -rf "$bake"
+    "$work/venv-bw/bin/spektrafilm-lut" build --film "$film" --print "$print" \
+      --input acescct --output srgb --topology 1lut --resolution 65 --out "$bake"
+    "$work/venv/bin/python" -I scripts/film-table.py "$bake"/*/lut_*.cube "$out/$film@$grain_commit.filmtable"
+    "$work/venv-bw/bin/python" -I scripts/film-bake-bw.py "$film" "$print" "$grain_commit" "$out" "$work/split"
+    echo "Baked $film on $print"
+    continue
+  fi
   tables=${revisions[$film]:-$version}
   print=$("$work/venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["info"]["target_print"])' \
     "$work/spektrafilm/src/spektrafilm/data/profiles/$film.json")
@@ -138,4 +165,32 @@ does, and adding "midscale_neutral_density" as zeros, which spektrafilm $version
 reads only for its plots. Its neutral print filters and its grain come from Negs'
 data/filters/neutral_print_filters.json and data/presets/grain.toml at the same
 commit.
+
+The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
+ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm
+film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
+kodak_trix400_d76_8min, Tri-X 400 developed in D-76 for 8 minutes, made for Negs from
+Kodak's data sheet F-4017 and marked experimental there. Each prints on Negs'
+ilford_mgrc_deluxe_grade2, Ilford Multigrade RC Deluxe grade 2, the paper its profile
+names as target_print, made for Negs from Ilford's data sheet. Negs licenses its
+Tri-X 400 and Multigrade profiles CC BY-SA 4.0 (data/CHANGELOG.txt and
+data/profile-sources/bw-expansion/README.md at that commit). spektrafilm $version has no black-and-white pipeline, so they are
+baked with spektrafilm at commit $grain_commit, and their tables are named
+<film>@$grain_commit. Each <film>@$grain_commit.filmtable is
+  spektrafilm-lut build --film <name> --print ilford_mgrc_deluxe_grade2 --input acescct --output srgb --topology 1lut --resolution 65
+stored as half floats. That commit's 3-table bake can't carry the film's one channel, so
+scripts/film-bake-bw.py runs the same simulation at the same points and writes each
+split table with that channel in all three, the develop and print tables acting on each
+channel alone; the log exposure wire leaves out zero exposures as above.
+<film>@$grain_commit.film.json holds the wires, and the halation and grain spektrafilm
+sets at that commit, each first-channel value repeated in all three, as spektrafilm
+reads one channel's settings for a black-and-white film. Modified by the Proof project:
+scripts/film-negs-profile.py keeps only the development time each profile names as
+default_development_time (HP5 Plus 6.5 minutes in Ilfotec HC 1+31, Delta 3200 9
+minutes in DD-X 1+4, Acros 100 II 7 minutes in D-76), since spektrafilm at that commit
+doesn't read that field and would take the middle time; the profiles have four grain
+sublayers where spektrafilm's grain settings give three sizes, and as in Negs' engine
+the fourth takes the finest. Their grain is Negs' data/presets/grain.toml at the same
+commit: the RMS granularity per stock, with spektrafilm's black-and-white defaults for
+the rest.
 EOF

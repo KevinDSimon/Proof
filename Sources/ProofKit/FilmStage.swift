@@ -5,8 +5,9 @@ import simd
 
 /// A film stock the film stage can simulate, by its spektrafilm name. Each prints on the paper
 /// its profile was tuned against (#393): Kodak Portra Endura for the Kodak still stocks and
-/// CineStill 800T, Fujifilm Crystal Archive Type II for the Fujifilm stocks, and Kodak 2383 print
-/// film for Kodak Vision3.
+/// CineStill 800T, Fujifilm Crystal Archive Type II for the Fujifilm stocks, Kodak 2383 print
+/// film for Kodak Vision3, and Ilford Multigrade RC Deluxe grade 2 for the black-and-white
+/// stocks (#391).
 public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifiable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -26,19 +27,32 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     public static let kodakVision3_500T = FilmStock(rawValue: "kodak_vision3_500t")
     /// From Negs' profile, adapted from Fotufilm (CC BY-SA 4.0); spektrafilm has no CineStill.
     public static let cinestill800T = FilmStock(rawValue: "cinestill_800t")
+    /// The black-and-white stocks, from Negs' profiles (#391): HP5 Plus, Delta 3200 and Acros 100
+    /// II adapted from Fotufilm, and Tri-X 400 made for Negs from Kodak's data sheet.
+    public static let ilfordHP5Plus = FilmStock(rawValue: "ilford_hp5_plus")
+    public static let ilfordDelta3200 = FilmStock(rawValue: "ilford_delta_3200")
+    public static let fujifilmAcros100II = FilmStock(rawValue: "fujifilm_acros_100_ii")
+    public static let kodakTriX400 = FilmStock(rawValue: "kodak_trix400_d76_8min")
 
     /// The stocks the pickers list, in their order. Each has a table at its `currentVersion`.
     public static let all: [FilmStock] = [
         .kodakPortra160, .kodakPortra400, .kodakPortra800, .kodakEktar100, .kodakGold200, .kodakUltramax400,
         .fujifilmC200, .fujifilmXtra400, .fujifilmPro400H,
         .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T,
+        .kodakTriX400, .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II,
     ]
 
     /// The version a new choice of the stock takes. X-TRA 400 was printed on Kodak Portra Endura at
     /// 0.3.4, and edits saved with it keep those tables; on its own paper it is the second bake of
-    /// the same spektrafilm version (#393). Every other stock was baked on its own paper at 0.3.4.
+    /// the same spektrafilm version (#393). spektrafilm 0.3.4 can't simulate black-and-white film,
+    /// so those stocks are baked with the later commit the stocks' grain comes from (#391). Every
+    /// other stock was baked on its own paper at 0.3.4.
     public var currentVersion: String {
-        self == .fujifilmXtra400 ? "\(Film.currentVersion)-2" : Film.currentVersion
+        switch self {
+        case .fujifilmXtra400: "\(Film.currentVersion)-2"
+        case _ where group == .blackAndWhite: Film.blackAndWhiteVersion
+        default: Film.currentVersion
+        }
     }
 
     /// The kinds of stock the Mac and iPad film picker shows one at a time (#402).
@@ -62,10 +76,11 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     }
 
     /// The stock's group. CineStill 800T is Vision3 500T sold for still cameras, so it is a cine
-    /// stock with Vision3. #391 and #394 add the black-and-white and slide stocks.
+    /// stock with Vision3. #394 adds the slide stocks.
     public var group: Group {
         switch self {
         case .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T: .cine
+        case .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .kodakTriX400: .blackAndWhite
         default: .color
         }
     }
@@ -86,6 +101,10 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         case .kodakVision3_250D: "Kodak Vision3 250D"
         case .kodakVision3_500T: "Kodak Vision3 500T"
         case .cinestill800T: "CineStill 800T"
+        case .ilfordHP5Plus: "Ilford HP5 Plus"
+        case .ilfordDelta3200: "Ilford Delta 3200"
+        case .fujifilmAcros100II: "Fujifilm Acros 100 II"
+        case .kodakTriX400: "Kodak Tri-X 400"
         default: rawValue
         }
     }
@@ -100,6 +119,9 @@ public struct Film: Codable, Hashable, Sendable {
     /// The spektrafilm version scripts/bake-film-tables.sh bakes, which new choices take, with a
     /// revision after a hyphen for a stock baked again at the same version (`FilmStock.currentVersion`).
     public static let currentVersion = "0.3.4"
+    /// The spektrafilm commit the black-and-white stocks are baked with, which new choices of them
+    /// take (#391): the commit their grain, and every color stock's, comes from.
+    public static let blackAndWhiteVersion = "28bf883"
     /// The film's own grain and halation, as a share of the stock's, in percent (decision 0066).
     public static let amountRange = 0.0...200.0
 

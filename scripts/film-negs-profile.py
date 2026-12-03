@@ -17,6 +17,14 @@ checkouts in build/film-bake:
   - the grain checkout: the profile as Negs ships it, and its grain section from
     Negs' presets/grain.toml, for scripts/film-grain.py.
 
+A black-and-white profile (channel_model "bw", #391) is baked from the grain checkout
+alone, since spektrafilm 0.3.4 has no black-and-white pipeline. Into that checkout go the
+profile with its development-time family reduced to the one time Negs names as
+"default_development_time" (or its only time), which spektrafilm's commit doesn't read and
+would otherwise replace with the middle time, a push for HP5 Plus; the paper it names as
+target_print, as Negs ships it; and its grain section. Black-and-white papers need no
+neutral print filters.
+
 Usage: python -I scripts/film-negs-profile.py FILM NEGS_DIR SPEKTRAFILM_DIR GRAIN_DIR
 """
 
@@ -48,16 +56,60 @@ def converted(profile):
 
 
 def grain_section(toml, film):
-    match = re.search(rf"^\[{re.escape(film)}\]\n(?:(?!\[).*\n?)*", toml, re.MULTILINE)
+    match = re.search(rf"^\[{re.escape(film)}\]\n(?:(?!\[)\S.*\n?)*", toml, re.MULTILINE)
     if not match:
         sys.exit(f"{film}: no grain section in Negs' presets/grain.toml")
     return match.group(0).rstrip() + "\n"
+
+
+def one_development_time(profile):
+    """The profile with only its default development time, as a one-member family."""
+    profile = json.loads(json.dumps(profile))
+    data = profile["data"]
+    times = data.get("development_time") or []
+    default = data.pop("default_development_time", None)
+    profile["metadata"].pop("estimated_development_times", None)
+    if len(times) > 1:
+        if default not in times:
+            sys.exit(f"{profile['info']['stock']}: no default development time among {times}")
+        i = times.index(default)
+        data["density_curves"] = [row[i:i + 1] for row in data["density_curves"]]
+        data["density_curves_layers"] = [[layer[i:i + 1] for layer in row] for row in data["density_curves_layers"]]
+        data["base_density"] = [row[i:i + 1] for row in data["base_density"]]
+        model = data["density_curves_model"]
+        for key in ("centers", "amplitudes", "sigmas", "alphas"):
+            if model.get(key) is not None:
+                model[key] = model[key][i:i + 1]
+        data["development_time"] = times[i:i + 1]
+    return profile
+
+
+def add_grain_section(negs, grain_data, film):
+    with open(os.path.join(negs, "data", "presets", "grain.toml")) as f:
+        section = grain_section(f.read(), film)
+    path = os.path.join(grain_data, "presets", "grain.toml")
+    with open(path) as f:
+        toml = f.read()
+    if not re.search(rf"^\[{re.escape(film)}\]$", toml, re.MULTILINE):
+        with open(path, "a") as f:
+            f.write("\n" + section)
 
 
 def main(film, negs, spektrafilm, grain):
     with open(os.path.join(negs, "data", "profiles", f"{film}.json")) as f:
         profile = json.load(f)
     paper = profile["info"]["target_print"]
+    grain_data = os.path.join(grain, "src", "spektrafilm", "data")
+    if profile["info"].get("channel_model") == "bw":
+        with open(os.path.join(grain_data, "profiles", f"{film}.json"), "w") as f:
+            json.dump(one_development_time(profile), f)
+        with open(os.path.join(negs, "data", "profiles", f"{paper}.json")) as f:
+            paper_profile = json.load(f)
+        with open(os.path.join(grain_data, "profiles", f"{paper}.json"), "w") as f:
+            json.dump(one_development_time(paper_profile), f)
+        add_grain_section(negs, grain_data, film)
+        return
+
     data = os.path.join(spektrafilm, "src", "spektrafilm", "data")
     with open(os.path.join(data, "profiles", f"{film}.json"), "w") as f:
         json.dump(converted(profile), f)
@@ -73,17 +125,9 @@ def main(film, negs, spektrafilm, grain):
     with open(path, "w") as f:
         json.dump(filters, f, indent=4)
 
-    grain_data = os.path.join(grain, "src", "spektrafilm", "data")
     with open(os.path.join(grain_data, "profiles", f"{film}.json"), "w") as f:
         json.dump(profile, f)
-    with open(os.path.join(negs, "data", "presets", "grain.toml")) as f:
-        section = grain_section(f.read(), film)
-    path = os.path.join(grain_data, "presets", "grain.toml")
-    with open(path) as f:
-        toml = f.read()
-    if not re.search(rf"^\[{re.escape(film)}\]$", toml, re.MULTILINE):
-        with open(path, "a") as f:
-            f.write("\n" + section)
+    add_grain_section(negs, grain_data, film)
 
 
 if __name__ == "__main__":
