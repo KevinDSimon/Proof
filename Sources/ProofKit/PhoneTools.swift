@@ -152,13 +152,14 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
              PhoneSheetGroup("Lens Corrections", controls: [.lensSwitches])]
         case .effects:
             // A film that forms its own grain or halation replaces the Effects ones with its amount.
-            // A diffusion filter, chosen on the Mac, replaces Bloom.
+            // A diffusion filter replaces Bloom, as on the Mac (decision 0073).
             [filmForms(\.formsGrain, in: recipe)
                  ? PhoneSheetGroup("Grain", sliders: [.filmGrain])
                  : PhoneSheetGroup("Grain", sliders: [.grain, .grainSize, .grainRoughness]),
              filmForms(\.formsHalation, in: recipe)
                  ? PhoneSheetGroup("Halation", sliders: [.filmHalation])
-                 : PhoneSheetGroup("Halation", sliders: [.halation, .halationSize])]
+                 : PhoneSheetGroup("Halation", sliders: [.halation, .halationSize]),
+             PhoneSheetGroup("Diffusion", controls: [.diffusion])]
                 + (recipe.rendersBloom ? [PhoneSheetGroup("Bloom", sliders: [.bloom, .bloomSize])] : [])
                 + [PhoneSheetGroup("Vignette", sliders: [.vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather])]
         }
@@ -176,14 +177,16 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     /// Resets each of the segment's sliders, leaving the rest of the recipe as it was. The Black
     /// & White switch, the profile and the lens switches stay, as no Mac card's Reset of a
     /// slider changes them. Curve returns every channel to a straight line, as the Mac's Curve
-    /// card's Reset does.
+    /// card's Reset does. Effects also removes the diffusion filter, as the Mac's Effects card does.
     public func reset(in recipe: inout EditRecipe) {
         if self == .curve { recipe.curve = ToneCurve() }
+        if self == .effects { recipe.diffusion = nil }
         for adjustment in adjustments { adjustment.reset(in: &recipe) }
     }
 
     public func isChanged(in recipe: EditRecipe) -> Bool {
         if self == .curve { return !recipe.curve.isIdentity }
+        if self == .effects, recipe.diffusion != nil { return true }
         return adjustments.contains { $0.isChanged(in: recipe) }
     }
 }
@@ -202,6 +205,8 @@ public enum PhoneSheetControl: Hashable, Sendable {
     case lensSwitches
     /// The tone curve: its channels, graph and black, midtone and white handles.
     case curve
+    /// The diffusion filter menu and, with a filter chosen, its grades.
+    case diffusion
 }
 
 /// A group of controls in a tool sheet's segment: a heading, then its other controls and its

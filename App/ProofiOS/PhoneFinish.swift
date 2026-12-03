@@ -63,3 +63,46 @@ struct PhoneLensSwitches: View {
         if !library.isOn(.lens) { library.setOn(.lens, true) }
     }
 }
+
+/// The diffusion filter in the Effects sheet (decision 0073): a full-width menu, None first, as the
+/// profile's is, and with a filter chosen, its grade as filters are sold in, as on the Mac. A
+/// filter chosen in place of another keeps the grade.
+struct PhoneDiffusionRow: View {
+    let library: Library
+
+    var body: some View {
+        let diffusion = library.selectedEdit?.recipe.diffusion
+        Menu {
+            Picker("Diffusion Filter", selection: Binding(get: { diffusion?.kind }, set: choose)) {
+                Text("None").tag(DiffusionFilter.Kind?.none)
+                ForEach(DiffusionFilter.Kind.all) { Text($0.name).tag(Optional($0)) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            PhoneMenuLabel(title: diffusion?.kind.name ?? "None")
+        }
+        .phoneMenuStyle()
+        .accessibilityLabel("Diffusion Filter")
+        .accessibilityValue(diffusion?.kind.name ?? "None")
+        .accessibilityHint("A filter on the lens that spreads light from highlights into a soft glow")
+        if let diffusion {
+            Picker("Strength", selection: Binding(
+                get: { diffusion.strength },
+                set: { strength in change { $0.diffusion?.strength = strength } })) {
+                ForEach(DiffusionFilter.grades, id: \.strength) { Text($0.title).tag($0.strength) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityHint("The filter's grade, as sold")
+        }
+    }
+
+    private func choose(_ kind: DiffusionFilter.Kind?) {
+        change { recipe in recipe.diffusion = kind.map { DiffusionFilter($0, strength: recipe.diffusion?.strength ?? 0.5) } }
+    }
+
+    private func change(_ body: (inout EditRecipe) -> Void) {
+        // The sheet has no switches, so choosing turns Effects on, as a slider does.
+        if !library.isOn(.effects) { library.setOn(.effects, true) }
+        library.changeEdit(body)
+    }
+}

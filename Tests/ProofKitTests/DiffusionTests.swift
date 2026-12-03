@@ -56,11 +56,16 @@ struct DiffusionTests {
         #expect(EditRecipe(diffusion: DiffusionFilter(.proMist)).changeLabel(from: EditRecipe()) == "Diffusion")
     }
 
-    @Test("On iPhone, Effects leaves out Bloom while a filter chosen on the Mac replaces it")
-    func phoneHidesBloom() {
-        let recipe = EditRecipe(diffusion: DiffusionFilter(.blackProMist))
-        #expect(PhoneToolSection.effects.groups(in: recipe, range: .red).map(\.title) == ["Grain", "Halation", "Vignette"])
+    @Test("On iPhone, Effects has the filter, leaves out Bloom while one is chosen, and Reset removes it")
+    func phoneDiffusion() {
+        var recipe = EditRecipe(diffusion: DiffusionFilter(.blackProMist))
+        let groups = PhoneToolSection.effects.groups(in: recipe, range: .red)
+        #expect(groups.map(\.title) == ["Grain", "Halation", "Diffusion", "Vignette"])
+        #expect(groups[2].controls == [.diffusion] && groups[2].sliders.isEmpty)
         #expect(PhoneToolSection.effects.adjustments.contains(.bloom))
+        #expect(PhoneToolSection.effects.isChanged(in: recipe))
+        PhoneToolSection.effects.reset(in: &recipe)
+        #expect(recipe.diffusion == nil && !PhoneToolSection.effects.isChanged(in: recipe))
     }
 
     // MARK: Model

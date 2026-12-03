@@ -442,6 +442,7 @@ private struct ToolSheet: View {
         case .whiteBalance: PhoneWhiteBalanceRow(library: library, renderer: renderer, openEyedropper: openEyedropper)
         case .colorRanges: PhoneColorRangePicker(library: library, selected: $range)
         case .lensSwitches: PhoneLensSwitches(library: library, renderer: renderer)
+        case .diffusion: PhoneDiffusionRow(library: library)
         // The iPad's curve editor, as wide as the sheet and short enough to show whole at the
         // medium height (#380). Moving it
         // switches the Curve card on, as a slider switches its card on.
