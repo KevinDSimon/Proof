@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Metal
 import Testing
 @testable import ProofKit
 
@@ -150,6 +151,69 @@ struct DNGTimingTests {
                 print("Stage \(name), run \(run): \(Self.ms((ContinuousClock.now - start) / .milliseconds(1)))")
             }
         }
+    }
+
+    /// On the sample photo this edit's full-size render needs more than Core Image's default
+    /// 256 MB of intermediates, which split it into about 128 parts that each built Dehaze's
+    /// whole-photo maps again, and the export took 80–130 s instead of about 5 (#392).
+    @Test("Full-size export of an edit with several tone adjustments takes seconds, not minutes")
+    func toneEditExportTiming() async throws {
+        let url = try #require(timingDNG)
+        #expect(RAWRenderer.defaultExportMemoryTarget != nil)
+        let (time, peak) = try await FootprintSampler.measure {
+            let renderer = try RAWRenderer()
+            let start = ContinuousClock.now
+            let image = try await renderer.export(url, recipe: Self.toneEdit, lut: nil, settings: ExportSettings(format: .jpeg))
+            #expect(image.width > 8000)
+            return (ContinuousClock.now - start) / .milliseconds(1)
+        }
+        print("Tone edit export render: \(Self.ms(time)), peak footprint \(peak / 1_000_000) MB")
+        // About 5 s on an M-series Mac; minutes when Core Image splits the render into parts.
+        #expect(time < 20_000, "\(Self.ms(time))")
+    }
+
+    /// Core Image splitting a render into parts, as it does with its default memory limit and as
+    /// the export falls back to when the memory target is too small, must not change the pixels.
+    /// Takes about 80 s, most of it the render in parts.
+    @Test("A full-size export in one pass has the pixels of one Core Image splits into parts")
+    func memoryTargetKeepsPixelsTiming() async throws {
+        let url = try #require(timingDNG)
+        let settings = ExportSettings(format: .jpeg)
+        let whole = try await RAWRenderer(device: MTLCreateSystemDefaultDevice(), exportMemoryTarget: 4096)
+            .export(url, recipe: Self.toneEdit, lut: nil, settings: settings)
+        let start = ContinuousClock.now
+        let parts = try await RAWRenderer(device: MTLCreateSystemDefaultDevice(), exportMemoryTarget: nil)
+            .export(url, recipe: Self.toneEdit, lut: nil, settings: settings)
+        print("Tone edit export render in parts: \(Self.ms((ContinuousClock.now - start) / .milliseconds(1)))")
+        #expect(parts.width == whole.width && parts.height == whole.height)
+        let a = try #require(whole.dataProvider?.data as Data?), b = try #require(parts.dataProvider?.data as Data?)
+        try #require(a.count == b.count)
+        var largest = 0, differing = 0
+        a.withUnsafeBytes { pa in
+            b.withUnsafeBytes { pb in
+                for i in 0..<pa.count where pa[i] != pb[i] {
+                    largest = max(largest, abs(Int(pa[i]) - Int(pb[i])))
+                    differing += 1
+                }
+            }
+        }
+        print("Values that differ: \(differing) of \(a.count), by at most \(largest)")
+        #expect(largest <= 1)
+    }
+
+    /// The edit from #392, made here so it doesn't depend on the sidecar.
+    static var toneEdit: EditRecipe {
+        var recipe = EditRecipe()
+        recipe.processVersion = 3
+        recipe.profile = .embedded
+        recipe.film = Film(.kodakPortra160, grain: nil, halation: nil)
+        recipe.basic.exposure = 0.9
+        recipe.basic.whiteBalance = .custom
+        recipe.basic.temperature = 7610
+        recipe.basic.contrast = -5
+        recipe.basic.shadows = 34
+        recipe.basic.dehaze = 10
+        return recipe
     }
 
     /// The preview the camera embedded in the file, decoded no larger than `maxPixelSize` on its
