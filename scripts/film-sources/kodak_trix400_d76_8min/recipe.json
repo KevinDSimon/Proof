@@ -1,0 +1,29 @@
+{
+  "stock": "kodak_trix400_d76_8min",
+  "name": "Kodak Tri-X 400",
+  "created": "2026-12-02",
+  "channel_model": "bw",
+  "development_time": 8,
+  "target_print": "ilford_mgrc_deluxe_grade2",
+  "reference_illuminant": "D55",
+  "source": {
+    "document": "Kodak F-4017, October 2021",
+    "url": "https://kodakprofessional.com/sites/default/files/wysiwyg/film/f4017_trix_320400.pdf",
+    "sha256": "1d86b030cf7a8502e6f1414c630fa2cda30b68df53f49bccccce73c9c6562078",
+    "density_curve": "PDF page 9, top-left characteristic curve: 400TX 35 mm, D-76 (taken as stock solution; the caption doesn't give a dilution), large tank, agitation at 1-minute intervals, 20 C, 8 minutes. Log exposure in lux-seconds, total diffuse visual density.",
+    "log_sensitivity": "PDF page 8, solid spectral sensitivity curve, D = 1.0 above gross fog, 0.5 s effective exposure.",
+    "digitized_by": "Negs (https://github.com/noahhaasis/negs, commit 91bf26d, data/profile-sources/bw-expansion/), from the PDF's vector paths. The extra columns are the points' PDF coordinates.",
+    "license": "The digitized points are Negs' work, licensed CC BY-SA 4.0. The data sheet's rights stay with Eastman Kodak Company."
+  },
+  "base_density": 0.28,
+  "max_density": 3.5,
+  "midgray_density": 0.75,
+  "sensitivity_last_nm": 665,
+  "layers": 4,
+  "density_tolerance": 0.01,
+  "assumptions": [
+    "Base density 0.28 is just below the lowest plotted density, 0.288; the sheet doesn't print the base alone.",
+    "The curve stops at 2.09; beyond it the density rolls off towards 3.5, which the sheet doesn't measure.",
+    "Sensitivity past 665 nm is left out, because the plot reaches its lower edge at about 668 nm."
+  ]
+}
