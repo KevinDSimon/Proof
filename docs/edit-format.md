@@ -77,6 +77,7 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
   "vignette": { "amount": -30, "midpoint": 50, "roundness": 0, "feather": 50 },
   "grain": { "amount": 25, "size": 25, "roughness": 50 },
   "halation": { "amount": 40, "size": 50 },
+  "diffusion": { "filter": "black_pro_mist", "strength": 0.25 },
   "bloom": { "amount": 0, "size": 50 },
   "lens": {
     "profile": null, "chromaticAberration": { "red": 1.00012, "blue": 0.99994 },
@@ -116,7 +117,8 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 | `vignette` | Darkened or lightened edges, centered on the cropped frame, described below. |
 | `grain` | Film grain on the cropped frame, described below. Doesn't render while `film` forms its own. |
 | `halation` | A red glow around bright lights, described below. Doesn't render while `film` forms its own. |
-| `bloom` | A glow around highlights in every color, described below. |
+| `diffusion` | A diffusion filter on the lens, described below. `null` for none. |
+| `bloom` | A glow around highlights in every color, described below. Doesn't render while `diffusion` has a filter. |
 | `lens` | Lens corrections, described below. |
 | `transform` | Perspective correction, described below. |
 | `crop` | Turn, flips, straighten and crop rectangle, described below. `null` for none. |
@@ -125,7 +127,7 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 | `switchedOff` | The inspector cards whose switch is off, in the inspector's order: `film`, `whiteBalance`, `basic`, `selectiveColor`, `curve`, `detail`, `lens`, `transform`, `effects`, `look`. Their values are kept but don't render, as if they were at their defaults; `lens` off renders without the lens profile, even where the decoder applies it by default. A value Proof doesn't recognize is skipped. Empty for none; files saved before switches were saved have none and render every card (decision 0046). |
 | `original` | The photo the sidecar was first written for, described below. It identifies the photo, not the edit, and doesn't change how it renders. |
 
-Missing fields take their default (no adjustment). `film`, `look` and `crop` are written as `null` when there is none. Proof writes the file with its keys sorted and indented.
+Missing fields take their default (no adjustment). `film`, `diffusion`, `look` and `crop` are written as `null` when there is none. Proof writes the file with its keys sorted and indented.
 
 ## Levels
 
@@ -204,6 +206,15 @@ Light from the photo's highlights spread over the area around them, added in lin
 | --- | --- |
 | `amount` | 0 to 100, default 0. How much light spreads. Halation adds it mostly to red, with a little to green and none to blue; bloom adds it in the light's own color and also blends in a little of the whole photo, blurred, which lowers contrast. |
 | `size` | 0 to 100, default 50. How far the light spreads, as a share of the photo's long edge: halation from 0.4% to 4%, bloom from 1% to 10% (the blur's standard deviation). |
+
+## Diffusion filter
+
+A diffusion filter on the lens, ported from spektrafilm's model as Negs has it: it deflects a share of the light into a glow around highlights, which also lifts the shadows and lowers contrast, and keeps the light's total. It applies in linear light right after spot removal, before halation, bloom and the film, on the whole photo before the crop, sized on a 35 mm frame against the photo's long edge. While it has a filter, `bloom` is kept but doesn't render. A missing `diffusion`, as in files saved before it existed, means none, so those edits render as they did and keep their process version. See decision 0073.
+
+| Field | Meaning |
+|---|---|
+| `filter` | The family, by spektrafilm's name: `glimmerglass`, `black_pro_mist`, `pro_mist` or `cinebloom`, from the tightest glow to the widest. A family this Proof doesn't know is kept in the file and renders as no filter. |
+| `strength` | The filter's grade, as sold: 0.125 for 1/8, then 0.25, 0.5, 1 and 2. Proof offers those five; a value between them renders between them, interpolated in stops. Values outside 0 to 2 render as the nearer end, at 0 nothing changes, and below 0.125 the filter deflects as much light as at 0.125. Missing reads as 0.5. |
 
 ## Lens corrections
 

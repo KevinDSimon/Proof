@@ -41,6 +41,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Film stocks simulated by spektrafilm, each printed on the paper its profile was made for: color negatives (Kodak Portra 160, 400 and 800, Ektar 100, Gold 200, Ultramax 400, Fujifilm C200, X-TRA 400 and Pro 400H), cine stocks (Kodak Vision3 50D, 250D and 500T, and CineStill 800T from Negs, adapted from Fotufilm), slide films, scanned with no paper (Fujifilm Velvia 50 and Provia 100F, and Kodak Ektachrome 100 and Kodachrome 64, with Velvia 50 from Negs, adapted from Fotufilm), and black-and-white stocks (Kodak Tri-X 400, Ilford HP5 Plus and Delta 3200, and Fujifilm Acros 100 II from Negs, printed on Ilford Multigrade RC Deluxe), where exposure changes the look as it does on film, with each stock's own grain and halation. Choosing a stock meters the photo first, center-weighted, as Negs does, and sets Exposure so the middle tones reach the film at middle gray; on the Mac and iPad, Auto Exposure can also meter with Matrix, Partial or Highlight-weighted, or with Camera, which matches the brightness of the preview the camera stored in the file. On the Mac and iPad, the inspector's Film segment shows the stocks as previews of the photo, beside Exposure, and Fine-tune holds every other tool. On iPhone, editing starts with the film and the exposure, and the other tools are under Fine-tune
 - Import `.cube` LUT files into a library, preview them on the photo and set their strength
 - Vignette, film grain, halation and bloom
+- Lens diffusion filters: Glimmerglass, Black Pro-Mist, Pro-Mist and CineBloom, at the grades they are sold in
 
 **Export**
 
@@ -91,6 +92,7 @@ swift test
 | `scripts/testflight.sh` | Builds the iPad and iPhone app and uploads it to App Store Connect for TestFlight |
 | `scripts/bake-film-tables.sh` | Rebakes the film stocks' tables from spektrafilm |
 | `scripts/film-effects-fixtures.py` | Writes spektrafilm's halation and grain results that the film effects tests compare against |
+| `scripts/film-datasheet.py` | Makes a black-and-white film profile from curves digitized from a data sheet (`docs/adding-film-stocks.md`) |
 
 ## Contributing
 

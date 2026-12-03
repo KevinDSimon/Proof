@@ -1,0 +1,6 @@
+density_curve.csv and log_sensitivity.csv were digitized by Negs
+(https://github.com/noahhaasis/negs, commit 91bf26d,
+data/profile-sources/bw-expansion/trix400-d76-8min.csv and trix400-sensitivity.csv)
+from Kodak's data sheet F-4017 (October 2021), and are licensed CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). Proof copied them unchanged
+apart from the file names. The data sheet's rights stay with Eastman Kodak Company.

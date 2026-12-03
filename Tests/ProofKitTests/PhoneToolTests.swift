@@ -200,7 +200,7 @@ struct PhoneToolTests {
                 == [["Texture", "Clarity", "Dehaze"], ["Amount"], ["Luminance", "Detail", "Color"], []])
         #expect(detail.last?.controls == [.lensSwitches])
         let effects = PhoneToolSection.effects.groups(in: recipe, range: .red)
-        #expect(effects.map(\.title) == ["Grain", "Halation", "Bloom", "Vignette"])
+        #expect(effects.map(\.title) == ["Grain", "Halation", "Diffusion", "Bloom", "Vignette"])
         #expect(effects.flatMap(\.sliders).map(\.spokenTitle)
                 == ["Grain Amount", "Grain Size", "Grain Roughness", "Halation Amount", "Halation Size",
                     "Bloom Amount", "Bloom Size", "Vignette Amount", "Vignette Midpoint", "Vignette Roundness",
