@@ -328,8 +328,10 @@ struct ContentView: View {
                         AdjustmentsInspector(library: library, renderer: renderer, tools: .all)
                     }
                 }
-                // Wide enough at its narrowest for the longest card header, "Lens Corrections" beside Reset and its switch.
-                .inspectorColumnWidth(min: 300, ideal: 320, max: 420)
+                // Wide enough at its narrowest for the widest control, the Film card's group picker:
+                // its segments need about 271 points, and the panel's and card's padding 64 more.
+                // Narrower, the cards grew wider than the column and were cut off on both sides (#425).
+                .inspectorColumnWidth(min: 340, ideal: 340, max: 420)
             }
         }
         // Both modes follow the system appearance. The toolbar keeps the system's default
