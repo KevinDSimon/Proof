@@ -200,11 +200,22 @@ enum FilmHalation {
 /// the density is sharpened back in the log domain. Proof sharpens only the grain here too. On
 /// grain that small next to the density, that sharpening is a plain unsharp mask of the grain,
 /// so the filter is one Gaussian less a share of a wider one. To stay within a frame while a
-/// slider moves, the stock's grain draws all three layers in one pass and blurs them together.
+/// slider moves, the stock's grain draws all three layers in one pass and blurs them together,
+/// by the coarsest layer's blur in each channel. Process version 5 blurred every channel by their
+/// mean, which the cine stocks (#393), whose blue grains are several times the size of their red,
+/// showed to soften the red and green grain and leave the blue too coarse.
 enum FilmGrain {
-    /// Which grain a render draws: the stock's own, or spektrafilm 0.3.4's for edits saved at
+    /// Which grain a render draws: the stock's own; the stock's own blurred alike in every
+    /// channel, for edits saved at process version 5; or spektrafilm 0.3.4's for edits saved at
     /// process version 4.
-    enum Model: Sendable { case stock, version4 }
+    enum Model: Sendable {
+        case stock, stockVersion5, version4
+
+        /// The grain an edit saved at `processVersion` renders.
+        init(processVersion: Int) {
+            self = processVersion >= 6 ? .stock : processVersion == 5 ? .stockVersion5 : .version4
+        }
+    }
 
     /// Grain settings in the one shape both models fit.
     private struct Settings {
@@ -220,7 +231,7 @@ enum FilmGrain {
 
         init(_ data: FilmData, _ model: Model) {
             switch model {
-            case .stock:
+            case .stock, .stockVersion5:
                 let s = data.stockGrain
                 channelArea = s.particleAreaSquareMicrometers
                 layerScale = s.particleScaleLayers
@@ -291,34 +302,47 @@ enum FilmGrain {
         let low = vector(data.density.min), span = vector(zip(data.density.max, data.density.min).map { $0 - $1 })
         let blur = settings.blurPixels, sharpen = settings.sharpenSigma
 
-        if model == .stock {
-            // All three layers drawn in one pass and blurred together. Their blurs differ by the
-            // dye clouds, which are a few hundredths of a pixel beside the 0.89-pixel blur, so the
-            // coarsest layer's, which carries most of the grain, stands for all three.
+        if model != .version4 {
+            // All three layers drawn in one pass and blurred together, by the coarsest layer's
+            // blur, which carries most of the grain. The finer layers' dye clouds are smaller, so
+            // spektrafilm blurs them less: each finer layer's grain is drawn stronger by as much
+            // as its own filter would have kept more of it. On the still stocks the clouds are a
+            // few hundredths of a pixel beside the 0.89-pixel blur, and this changes little; on
+            // the cine stocks' coarse blue grain they are over a pixel.
+            let layerSigmas = clouds.map { $0.map { ($0 * $0 + blur * blur).squareRoot() } }
+            var sigma = layerSigmas[0]
+            if model == .stockVersion5 { sigma = Array(repeating: sigma.reduce(0, +) / 3, count: 3) }
+            let wideSigma = sigma.map { ($0 * $0 + sharpen * sharpen).squareRoot() }
+            let radius = min(Self.maximumRadius, (3 * wideSigma.max()! + 0.5).rounded(.down))
+            let reach = CGFloat(radius)
+            let gains = layerSigmas.map { layer in
+                (0..<3).map { c -> Float in
+                    guard model == .stock else { return 1 }
+                    let own = Self.keptVariance(sigma: layer[c], sharpen: sharpen, amount: settings.sharpenAmount, radius: radius)
+                    let shared = Self.keptVariance(sigma: sigma[c], sharpen: sharpen, amount: settings.sharpenAmount, radius: radius)
+                    return (own / shared).squareRoot()
+                }
+            }
             guard let noise = kernels.layers.apply(extent: extent, roiCallback: { index, rect in
                 index == 0 ? rect : lookupExtent
             }, arguments: [
                 code, lookup, Float(samples), vector(g.layerTableTop), low, span, vector(settings.uniformity),
                 vector(densityMax[0]), vector(densityMax[1]), vector(densityMax[2]),
                 vector(fog[0]), vector(fog[1]), vector(fog[2]), vector(grains[0]), vector(grains[1]), vector(grains[2]),
+                vector(gains[0]), vector(gains[1]), vector(gains[2]),
             ]) else { return code }
-            let sigma = clouds[0].map { ($0 * $0 + blur * blur).squareRoot() }.reduce(0, +) / 3
-            let reachSigma = (sigma * sigma + sharpen * sharpen).squareRoot()
-            let radius = min(Self.maximumRadius, (3 * reachSigma + 0.5).rounded(.down))
-            let reach = CGFloat(radius)
             // The two Gaussians are each a blur along rows and then along columns, which is the
             // same as the square window, at 2r + 1 samples a pass instead of (2r + 1)².
-            let wideSigma = (sigma * sigma + sharpen * sharpen).squareRoot()
             let drawn = noise.insertingIntermediate(cache: false).clampedToExtent()
-            func rows(_ s: Float) -> CIImage? {
+            func rows(_ s: [Float]) -> CIImage? {
                 kernels.rows.apply(extent: extent.insetBy(dx: 0, dy: -reach), roiCallback: { _, rect in
                     rect.insetBy(dx: -reach, dy: 0)
-                }, arguments: [drawn, s, radius])?.clampedToExtent()
+                }, arguments: [drawn, vector(s), radius])?.clampedToExtent()
             }
             guard let narrow = rows(sigma), let wide = rows(wideSigma) else { return code }
             return kernels.sharpen.apply(extent: extent, roiCallback: { index, rect in
                 index == 0 ? rect : rect.insetBy(dx: 0, dy: -reach)
-            }, arguments: [code, narrow, wide, sigma, wideSigma, settings.sharpenAmount, radius, span, amount]) ?? code
+            }, arguments: [code, narrow, wide, vector(sigma), vector(wideSigma), settings.sharpenAmount, radius, span, amount]) ?? code
         }
 
         // One grain image per layer, its channels in its color components.
@@ -347,6 +371,27 @@ enum FilmGrain {
     /// The widest blur, in pixels either side; the grain's, with its sharpening, is under 2 at
     /// any render size.
     static let maximumRadius: Float = 4
+
+    /// The share of independent grain's variance the stock's grain filter keeps: the sum of the
+    /// squared weights of the Gaussian of `sigma` sharpened by `amount` of a wider one, as the
+    /// rows and sharpen kernels apply it within `radius`.
+    static func keptVariance(sigma: Float, sharpen: Float, amount: Float, radius: Float) -> Float {
+        let r = Int(radius)
+        func gaussian(_ s: Float) -> [Float] {
+            let w = (-r...r).map { exp(-0.5 * Float($0 * $0) / max(s * s, 1e-6)) }
+            let total = w.reduce(0, +)
+            return w.map { $0 / total }
+        }
+        let narrow = gaussian(sigma), wide = gaussian((sigma * sigma + sharpen * sharpen).squareRoot())
+        var sum: Float = 0
+        for y in 0..<narrow.count {
+            for x in 0..<narrow.count {
+                let h = (1 + amount) * narrow[x] * narrow[y] - amount * wide[x] * wide[y]
+                sum += h * h
+            }
+        }
+        return sum
+    }
 
     private struct Kernels {
         let noise: CIKernel
@@ -460,10 +505,12 @@ enum FilmGrain {
         [[stitchable]] float4 proofFilmGrainLayers(coreimage::sampler code, coreimage::sampler table, float samples, float3 top,
                                                    float3 low, float3 span, float3 uniformity,
                                                    float3 dmax0, float3 dmax1, float3 dmax2, float3 fog0, float3 fog1, float3 fog2,
-                                                   float3 n0, float3 n1, float3 n2, destination dest) {
+                                                   float3 n0, float3 n1, float3 n2, float3 gain0, float3 gain1, float3 gain2,
+                                                   destination dest) {
             float3 density = code.sample(code.coord()).rgb * span + low;
             int2 cell = int2(floor(dest.coord()));
             float3 dmax[3] = {dmax0, dmax1, dmax2}, fog[3] = {fog0, fog1, fog2}, n[3] = {n0, n1, n2};
+            float3 gain[3] = {gain0, gain1, gain2};
             float3 noise = 0.0;
             for (int channel = 0; channel < 3; channel++) {
                 float index = clamp(density[channel] / top[channel], 0.0, 1.0) * (samples - 1.0);
@@ -473,7 +520,7 @@ enum FilmGrain {
                     float m = dmax[l][channel], count = n[l][channel];
                     float p = clamp((layers[l] + fog[l][channel]) / m, 1e-6, 1.0 - 1e-6);
                     float saturation = 1.0 - p * uniformity[channel] * (1.0 - 1e-6);
-                    float mean = count * p / saturation, weight = (m / count) * saturation;
+                    float mean = count * p / saturation, weight = (m / count) * saturation * gain[l][channel];
                     if (mean < 20.0) {
                         noise[channel] += (poisson(mean, cell, uint(channel * 3 + l) * 2u) - mean) * weight;
                     } else {
@@ -489,14 +536,14 @@ enum FilmGrain {
             return float4(noise, 1.0);
         }
 
-        // The stock's grain blurred along its rows by a Gaussian of sigma.
-        [[stitchable]] float4 proofFilmGrainRows(coreimage::sampler noise, float sigma, float radius, destination dest) {
+        // The stock's grain blurred along its rows by a Gaussian of sigma per channel.
+        [[stitchable]] float4 proofFilmGrainRows(coreimage::sampler noise, float3 sigma, float radius, destination dest) {
             float2 center = dest.coord();
-            float scale = -0.5 / max(sigma * sigma, 1e-6);
+            float3 scale = -0.5 / max(sigma * sigma, 1e-6);
             float3 sum = 0.0;
-            float weights = 0.0;
+            float3 weights = 0.0;
             for (float dx = -radius; dx <= radius; dx += 1.0) {
-                float w = exp(dx * dx * scale);
+                float3 w = exp(dx * dx * scale);
                 sum += w * noise.sample(noise.transform(center + float2(dx, 0.0))).rgb;
                 weights += w;
             }
@@ -507,16 +554,16 @@ enum FilmGrain {
         // blurred along its columns and unsharp masked: (1 + sharpenAmount) of the narrow blur
         // less sharpenAmount of the wide one, added to the density code.
         [[stitchable]] float4 proofFilmGrainSharpen(coreimage::sampler code, coreimage::sampler narrow, coreimage::sampler wide,
-                                                    float sigma, float wideSigma, float sharpenAmount, float radius,
+                                                    float3 sigma, float3 wideSigma, float sharpenAmount, float radius,
                                                     float3 span, float amount, destination dest) {
             float4 c = code.sample(code.coord());
             float2 center = dest.coord();
-            float scale = -0.5 / max(sigma * sigma, 1e-6), wideScale = -0.5 / max(wideSigma * wideSigma, 1e-6);
+            float3 scale = -0.5 / max(sigma * sigma, 1e-6), wideScale = -0.5 / max(wideSigma * wideSigma, 1e-6);
             float3 sum = 0.0, wideSum = 0.0;
-            float weights = 0.0, wideWeights = 0.0;
+            float3 weights = 0.0, wideWeights = 0.0;
             for (float dy = -radius; dy <= radius; dy += 1.0) {
                 float2 at = center + float2(0.0, dy);
-                float w = exp(dy * dy * scale), ww = exp(dy * dy * wideScale);
+                float3 w = exp(dy * dy * scale), ww = exp(dy * dy * wideScale);
                 sum += w * narrow.sample(narrow.transform(at)).rgb;
                 weights += w;
                 wideSum += ww * wide.sample(wide.transform(at)).rgb;

@@ -147,7 +147,7 @@ struct EditRecipeTests {
         let recipe = try JSONDecoder().decode(EditRecipe.self, from: Data(json.utf8))
         #expect(recipe.film == nil)
         #expect(recipe.processVersion == 2)
-        #expect(EditRecipe().processVersion == 5)
+        #expect(EditRecipe().processVersion == EditRecipe.currentProcessVersion)
     }
 
     @Test("A film saved before process version 4 has no grain or halation of its own; from 4 on, missing amounts read as 100%")
@@ -185,6 +185,32 @@ struct EditRecipeTests {
             return (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Float(values.count)).squareRoot()
         }
         #expect(rms(4) > 1.5 * rms(5), "version 4 \(rms(4)), version 5 \(rms(5))")
+    }
+
+    @Test("A film saved at process version 5 keeps one grain blur for every channel; from 6 on, each channel has its own")
+    func channelGrainMigration() throws {
+        let saved = #"{"formatVersion": 3, "processVersion": 5, "film": {"stock": "kodak_portra_400", "version": "0.3.4"}}"#
+        let opened = try JSONDecoder().decode(EditRecipe.self, from: Data(saved.utf8))
+        #expect(opened.processVersion == 5)
+        let resaved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any]
+        #expect(resaved?["processVersion"] as? Int == 5)
+        #expect(EditRecipe().processVersion == 6)
+
+        #expect(FilmGrain.Model(processVersion: 4) == .version4)
+        #expect(FilmGrain.Model(processVersion: 5) == .stockVersion5)
+        #expect(FilmGrain.Model(processVersion: 6) == .stock)
+
+        // CineStill 800T's blue grains are ten times the size of its red, so one blur for all three
+        // channels, their mean, blurs its fine red grain far more than spektrafilm does.
+        let data = try FilmEffectsTests.data(.cinestill800T)
+        let input = FilmEffectsTests.image(width: 128, height: 128) { _, _ in SIMD3(repeating: 0.4) }
+        func rms(_ model: FilmGrain.Model) -> SIMD3<Float> {
+            let values = FilmEffectsTests.pixels(FilmGrain.apply(data, model: model, amount: 1, to: input, micrometersPerPixel: 3.5))
+            let mean = values.reduce(SIMD3<Float>(), +) / Float(values.count)
+            return (values.map { ($0 - mean) * ($0 - mean) }.reduce(SIMD3<Float>(), +) / Float(values.count)).squareRoot()
+        }
+        let five = rms(.stockVersion5), six = rms(.stock)
+        #expect(six.x > 1.2 * five.x, "red: version 5 \(five.x), version 6 \(six.x)")
     }
 
     @Test("A film is saved with its stock and spektrafilm version, survives a round trip, and an unknown one is kept")

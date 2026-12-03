@@ -3,7 +3,10 @@ import Foundation
 import os
 import simd
 
-/// A film stock the film stage can simulate, by its spektrafilm name.
+/// A film stock the film stage can simulate, by its spektrafilm name. Each prints on the paper
+/// its profile was tuned against (#393): Kodak Portra Endura for the Kodak still stocks and
+/// CineStill 800T, Fujifilm Crystal Archive Type II for the Fujifilm stocks, and Kodak 2383 print
+/// film for Kodak Vision3.
 public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifiable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -14,9 +17,29 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     public static let kodakEktar100 = FilmStock(rawValue: "kodak_ektar_100")
     public static let kodakGold200 = FilmStock(rawValue: "kodak_gold_200")
     public static let fujifilmXtra400 = FilmStock(rawValue: "fujifilm_xtra_400")
+    public static let kodakPortra800 = FilmStock(rawValue: "kodak_portra_800")
+    public static let kodakUltramax400 = FilmStock(rawValue: "kodak_ultramax_400")
+    public static let fujifilmPro400H = FilmStock(rawValue: "fujifilm_pro_400h")
+    public static let fujifilmC200 = FilmStock(rawValue: "fujifilm_c200")
+    public static let kodakVision3_50D = FilmStock(rawValue: "kodak_vision3_50d")
+    public static let kodakVision3_250D = FilmStock(rawValue: "kodak_vision3_250d")
+    public static let kodakVision3_500T = FilmStock(rawValue: "kodak_vision3_500t")
+    /// From Negs' profile, adapted from Fotufilm (CC BY-SA 4.0); spektrafilm has no CineStill.
+    public static let cinestill800T = FilmStock(rawValue: "cinestill_800t")
 
-    /// The stocks the Film menu lists, in its order. Each has a table at `Film.currentVersion`.
-    public static let all: [FilmStock] = [.kodakPortra160, .kodakPortra400, .kodakEktar100, .kodakGold200, .fujifilmXtra400]
+    /// The stocks the pickers list, in their order. Each has a table at its `currentVersion`.
+    public static let all: [FilmStock] = [
+        .kodakPortra160, .kodakPortra400, .kodakPortra800, .kodakEktar100, .kodakGold200, .kodakUltramax400,
+        .fujifilmC200, .fujifilmXtra400, .fujifilmPro400H,
+        .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T,
+    ]
+
+    /// The version a new choice of the stock takes. X-TRA 400 was printed on Kodak Portra Endura at
+    /// 0.3.4, and edits saved with it keep those tables; on its own paper it is the second bake of
+    /// the same spektrafilm version (#393). Every other stock was baked on its own paper at 0.3.4.
+    public var currentVersion: String {
+        self == .fujifilmXtra400 ? "\(Film.currentVersion)-2" : Film.currentVersion
+    }
 
     /// The kinds of stock the Mac and iPad film picker shows one at a time (#402).
     public enum Group: String, CaseIterable, Sendable {
@@ -38,8 +61,14 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         public static var shown: [Group] { allCases.filter { !$0.stocks.isEmpty } }
     }
 
-    /// The stock's group. Every stock so far is a color negative; #393 and #394 add the others.
-    public var group: Group { .color }
+    /// The stock's group. CineStill 800T is Vision3 500T sold for still cameras, so it is a cine
+    /// stock with Vision3. #391 and #394 add the black-and-white and slide stocks.
+    public var group: Group {
+        switch self {
+        case .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T: .cine
+        default: .color
+        }
+    }
 
     /// The menu's name for the stock, or its saved name for one this version doesn't know.
     public var name: String {
@@ -49,6 +78,14 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         case .kodakEktar100: "Kodak Ektar 100"
         case .kodakGold200: "Kodak Gold 200"
         case .fujifilmXtra400: "Fujifilm X-TRA 400"
+        case .kodakPortra800: "Kodak Portra 800"
+        case .kodakUltramax400: "Kodak Ultramax 400"
+        case .fujifilmPro400H: "Fujifilm Pro 400H"
+        case .fujifilmC200: "Fujifilm C200"
+        case .kodakVision3_50D: "Kodak Vision3 50D"
+        case .kodakVision3_250D: "Kodak Vision3 250D"
+        case .kodakVision3_500T: "Kodak Vision3 500T"
+        case .cinestill800T: "CineStill 800T"
         default: rawValue
         }
     }
@@ -57,10 +94,11 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
 /// The film an edit is printed on: the stock and the spektrafilm version its table was baked
 /// with, saved in `EditRecipe.film`. A newer spektrafilm can shift a stock's colors, so an edit
 /// keeps the version it was made with and renders with that version's table, which stays in the
-/// app; a new choice takes `currentVersion`. A stock or version this Proof has no table for, such
+/// app; a new choice takes the stock's `currentVersion`. A stock or version this Proof has no table for, such
 /// as one a newer Proof added, decodes and is kept, but renders as no film.
 public struct Film: Codable, Hashable, Sendable {
-    /// The spektrafilm version scripts/bake-film-tables.sh bakes, which new choices take.
+    /// The spektrafilm version scripts/bake-film-tables.sh bakes, which new choices take, with a
+    /// revision after a hyphen for a stock baked again at the same version (`FilmStock.currentVersion`).
     public static let currentVersion = "0.3.4"
     /// The film's own grain and halation, as a share of the stock's, in percent (decision 0066).
     public static let amountRange = 0.0...200.0
@@ -74,9 +112,10 @@ public struct Film: Codable, Hashable, Sendable {
     /// edits saved before process version 4, as `grain` is.
     public var halation: Double?
 
-    public init(_ stock: FilmStock, version: String = Film.currentVersion, grain: Double? = 100, halation: Double? = 100) {
+    /// `version` `nil` takes the stock's current version.
+    public init(_ stock: FilmStock, version: String? = nil, grain: Double? = 100, halation: Double? = 100) {
         self.stock = stock
-        self.version = version
+        self.version = version ?? stock.currentVersion
         self.grain = grain
         self.halation = halation
     }
@@ -92,8 +131,7 @@ public struct Film: Codable, Hashable, Sendable {
 }
 
 /// The tables in `Films`, baked by scripts/bake-film-tables.sh (decision 0065): each stock
-/// printed on Kodak Portra Endura, from ACEScct to sRGB, one file per stock and spektrafilm
-/// version. Beside each, the same simulation split in three at the film's exposure and density,
+/// printed on its own paper, from ACEScct to sRGB, one file per stock and version. Beside each, the same simulation split in three at the film's exposure and density,
 /// with the stock's halation and grain parameters (decision 0066). A table is read once, the
 /// first time a render uses it, and kept.
 enum FilmTables {
@@ -160,7 +198,8 @@ enum FilmStage {
     /// the image is returned as it came. `image` is the whole photo, before the crop, at the
     /// render's scale, as the negative is: grain and halation are sized against its long edge.
     /// Edits saved at process version 4 keep spektrafilm 0.3.4's grain, the same for every stock;
-    /// from 5 on, the grain is the stock's own.
+    /// from 5 on, the grain is the stock's own, blurred alike in every channel at 5 and by each
+    /// channel's own amount from 6.
     static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
         let grain = film.grain.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
@@ -173,7 +212,7 @@ enum FilmStage {
             let spread = FilmHalation.apply(split.data, amount: Float(halation), to: exposed,
                                             micrometersPerPixel: micrometersPerPixel)
             let developed = cube(split.develop, spread)
-            let grained = FilmGrain.apply(split.data, model: processVersion >= 5 ? .stock : .version4,
+            let grained = FilmGrain.apply(split.data, model: FilmGrain.Model(processVersion: processVersion),
                                           amount: Float(grain), to: developed,
                                           micrometersPerPixel: micrometersPerPixel)
             let printed = cube(split.print, grained)

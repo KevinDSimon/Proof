@@ -6,7 +6,7 @@ import SwiftUI
 /// of the stock's own grain and halation it forms, 100% to start (decision 0066). A segmented
 /// control above the previews shows one group of stocks at a time, so only that group's previews
 /// are made; it is left out while only one group has stocks. Choosing a stock switches the card
-/// on, so the choice shows, and takes the current spektrafilm version; the stock already chosen
+/// on, so the choice shows, and takes the stock's current version; the stock already chosen
 /// keeps the version it was saved with. On iPhone the Film sheet takes its place.
 ///
 /// Below Exposure, a switch for Auto exposure and, while it is on, its Metering menu (decision

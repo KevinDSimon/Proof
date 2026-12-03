@@ -2035,8 +2035,8 @@ public final class Library {
     /// Auto exposure is metering the selected photo, which its switch shows as on meanwhile.
     public private(set) var isMetering = false
 
-    /// Chooses `stock` as the selected photo's film, or no film for `nil`, taking the current
-    /// spektrafilm version; the stock already chosen keeps the version it was saved with.
+    /// Chooses `stock` as the selected photo's film, or no film for `nil`, taking the stock's
+    /// current version; the stock already chosen keeps the version it was saved with.
     /// Choosing a stock switches the film on, so the choice shows. The first stock chosen for a
     /// photo whose Exposure hasn't been set turns Auto exposure on, Center-weighted, so the
     /// photo's middle tones reach the film at middle gray (decision 0068). The metered value lands

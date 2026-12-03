@@ -49,6 +49,17 @@ struct ReferenceRenderTests {
         ("film", film(exposure: 0), nil),
         ("film-overexposed", film(exposure: 3), nil),
         ("film-gold-overexposed", film(.kodakGold200, exposure: 2), nil),
+        // Each stock added in #393 at the photo's exposure, on its own paper, and X-TRA 400 on
+        // Crystal Archive Type II, its paper since #393.
+        ("film-portra-800", film(.kodakPortra800, exposure: 0), nil),
+        ("film-ultramax-400", film(.kodakUltramax400, exposure: 0), nil),
+        ("film-c200", film(.fujifilmC200, exposure: 0), nil),
+        ("film-xtra-400", film(.fujifilmXtra400, exposure: 0), nil),
+        ("film-pro-400h", film(.fujifilmPro400H, exposure: 0), nil),
+        ("film-vision3-50d", film(.kodakVision3_50D, exposure: 0), nil),
+        ("film-vision3-250d", film(.kodakVision3_250D, exposure: 0), nil),
+        ("film-vision3-500t", film(.kodakVision3_500T, exposure: 0), nil),
+        ("film-cinestill-800t", film(.cinestill800T, exposure: 0), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -403,6 +414,8 @@ struct ReferenceRenderTests {
         ("detail-mask-luminance", detailMaskLuminance),
         // The film's own grain and scatter at full resolution, where each pixel is 3.7 µm of film.
         ("film-grain", apple(film(exposure: 0))),
+        // CineStill 800T's coarse blue grain, blurred by each channel's own amount (process version 6).
+        ("film-grain-cinestill-800t", apple(film(.cinestill800T, exposure: 0))),
     ]
 
     /// The shadows lifted through a luminance range, at full resolution, where the range is

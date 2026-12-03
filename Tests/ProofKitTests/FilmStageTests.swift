@@ -49,11 +49,44 @@ struct FilmStageTests {
         #expect(FilmStage.apply(Film(.kodakPortra400, version: "9.9.9"), to: image) === image)
     }
 
-    @Test("Every listed stock has a 65-point table at the current spektrafilm version")
+    @Test("Every listed stock has a 65-point table at its current version")
     func tablesLoad() throws {
         for stock in FilmStock.all {
             let table = try #require(FilmTables.table(for: Film(stock)), "\(stock.rawValue)")
             #expect(table.size == 65)
+        }
+    }
+
+    @Test("Mid gray prints neutral on every stock, the tungsten ones too, so a daylight photo doesn't turn blue")
+    func midGrayPrintsNeutral() throws {
+        func encoded(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
+        for stock in FilmStock.all {
+            let gray = try #require(Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0),
+                                                                to: Self.image([[0.18, 0.18, 0.18]]))).first)
+            let channels = [encoded(gray.x), encoded(gray.y), encoded(gray.z)]
+            // spektrafilm lights the scene with each stock's own balance light, as a daylight or
+            // tungsten film is meant to be shot, so the photo's white balance carries over.
+            #expect((channels.max()! - channels.min()!) * 255 < 6, "\(stock.rawValue): \(channels)")
+        }
+    }
+
+    @Test("A new choice of X-TRA 400 prints on Crystal Archive; an edit saved with 0.3.4 keeps Portra Endura")
+    func xtraKeepsSavedPaper() throws {
+        #expect(Film(.fujifilmXtra400).version == "0.3.4-2")
+        #expect(Film(.kodakPortra400).version == Film.currentVersion)
+        let saved = #"{"formatVersion": 3, "processVersion": 5, "film": {"stock": "fujifilm_xtra_400", "version": "0.3.4"}}"#
+        let film = try #require(try JSONDecoder().decode(EditRecipe.self, from: Data(saved.utf8)).film)
+        #expect(film.version == "0.3.4")
+        #expect(FilmTables.split(for: film) != nil)
+        let image = Self.image(Self.colors)
+        let endura = Self.linear(FilmStage.apply(Film(.fujifilmXtra400, version: "0.3.4", grain: 0, halation: 0), to: image))
+        let crystalArchive = Self.linear(FilmStage.apply(Film(.fujifilmXtra400, grain: 0, halation: 0), to: image))
+        try #require(endura.count == Self.colors.count && crystalArchive.count == Self.colors.count)
+        #expect(zip(endura, crystalArchive).contains { simd_reduce_max(simd_abs($0 - $1)) > 0.01 })
+        // The saved edit renders through its own 0.3.4 table.
+        let cube = Self.cube(try #require(FilmTables.table(for: film)))
+        for (color, pixel) in zip(Self.colors, endura) {
+            #expect(simd_reduce_max(simd_abs(pixel - Self.expected(color, table: cube))) < 0.002)
         }
     }
 

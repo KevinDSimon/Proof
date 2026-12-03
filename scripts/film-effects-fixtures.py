@@ -24,7 +24,12 @@ from spektrafilm.model.grain import apply_grain
 from spektrafilm.runtime.params_builder import digest_params, init_params
 
 STOCKS = ["kodak_portra_400", "kodak_gold_200"]
-STOCK_GRAIN_STOCKS = ["kodak_portra_160", "kodak_portra_400", "kodak_gold_200"]
+# CineStill 800T has no antihalation layer, so its halation is the strongest of the stocks.
+HALATION_STOCKS = STOCKS + ["cinestill_800t"]
+# New stocks go at the end: the draws are seeded once, so earlier stocks keep their fixtures.
+STOCK_GRAIN_STOCKS = ["kodak_portra_160", "kodak_portra_400", "kodak_gold_200",
+                      "kodak_portra_800", "kodak_ultramax_400", "fujifilm_pro_400h", "fujifilm_c200",
+                      "kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_500t", "cinestill_800t"]
 HALATION_SIZE = 201
 HALATION_PIXEL_UM = 10.0
 GRAIN_PIXEL_UM = [3.5, 10.0]
@@ -63,12 +68,12 @@ def main(out, grain_source):
     fixtures = {"halation": {"size": HALATION_SIZE, "pixelMicrometers": HALATION_PIXEL_UM,
                              "background": 0.18, "light": 50.0, "lightRadius": 3, "stocks": {}},
                 "grain": {"pixelMicrometers": GRAIN_PIXEL_UM, "densities": GRAIN_DENSITIES, "stocks": {}}}
-    for stock in STOCKS:
+    for stock in HALATION_STOCKS:
         params = digest_params(init_params(film_profile=stock))
         h = params.film_render.halation
         row = apply_halation_um(halation_input(), h, HALATION_PIXEL_UM)[HALATION_SIZE // 2]
         fixtures["halation"]["stocks"][stock] = row.round(6).tolist()
-
+    for stock in STOCKS:
         fixtures["grain"]["stocks"][stock] = grain_rms(stock)
     stock_grain = subprocess.run([sys.executable, "-I", __file__, "--stock-grain", grain_source],
                                  check=True, capture_output=True, text=True).stdout

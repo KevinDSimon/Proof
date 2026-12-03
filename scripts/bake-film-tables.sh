@@ -1,22 +1,21 @@
 #!/bin/zsh
 # Bakes the film tables Proof ships in Sources/ProofKit/Films (decision 0065):
-# each film stock printed on its default paper, simulated by spektrafilm at a
-# pinned commit, as a 65-point 3D table from ACEScct to sRGB, then stored as
-# half floats by scripts/film-table.py. scripts/film-bake.py adds the same
-# simulation as three tables, with the stock's halation and grain (decision 0066).
+# each film stock printed on the paper its profile names as target_print (#393),
+# simulated by spektrafilm at a pinned commit, as a 65-point 3D table from ACEScct
+# to sRGB, then stored as half floats by scripts/film-table.py. scripts/film-bake.py
+# adds the same simulation as three tables, with the stock's halation and grain
+# (decision 0066).
 #
 # spektrafilm runs only here, in build/film-bake (git-ignored); the app uses
 # the tables alone. Needs uv (https://github.com/astral-sh/uv) and network
-# access the first time, to fetch spektrafilm and Python 3.13.
+# access the first time, to fetch spektrafilm and Python 3.13. Stocks spektrafilm
+# doesn't have come from Negs at a pinned commit, converted for spektrafilm 0.3.4
+# by scripts/film-negs-profile.py.
 #
-# Usage: scripts/bake-film-tables.sh
+# Usage: scripts/bake-film-tables.sh [film ...]
+#   With films named, bakes only those; the licence notes are written either way.
 
 set -euo pipefail
-
-if (( $# > 0 )); then
-  echo "Usage: scripts/bake-film-tables.sh" >&2
-  exit 64
-fi
 
 root=${0:A:h:h}
 cd "$root"
@@ -30,8 +29,18 @@ version=0.3.4
 # Each stock's own grain comes from a later commit on spektrafilm's experimental
 # branch, run for the grain alone (scripts/film-grain.py); the tables stay at $commit.
 grain_commit=28bf883
-print=kodak_portra_endura
-films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400)
+all_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
+  kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
+  kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t)
+films=(${@:-$all_films})
+# CineStill 800T, adapted from Fotufilm under CC BY-SA 4.0 (Negs' data/FOTUFILM_LICENSE.txt).
+negs_commit=91bf26d
+negs_films=(cinestill_800t)
+# A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
+# edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
+# its own paper it is 0.3.4-2 (FilmStock.currentVersion). Its 0.3.4 tables stay in the app as
+# that first bake made them.
+typeset -A revisions=(fujifilm_xtra_400 $version-2)
 
 work=build/film-bake
 out=Sources/ProofKit/Films
@@ -48,6 +57,11 @@ if [[ ! -d $work/spektrafilm-grain ]]; then
   git -C "$work/spektrafilm" worktree add --quiet --detach "../spektrafilm-grain" "$grain_commit"
 fi
 git -C "$work/spektrafilm-grain" checkout --quiet "$grain_commit"
+if [[ ! -d $work/negs ]]; then
+  git clone --quiet https://github.com/noahhaasis/negs.git "$work/negs"
+fi
+git -C "$work/negs" fetch --quiet origin
+git -C "$work/negs" checkout --quiet "$negs_commit"
 
 if [[ ! -x $work/venv/bin/spektrafilm-lut ]]; then
   "$uv" venv --quiet -p 3.13 "$work/venv"
@@ -58,21 +72,30 @@ if [[ ! -x $work/venv/bin/spektrafilm-lut ]]; then
   "$uv" pip install --quiet -p "$work/venv/bin/python" --no-deps -e "$work/spektrafilm"
 fi
 
+for film in $negs_films; do
+  "$work/venv/bin/python" -I scripts/film-negs-profile.py "$film" "$work/negs" "$work/spektrafilm" "$work/spektrafilm-grain"
+done
+
 mkdir -p "$out"
 for film in $films; do
+  (( ${all_films[(Ie)$film]} )) || { echo "Unknown film $film" >&2; exit 64; }
+  tables=${revisions[$film]:-$version}
+  print=$("$work/venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["info"]["target_print"])' \
+    "$work/spektrafilm/src/spektrafilm/data/profiles/$film.json")
   bake=$work/bake/$film
   rm -rf "$bake"
   "$work/venv/bin/spektrafilm-lut" build --film "$film" --print "$print" \
     --input acescct --output srgb --topology 1lut --resolution 65 --out "$bake"
-  "$work/venv/bin/python" -I scripts/film-table.py "$bake"/*/lut_*.cube "$out/$film@$version.filmtable"
+  "$work/venv/bin/python" -I scripts/film-table.py "$bake"/*/lut_*.cube "$out/$film@$tables.filmtable"
   # The same simulation split at the film's exposure and density, with the stock's halation
   # and grain, for the film's own halation and grain (decision 0066).
-  "$work/venv/bin/python" -I scripts/film-bake.py "$film" "$print" "$version" "$out" "$work/split"
-  "$work/venv/bin/python" -I scripts/film-grain.py "$film" "$out/$film@$version.film.json" "$root/$work/spektrafilm-grain/src"
-  echo "Baked $film"
+  "$work/venv/bin/python" -I scripts/film-bake.py "$film" "$print" "$tables" "$out" "$work/split"
+  "$work/venv/bin/python" -I scripts/film-grain.py "$film" "$out/$film@$tables.film.json" "$root/$work/spektrafilm-grain/src"
+  echo "Baked $film on $print"
 done
 cp "$work/spektrafilm/SPEKTRAFILM_LICENSE.txt" "$out/SPEKTRAFILM_LICENSE.txt"
-# The licence asks for changes to its LUTs to be described in a CHANGELOG.txt beside it.
+cp "$work/negs/data/FOTUFILM_LICENSE.txt" "$out/FOTUFILM_LICENSE.txt"
+# The licences ask for changes to their LUTs and profiles to be described in a CHANGELOG.txt beside them.
 cat > "$out/CHANGELOG.txt" <<EOF
 Derived from spektrafilm by Andrea Volpato
 https://github.com/andreavolpato/spektrafilm
@@ -81,11 +104,17 @@ Modified by the Proof project.
 
 Each <film>@<version>.filmtable is a spektrafilm LUT built with that spektrafilm
 version (version $version is commit $commit) using
-  spektrafilm-lut build --film <name> --print $print --input acescct --output srgb --topology 1lut --resolution 65
-for the film named in its file name. The only change is the file format: the
-.cube's values are stored as little-endian half floats after a short header
-(see scripts/film-table.py in the Proof repository). Rounding to half floats
-changes each value by at most 0.0005.
+  spektrafilm-lut build --film <name> --print <paper> --input acescct --output srgb --topology 1lut --resolution 65
+for the film named in its file name, printed on the paper its profile names as
+target_print: Kodak Portra Endura (kodak_portra_endura) for the Kodak still stocks
+and CineStill 800T, Fujifilm Crystal Archive Type II (fujifilm_crystal_archive_typeii)
+for the Fujifilm stocks, and Kodak 2383 print film (kodak_2383) for Kodak Vision3.
+A version with a revision after a hyphen, as $version-2, is the same spektrafilm
+version baked again: fujifilm_xtra_400@$version was printed on Kodak Portra Endura,
+and fujifilm_xtra_400@$version-2 on its target_print paper. The only change is the
+file format: the .cube's values are stored as little-endian half floats after a
+short header (see scripts/film-table.py in the Proof repository). Rounding to half
+floats changes each value by at most 0.0005.
 
 Each <film>@<version>.<expose|develop|print>.filmtable is one table of the same
 simulation built with --topology 3lut (expose at 33 points, the others at 65)
@@ -97,4 +126,16 @@ spektrafilm sets them. Its "stockGrain" is the stock's own grain from spektrafil
 experimental branch, commit $grain_commit: the RMS granularity per stock from its
 data/presets/grain.toml, with the grain size and texture its model/grain.py derives
 from it, written by scripts/film-grain.py.
+
+cinestill_800t@<version>.* are baked the same way from the CineStill 800T profile
+in Negs (https://github.com/noahhaasis/negs, commit $negs_commit,
+data/profiles/cinestill_800t.json), adapted by Noah Haasis from the Fotufilm film
+profiles by MUAStudio Inc. (Fotufilm, https://fotufilm.com) and licensed CC BY-SA
+4.0 (FOTUFILM_LICENSE.txt). Modified by the Proof project: scripts/film-negs-profile.py
+converts the profile to spektrafilm $version's format, leaving out the fields that
+version has no place for, naming its Gaussian curve model "cdfs" as that version
+does, and adding "midscale_neutral_density" as zeros, which spektrafilm $version
+reads only for its plots. Its neutral print filters and its grain come from Negs'
+data/filters/neutral_print_filters.json and data/presets/grain.toml at the same
+commit.
 EOF
