@@ -57,12 +57,43 @@ public actor RAWRenderer {
     /// caches intermediates: without them, the whole-photo maps that clarity, dehaze and highlights
     /// and shadows build were made again for each part of a full-size render, and an M11 photo
     /// with those edits took 7 minutes instead of 20 seconds (#196).
-    private lazy var exportContext = CIContext(mtlDevice: device, options: [
-        .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
-        .workingFormat: CIFormat.RGBAh,
-        .cacheIntermediates: true,
-        .priorityRequestLow: true,
-    ])
+    ///
+    /// It may also hold up to `exportMemoryTarget` of intermediates for one render. With Core
+    /// Image's default of 256 MB, a full-size render of a 60 MP photo with several tone
+    /// adjustments was split into about 128 parts, each building Dehaze's whole-photo maps again,
+    /// and the export took 80–130 s instead of 5 (#392, decision 0069).
+    private lazy var exportContext = CIContext(mtlDevice: device, options: Self.exportContextOptions(
+        memoryTarget: exportMemoryTarget))
+    /// `exportContext` with Core Image's default limit, which splits a render into parts when it
+    /// needs more. With a memory target Core Image doesn't split a render that needs more than the
+    /// target; it fails it, and the export renders again with this context, made the first time
+    /// it's needed.
+    private var tilingExportContext: CIContext?
+    /// The megabytes of intermediates `exportContext` may hold for one render, `nil` for Core
+    /// Image's default. Tests set it to compare the two.
+    let exportMemoryTarget: Int?
+
+    /// `exportMemoryTarget` unless a test sets another. The edit in #392 needs about 1.5 GB at
+    /// full size. A Mac allows a quarter of its memory, up to 4 GB; iPad and iPhone keep Core
+    /// Image's default, since an app there has far less memory before the system ends it.
+    static var defaultExportMemoryTarget: Int? {
+        #if os(macOS)
+        min(4096, Int(ProcessInfo.processInfo.physicalMemory / 4 / 1_048_576))
+        #else
+        nil
+        #endif
+    }
+
+    private static func exportContextOptions(memoryTarget: Int?) -> [CIContextOption: Any] {
+        var options: [CIContextOption: Any] = [
+            .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+            .workingFormat: CIFormat.RGBAh,
+            .cacheIntermediates: true,
+            .priorityRequestLow: true,
+        ]
+        if let memoryTarget { options[.memoryTarget] = memoryTarget }
+        return options
+    }
 
     /// For the histogram only. Float, so sparse bins keep their precision; nonisolated, so
     /// measuring never queues behind the next render on the actor. `CIContext` is thread-safe.
@@ -72,11 +103,16 @@ public actor RAWRenderer {
     private nonisolated let drawContext: CIContext
 
     public init(device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+        try self.init(device: device, exportMemoryTarget: Self.defaultExportMemoryTarget)
+    }
+
+    init(device: MTLDevice?, exportMemoryTarget: Int?) throws {
         guard let device, let commandQueue = device.makeCommandQueue(), let drawQueue = device.makeCommandQueue() else {
             throw RAWRendererError.noMetalDevice
         }
         self.device = device
         self.commandQueue = commandQueue
+        self.exportMemoryTarget = exportMemoryTarget
         // Intermediates stay in linear extended sRGB so later tone and color stages don't clip.
         // They are cached so that a slider change reuses the RAW decode instead of repeating it:
         // about 150 ms at scaleFactor 0.25 without the cache. `open` clears the cache.
@@ -691,7 +727,10 @@ public actor RAWRenderer {
         // The intermediates a full-size render caches take several times the photo's own size.
         // Nothing reuses them, so they are freed with the render rather than kept until the
         // context's cache fills (#236).
-        defer { exportContext.clearCaches() }
+        defer {
+            exportContext.clearCaches()
+            tilingExportContext?.clearCaches()
+        }
         let bounds = CGRect(origin: .zero, size: size)
         let is16Bit = settings.format.bitsPerChannel == 16
         let colorSpace = settings.colorSpace.cgColorSpace
@@ -726,7 +765,14 @@ public actor RAWRenderer {
                 let tile = CGRect(x: left, y: height - top - tileHeight, width: tileWidth, height: tileHeight)
                 let shifted = image.cropped(to: bounds.intersection(tile))
                     .transformed(by: CGAffineTransform(translationX: -tile.minX, y: -tile.minY))
-                try exportContext.startTask(toRender: shifted, to: destination).waitUntilCompleted()
+                do {
+                    try exportContext.startTask(toRender: shifted, to: destination).waitUntilCompleted()
+                } catch where exportMemoryTarget != nil {
+                    let tiling = tilingExportContext
+                        ?? CIContext(mtlDevice: device, options: Self.exportContextOptions(memoryTarget: nil))
+                    tilingExportContext = tiling
+                    try tiling.startTask(toRender: shifted, to: destination).waitUntilCompleted()
+                }
                 texture.getBytes(data + top * bitmap.bytesPerRow + left * bytesPerPixel, bytesPerRow: bitmap.bytesPerRow,
                                  from: MTLRegionMake2D(0, 0, tileWidth, tileHeight), mipmapLevel: 0)
             }

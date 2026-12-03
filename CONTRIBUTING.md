@@ -45,7 +45,7 @@ The tests whose job is timing, such as reading, rendering and exporting that pho
 PROOF_SAMPLE_DNG=~/Pictures/L1000725.DNG PROOF_TIMING=1 swift test --no-parallel --filter "Timing|picksSourceOnRealPhoto|measuresSample"
 ```
 
-The run takes about 9 minutes, most of it the two export timings. Run it before a pull request that changes:
+The run takes about 11 minutes, most of it the export timings and the comparison of a full-size export in one pass with one in parts (#392). Run it before a pull request that changes:
 
 - the render pipeline: an adjustment, a filter, masks, or how Core Image is used
 - export
