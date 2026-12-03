@@ -1,5 +1,6 @@
 import CoreImage
 import Foundation
+import Metal
 
 /// A diffusion filter on the lens, saved in `EditRecipe.diffusion` (decision 0073): the soft glow
 /// around highlights, lifted shadows and lower contrast of a Pro-Mist or similar filter.
@@ -223,8 +224,10 @@ enum LensDiffusion {
     /// Applies `filter` to `image`, which is in linear light and is the whole photo before the
     /// crop, at the render's scale: the spread is sized on a 35 mm frame against its long edge, as
     /// the film's grain and halation are. Without a filter, at strength 0 or for a family this Proof
-    /// doesn't know, the image is returned as it came.
-    static func apply(_ filter: DiffusionFilter?, to image: CIImage) -> CIImage {
+    /// doesn't know, the image is returned as it came. With `cache`, the spread is kept for
+    /// `input`, the recipe as far as it sets the image under the filter, decoded at `scale`.
+    static func apply(_ filter: DiffusionFilter?, to image: CIImage,
+                      cache: (cache: DiffusionCache, input: EditRecipe, scale: Float)? = nil) -> CIImage {
         guard let filter, let shape = shape(of: filter.kind), let kernels else { return image }
         let strength = min(max(filter.strength, DiffusionFilter.strengthRange.lowerBound), DiffusionFilter.strengthRange.upperBound)
         let deflected = deflected(strength: strength, gain: shape.gain)
@@ -251,37 +254,49 @@ enum LensDiffusion {
         }
         let top = byLevel.keys.max() ?? 0
 
-        // The photo at the origin, then each copy half the one before, in whole pixels with the
-        // edge repeated into the last. The copies are kept, so a change of grade only mixes again.
-        var copies = [image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))]
-        for n in stride(from: 1, through: top, by: 1) {
-            let previous = copies[n - 1].extent
-            let rect = CGRect(x: 0, y: 0, width: (previous.width / 2).rounded(.up), height: (previous.height / 2).rounded(.up))
-            copies.append(copies[n - 1].clampedToExtent()
-                .transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5), highQualityDownsample: true)
-                .cropped(to: rect)
-                .insertingIntermediate(cache: true))
+        // `photo` at the origin, then each copy half the one before, in whole pixels with the
+        // edge repeated into the last. The copies are kept in Core Image's cache unless `photo`
+        // is `DiffusionCache`'s copy, which is new for each image under the filter.
+        func spread(of photo: CIImage, cachingCopies: Bool) -> CIImage? {
+            var copies = [photo]
+            for n in stride(from: 1, through: top, by: 1) {
+                let previous = copies[n - 1].extent
+                let rect = CGRect(x: 0, y: 0, width: (previous.width / 2).rounded(.up), height: (previous.height / 2).rounded(.up))
+                copies.append(copies[n - 1].clampedToExtent()
+                    .transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5), highQualityDownsample: true)
+                    .cropped(to: rect)
+                    .insertingIntermediate(cache: cachingCopies))
+            }
+
+            // From the smallest copy up: each level's blurs, plus the levels below it enlarged. The
+            // blurs on a copy are at least 2 of its pixels wide, so the linear sampling between its
+            // pixels doesn't show.
+            var spread: CIImage?
+            for n in stride(from: top, through: 0, by: -1) {
+                let copy = copies[n]
+                var sum = spread.map { $0.clampedToExtent().transformed(by: CGAffineTransform(scaleX: 2, y: 2)).cropped(to: copy.extent) }
+                if n == 0 {
+                    sum = add(copy, weight: unspread, to: sum, extent: copy.extent)
+                }
+                for blur in byLevel[n] ?? [] {
+                    let blurred = copy.clampedToExtent().applyingGaussianBlur(sigma: blur.sigma).cropped(to: copy.extent)
+                    sum = add(blurred, weight: blur.weight, to: sum, extent: copy.extent)
+                }
+                spread = sum
+            }
+            return spread
         }
 
-        // From the smallest copy up: each level's blurs, plus the levels below it enlarged. The
-        // blurs on a copy are at least 2 of its pixels wide, so the linear sampling between its
-        // pixels doesn't show.
-        var spread: CIImage?
-        for n in stride(from: top, through: 0, by: -1) {
-            let copy = copies[n]
-            var sum = spread.map { $0.clampedToExtent().transformed(by: CGAffineTransform(scaleX: 2, y: 2)).cropped(to: copy.extent) }
-            if n == 0 {
-                sum = add(copy, weight: unspread, to: sum, extent: copy.extent)
-            }
-            for blur in byLevel[n] ?? [] {
-                let blurred = copy.clampedToExtent().applyingGaussianBlur(sigma: blur.sigma).cropped(to: copy.extent)
-                sum = add(blurred, weight: blur.weight, to: sum, extent: copy.extent)
-            }
-            spread = sum
+        let toOrigin = CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+        let back = toOrigin.inverted()
+        if let cache, let kept = cache.cache.kept(for: DiffusionCache.Key(input: cache.input, scale: cache.scale, extent: extent),
+                                                  of: image.transformed(by: toOrigin),
+                                                  making: { spread(of: $0, cachingCopies: false) }) {
+            return kernels.mix.apply(extent: extent, arguments: [kept.photo.transformed(by: back), kept.spread.transformed(by: back),
+                                                                 Float(deflected)]) ?? image
         }
-        guard let spread else { return image }
-        let back = spread.transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
-        return kernels.mix.apply(extent: extent, arguments: [image, back, Float(deflected)]) ?? image
+        guard let spread = spread(of: image.transformed(by: toOrigin), cachingCopies: true) else { return image }
+        return kernels.mix.apply(extent: extent, arguments: [image, spread.transformed(by: back), Float(deflected)]) ?? image
     }
 
     /// The smallest copy's short edge, in pixels.
@@ -335,4 +350,89 @@ enum LensDiffusion {
     }
     }
     """
+}
+
+/// The image under the diffusion filter and its spread, before the grade mixes them, from the
+/// canvas's last render of the whole photo. A change of grade, or of anything after the filter,
+/// mixes them again instead of blurring the photo again (#423). Core Image's own cache of
+/// intermediates didn't keep the spread: the open photo's decode takes most of its room, so the
+/// spread was blurred again on most renders.
+///
+/// An edit before the filter, such as Exposure, changes the image under it, so both are made
+/// again; Core Image's exposure isn't quite a gain in linear light, so a spread can't be scaled.
+/// Both are made from a copy of the image rendered first, which the blurs and the mix then read,
+/// so the decode isn't worked out again for each blur.
+final class DiffusionCache {
+    struct Key: Equatable {
+        /// The recipe as far as it sets the image under the filter, and the filter's family.
+        let input: EditRecipe
+        /// The decoder's scale, and the whole photo at that scale.
+        let scale: Float
+        let extent: CGRect
+    }
+
+    /// Photos larger than this, in pixels, aren't kept: about a 6K display's, where the two
+    /// half-float copies take about 340 MB. Only export and timing tests render more of the whole
+    /// photo; a 60 MP photo's copies would take about 1 GB.
+    static let largest: CGFloat = 6144 * 3456
+
+    /// Renders the image under the filter, with the cached decode it comes from.
+    private let context: CIContext
+    /// Renders the spread from the copy of the image. Its working format is full float: with
+    /// half floats, Core Image read a texture that the spread both blurs at full size and halves
+    /// as if clipped at 1, so the lights the glow comes from lost most of it.
+    private let spreadContext: CIContext
+    private let device: MTLDevice
+    private var key: Key?
+    private var kept: (photo: CIImage, spread: CIImage)?
+
+    /// `context` is the one the canvas renders with; the spread is rendered on its command queue.
+    init(context: CIContext, commandQueue: MTLCommandQueue) {
+        self.context = context
+        spreadContext = CIContext(mtlCommandQueue: commandQueue, options: [
+            .workingColorSpace: Self.workingSpace,
+            .workingFormat: CIFormat.RGBAf,
+            .cacheIntermediates: false,
+        ])
+        device = commandQueue.device
+    }
+
+    /// The image and spread kept for `key`, or `photo` and the spread `making` makes of it,
+    /// rendered and kept for it. `photo` is at the origin, and so are both returned. `nil` when
+    /// `photo` is too large to keep or can't be rendered.
+    func kept(for key: Key, of photo: CIImage, making: (CIImage) -> CIImage?) -> (photo: CIImage, spread: CIImage)? {
+        if key == self.key, let kept { return kept }
+        clear()
+        let extent = photo.extent
+        guard extent.origin == .zero, extent == extent.integral, extent.width * extent.height <= Self.largest,
+              let rendered = render(photo, with: context), let made = making(rendered),
+              let spread = render(made, with: spreadContext)
+        else { return nil }
+        kept = (rendered, spread)
+        self.key = key
+        return kept
+    }
+
+    /// Frees what is kept, as when another photo opens or memory is low.
+    func clear() {
+        key = nil
+        kept = nil
+    }
+
+    /// `image`, which starts at the origin, in a new texture, in the working space with no
+    /// conversion and the half floats Core Image keeps intermediates in. A new texture each time,
+    /// since a render's colors for the histogram may still read the last one.
+    private func render(_ image: CIImage, with context: CIContext) -> CIImage? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Int(image.extent.width),
+                                                                  height: Int(image.extent.height), mipmapped: false)
+        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        descriptor.storageMode = .private
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        let destination = CIRenderDestination(mtlTexture: texture, commandBuffer: nil)
+        destination.colorSpace = Self.workingSpace
+        guard (try? context.startTask(toRender: image, to: destination).waitUntilCompleted()) != nil else { return nil }
+        return CIImage(mtlTexture: texture, options: [.colorSpace: Self.workingSpace])
+    }
+
+    private static let workingSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
 }

@@ -28,6 +28,8 @@ public actor RAWRenderer {
     public nonisolated let device: MTLDevice
     private let context: CIContext
     private let commandQueue: MTLCommandQueue
+    /// The diffusion filter's spread for the canvas's whole-photo renders (#423).
+    private let diffusionCache: DiffusionCache
     private var filter: CIRAWFilter?
     private var openURL: URL?
     /// The open photo's profiles, with what the decoder gives under each, read before any render
@@ -121,6 +123,7 @@ public actor RAWRenderer {
             .workingFormat: CIFormat.RGBAh,
             .cacheIntermediates: true,
         ])
+        diffusionCache = DiffusionCache(context: context, commandQueue: commandQueue)
         histogramContext = CIContext(mtlCommandQueue: commandQueue, options: [
             .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
             .workingFormat: CIFormat.RGBAf,
@@ -143,6 +146,7 @@ public actor RAWRenderer {
         }
         // Only one photo's decode stays in GPU memory.
         context.clearCaches()
+        diffusionCache.clear()
         self.filter = filter
         defaultDecoder = filter.decoderVersion
         profiles = CameraProfiles(of: filter)
@@ -158,6 +162,7 @@ public actor RAWRenderer {
     /// and when the app goes to the background (#236).
     public func clearCaches() {
         context.clearCaches()
+        diffusionCache.clear()
     }
 
     /// The open photo's filter, set to decode with the profile `recipe` asks for, with the camera's
@@ -621,7 +626,12 @@ public actor RAWRenderer {
                 recipe: EditRecipe, lut: PreparedLUT? = nil) throws -> RenderedPhoto {
         let filter = try decoder(for: recipe)
         filter.scaleFactor = Float(scale)
-        guard let whole = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut) else { throw RAWRendererError.renderFailed }
+        // A region is rendered only as far as it needs of the spread, so only the whole photo's
+        // is kept, and only while a filter is on.
+        let cache = region == CGRect(x: 0, y: 0, width: 1, height: 1) ? diffusionCache : nil
+        if recipe.rendered.diffusion == nil { diffusionCache.clear() }
+        guard let whole = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut,
+                                     diffusionCache: cache) else { throw RAWRendererError.renderFailed }
 
         // The region in Core Image's coordinates, whose y axis points up, in whole pixels.
         let full = whole.extent.integral
@@ -661,7 +671,8 @@ public actor RAWRenderer {
         if recipe.rendered.blackAndWhite.isOn {
             var colored = recipe.rendered
             colored.blackAndWhite.isOn = false
-            colors = Self.apply(colored, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut)
+            colors = Self.apply(colored, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut,
+                                diffusionCache: cache)
         }
         return RenderedPhoto(texture: texture, region: shown,
                              photoSize: Self.photoSize(nativeSize: nativeSize, orientation: filter.orientation,
@@ -969,11 +980,13 @@ public actor RAWRenderer {
     /// `filter` must already decode with the profile `recipe` asks for, and `asShot`, `cameraDetail`
     /// and `cameraLens` be what it gave under that profile before anything changed it.
     /// `stopsBeforeLayers` returns the whole photo as the layers start from it, which luminance
-    /// and color range masks measure.
+    /// and color range masks measure. `diffusionCache` keeps the diffusion filter's spread for
+    /// the open photo; it is only for renders of the whole photo with `filter`.
     static func apply(_ recipe: EditRecipe, to filter: CIRAWFilter, asShot: WhiteBalance,
                       cameraDetail: CameraDetail, cameraLens: CameraLens,
                       lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false,
-                      stopsAfterDecode: Bool = false, decoded decodedRAW: CIImage? = nil) -> CIImage? {
+                      stopsAfterDecode: Bool = false, decoded decodedRAW: CIImage? = nil,
+                      diffusionCache: DiffusionCache? = nil) -> CIImage? {
         // Switched-off cards are left out here, so nothing that renders can include them.
         let recipe = recipe.rendered
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
@@ -1009,7 +1022,8 @@ public actor RAWRenderer {
         // highlights as it reached the film, over the whole photo so light from outside the crop
         // still spreads into it. A film that forms its own halation replaces the Effects card's
         // (decision 0066), and a diffusion filter replaces Bloom (decision 0073).
-        let diffused = LensDiffusion.apply(recipe.diffusion, to: decoded)
+        let diffused = LensDiffusion.apply(recipe.diffusion, to: decoded,
+                                           cache: decodedRAW == nil ? diffusionCache.map { ($0, Self.diffusionInput(recipe), filter.scaleFactor) } : nil)
         let formsHalation = recipe.film?.formsHalation ?? false
         let glowing = Glow.apply(halation: formsHalation ? GlowAdjustments() : recipe.halation,
                                  bloom: recipe.rendersBloom ? recipe.bloom : GlowAdjustments(), to: diffused)
@@ -1043,6 +1057,39 @@ public actor RAWRenderer {
         // forms its own grain replaces the Effects card's.
         let grain = recipe.film?.formsGrain == true ? GrainAdjustments() : recipe.grain
         return Grain.apply(grain, to: Vignette.apply(recipe.vignette, to: framed))
+    }
+
+    /// `recipe` with what `apply` does after the diffusion filter put back to the defaults and
+    /// the filter's grade at 0, so two recipes that put the same image under the same filter
+    /// compare equal. What isn't named here is kept: a part added later can only make the spread
+    /// be made again, never let a spread of another image be reused.
+    static func diffusionInput(_ recipe: EditRecipe) -> EditRecipe {
+        let defaults = EditRecipe()
+        var input = recipe
+        input.diffusion?.strength = 0
+        input.halation = defaults.halation
+        input.bloom = defaults.bloom
+        input.film = defaults.film
+        input.basic.highlights = defaults.basic.highlights
+        input.basic.shadows = defaults.basic.shadows
+        input.basic.texture = defaults.basic.texture
+        input.basic.clarity = defaults.basic.clarity
+        input.basic.dehaze = defaults.basic.dehaze
+        input.basic.contrast = defaults.basic.contrast
+        input.basic.whites = defaults.basic.whites
+        input.basic.blacks = defaults.basic.blacks
+        input.basic.vibrance = defaults.basic.vibrance
+        input.basic.saturation = defaults.basic.saturation
+        input.curve = defaults.curve
+        input.layers = defaults.layers
+        input.maskOverlay = defaults.maskOverlay
+        input.selectiveColor = defaults.selectiveColor
+        input.blackAndWhite = defaults.blackAndWhite
+        input.look = defaults.look
+        input.crop = defaults.crop
+        input.vignette = defaults.vignette
+        input.grain = defaults.grain
+        return input
     }
 
     /// Sets a filter just made, that nothing has changed, to decode with `profile`.
