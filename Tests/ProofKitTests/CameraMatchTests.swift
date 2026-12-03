@@ -75,6 +75,20 @@ struct CameraMatchTests {
         #expect(matrix.metering(onChoosing: .kodakGold200) == nil)
     }
 
+    @Test("Choosing another stock meters Center-weighted when the photo's film is at Exposure 0 with Auto off")
+    func meteringOnChangingUnmeteredFilm() {
+        let filmed = EditRecipe(film: Film(.kodakPortra160))
+        #expect(filmed.metering(onChoosing: .kodakPortra400) == .default)
+        var turnedOff = filmed
+        turnedOff.basic.setMetered(0.8, by: .centerWeighted)
+        turnedOff.basic.exposure = 0
+        turnedOff.basic.metering = nil
+        #expect(turnedOff.metering(onChoosing: .kodakGold200) == .default)
+        var byHand = filmed
+        byHand.basic.exposure = 0.3
+        #expect(byHand.metering(onChoosing: .kodakGold200) == nil)
+    }
+
     @Test("Camera is saved as \"camera\" and read back")
     func savesCamera() throws {
         var recipe = EditRecipe()

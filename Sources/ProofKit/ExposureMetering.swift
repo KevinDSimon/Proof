@@ -140,10 +140,10 @@ extension BasicAdjustments {
 }
 
 extension EditRecipe {
-    /// Whether choosing a film turns Auto exposure on: for a photo with no film whose Exposure
-    /// hasn't been set, by hand or by Auto (decision 0068).
+    /// Whether choosing a film turns Auto exposure on: for a photo whose Exposure is still 0 with
+    /// Auto off, with or without a film already, as Negs meters before every film (#437).
     public var metersOnChoosingFilm: Bool {
-        film == nil && basic.exposure == 0 && basic.metering == nil
+        basic.exposure == 0 && basic.metering == nil
     }
 
     /// How choosing `stock` meters the photo, `nil` when it doesn't: the default pattern when

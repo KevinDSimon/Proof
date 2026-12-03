@@ -107,13 +107,13 @@ struct FilmPreviewTests {
         #expect(fresh.recipe(for: .kodakPortra400, metered: 0.6).basic.exposure == 0.6)
         #expect(fresh.recipe(for: .kodakPortra400, metered: 0.6).basic.metering == .centerWeighted)
         #expect(fresh.recipe(for: nil, metered: 0.6).basic.exposure == 0)
-        // Exposure set by hand, or a film already chosen, is what every preview shows.
+        // Exposure set by hand is what every preview shows.
         let exposed = FilmPreviewTarget(url: url, recipe: .exposure(0.3))
         #expect(!exposed.metersStocks)
         #expect(exposed.recipe(for: .kodakPortra400, metered: 0.6).basic.exposure == 0.3)
+        // A film already chosen, at Exposure 0 with Auto off, meters as a fresh photo does (#437).
         let filmed = FilmPreviewTarget(url: url, recipe: EditRecipe(film: Film(.kodakGold200)))
-        #expect(!filmed.metersStocks)
-        #expect(!EditRecipe(film: Film(.kodakGold200)).metersOnChoosingFilm)
+        #expect(filmed.metersStocks)
     }
 
     @Test("Previews at two exposures each match a thumbnail rendered on its own")
