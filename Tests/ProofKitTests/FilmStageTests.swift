@@ -81,7 +81,8 @@ struct FilmStageTests {
             for (a, b) in zip(single, split) {
                 for pixel in [a, b] {
                     let channels = [encoded(pixel.x), encoded(pixel.y), encoded(pixel.z)]
-                    #expect((channels.max()! - channels.min()!) * 255 < 0.5, "\(stock.rawValue): \(channels)")
+                    // Within one 8-bit step: the half-float tables round each channel a little differently.
+                    #expect((channels.max()! - channels.min()!) * 255 < 1, "\(stock.rawValue): \(channels)")
                 }
                 // The split tables print as the single table does, as for the color stocks.
                 #expect(abs(encoded(a.y) - encoded(b.y)) * 255 < 3, "\(stock.rawValue): \(a) vs \(b)")

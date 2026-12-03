@@ -172,7 +172,9 @@ film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
 kodak_trix400_d76_8min, Tri-X 400 developed in D-76 for 8 minutes, made for Negs from
 Kodak's data sheet F-4017 and marked experimental there. Each prints on Negs'
 ilford_mgrc_deluxe_grade2, Ilford Multigrade RC Deluxe grade 2, the paper its profile
-names as target_print. spektrafilm $version has no black-and-white pipeline, so they are
+names as target_print, made for Negs from Ilford's data sheet. Negs licenses its
+Tri-X 400 and Multigrade profiles CC BY-SA 4.0 (data/CHANGELOG.txt and
+data/profile-sources/bw-expansion/README.md at that commit). spektrafilm $version has no black-and-white pipeline, so they are
 baked with spektrafilm at commit $grain_commit, and their tables are named
 <film>@$grain_commit. Each <film>@$grain_commit.filmtable is
   spektrafilm-lut build --film <name> --print ilford_mgrc_deluxe_grade2 --input acescct --output srgb --topology 1lut --resolution 65

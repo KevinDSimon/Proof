@@ -60,6 +60,10 @@ struct ReferenceRenderTests {
         ("film-vision3-250d", film(.kodakVision3_250D, exposure: 0), nil),
         ("film-vision3-500t", film(.kodakVision3_500T, exposure: 0), nil),
         ("film-cinestill-800t", film(.cinestill800T, exposure: 0), nil),
+        ("film-trix-400", film(.kodakTriX400, exposure: 0), nil),
+        ("film-hp5-plus", film(.ilfordHP5Plus, exposure: 0), nil),
+        ("film-delta-3200", film(.ilfordDelta3200, exposure: 0), nil),
+        ("film-acros-100-ii", film(.fujifilmAcros100II, exposure: 0), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -416,6 +420,8 @@ struct ReferenceRenderTests {
         ("film-grain", apple(film(exposure: 0))),
         // CineStill 800T's coarse blue grain, blurred by each channel's own amount (process version 6).
         ("film-grain-cinestill-800t", apple(film(.cinestill800T, exposure: 0))),
+        // A black-and-white stock's grain: one silver layer, the same in every channel.
+        ("film-grain-trix-400", apple(film(.kodakTriX400, exposure: 0))),
     ]
 
     /// The shadows lifted through a luminance range, at full resolution, where the range is

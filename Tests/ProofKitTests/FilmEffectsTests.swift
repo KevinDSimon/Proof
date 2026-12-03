@@ -68,7 +68,8 @@ struct FilmEffectsTests {
             #expect(split.develop.size == 65)
             #expect(split.print.size == 65)
             #expect(split.data.grain.layerTable.count == 3)
-            #expect(split.data.logExposure.min < -3 && split.data.logExposure.max > 3)
+            // The six decades or so the film records, whose ends differ by stock.
+            #expect(split.data.logExposure.min < -2.5 && split.data.logExposure.max > 3, "\(stock.rawValue)")
         }
     }
 
