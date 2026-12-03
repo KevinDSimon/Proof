@@ -14,7 +14,7 @@ public enum SettingsItem: String, CaseIterable, Codable, Hashable, Sendable {
     case crop
     case spotRemoval
     case masks
-    case vignette, grain, halation, bloom
+    case vignette, grain, halation, diffusion, bloom
     case look
 
     /// Ticked the first time the sheet opens: everything but Transform, Crop, Spot Removal and
@@ -38,7 +38,7 @@ public enum SettingsItem: String, CaseIterable, Codable, Hashable, Sendable {
         case .lensProfile, .chromaticAberration, .distortion, .lensVignetting: .lens
         case .transform: .transform
         case .profile, .crop, .spotRemoval, .masks: nil
-        case .vignette, .grain, .halation, .bloom: .effects
+        case .vignette, .grain, .halation, .diffusion, .bloom: .effects
         case .look: .look
         }
     }
@@ -127,6 +127,7 @@ extension EditRecipe {
             case .vignette: recipe.vignette = source.vignette
             case .grain: recipe.grain = source.grain
             case .halation: recipe.halation = source.halation
+            case .diffusion: recipe.diffusion = source.diffusion
             case .bloom: recipe.bloom = source.bloom
             case .look: recipe.look = source.look
             }

@@ -84,9 +84,10 @@ extension EditRecipe {
 }
 
 extension EditRecipe {
-    /// Whether the Effects card is at its defaults: no vignette, grain, halation or bloom.
+    /// Whether the Effects card is at its defaults: no vignette, grain, halation, diffusion filter
+    /// or bloom.
     public var hasNoEffects: Bool {
-        vignette.isNeutral && grain.isNeutral && halation.isNeutral && bloom.isNeutral
+        vignette.isNeutral && grain.isNeutral && halation.isNeutral && diffusion == nil && bloom.isNeutral
     }
 
     /// Sets the Effects card back to its defaults.
@@ -94,8 +95,12 @@ extension EditRecipe {
         vignette = VignetteAdjustments()
         grain = GrainAdjustments()
         halation = GlowAdjustments()
+        diffusion = nil
         bloom = GlowAdjustments()
     }
+
+    /// Whether `bloom` renders: a diffusion filter replaces it (decision 0073).
+    public var rendersBloom: Bool { diffusion == nil }
 }
 
 /// The inspector cards folded with their disclosure arrows, by title. Folding is apart from a

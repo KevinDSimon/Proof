@@ -726,14 +726,50 @@ public struct AdjustmentsInspector: View {
                              help: "How far the glow spreads from the lights")
                     .disabled(recipe.halation.amount == 0)
             }
-            sectionHeading("Bloom")
-            effectSlider("Amount", spoken: "Bloom Amount", \.bloom.amount, range: GlowAdjustments.amountRange,
-                         help: "A soft glow around highlights, as a diffusion filter gives")
-            effectSlider("Size", spoken: "Bloom Size", \.bloom.size, range: GlowAdjustments.sizeRange,
-                         help: "How far the glow spreads from the highlights")
-                .disabled(recipe.bloom.amount == 0)
+            diffusionSection(recipe.diffusion)
+            // A diffusion filter replaces Bloom (decision 0073).
+            if recipe.rendersBloom {
+                sectionHeading("Bloom")
+                effectSlider("Amount", spoken: "Bloom Amount", \.bloom.amount, range: GlowAdjustments.amountRange,
+                             help: "A soft glow around highlights, as a diffusion filter gives")
+                effectSlider("Size", spoken: "Bloom Size", \.bloom.size, range: GlowAdjustments.sizeRange,
+                             help: "How far the glow spreads from the highlights")
+                    .disabled(recipe.bloom.amount == 0)
+            }
         }
         .disabled(library.selectedEdit == nil)
+    }
+
+    /// The diffusion filter on the lens and, with one chosen, its grade as filters are sold. A
+    /// filter chosen in place of another keeps the grade.
+    @ViewBuilder private func diffusionSection(_ diffusion: DiffusionFilter?) -> some View {
+        sectionHeading("Diffusion")
+        PopUpMenu(title: diffusion?.kind.name ?? "None",
+                  items: [.action("None", isChecked: diffusion == nil) { library.changeEdit { $0.diffusion = nil } }, .separator]
+                      + DiffusionFilter.Kind.all.map { kind in
+                          .action(kind.name, isChecked: kind == diffusion?.kind) {
+                              library.changeEdit { $0.diffusion = DiffusionFilter(kind, strength: $0.diffusion?.strength ?? 0.5) }
+                          }
+                      })
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Diffusion Filter")
+            .help("A filter on the lens that spreads light from highlights into a soft glow and lowers contrast. Glimmerglass is the subtlest, CineBloom the widest")
+        if let diffusion {
+            Text("Strength")
+                .inspectorLabelStyle()
+                .accessibilityHidden(true)
+            Picker("Strength", selection: Binding(get: { diffusion.strength },
+                                                  set: { strength in library.changeEdit { $0.diffusion?.strength = strength } })) {
+                ForEach(DiffusionFilter.grades, id: \.strength) { grade in
+                    Text(grade.title).tag(grade.strength)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity)
+            .help("The filter's grade, as sold. A stronger grade spreads more light, which also lifts the shadows")
+        }
     }
 
     /// Whether the film, switched on, forms its own grain or halation.

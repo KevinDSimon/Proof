@@ -34,6 +34,7 @@ struct ReferenceRenderTests {
         ("grain", grain, nil),
         ("halation", halation, nil),
         ("bloom", bloom, nil),
+        ("diffusion", diffusion, nil),
         ("chromatic-aberration", chromaticAberration, nil),
         ("lens-manual", lensManual, nil),
         ("perspective", perspective, nil),
@@ -252,6 +253,14 @@ struct ReferenceRenderTests {
         var recipe = EditRecipe()
         recipe.basic.exposure = 1.5
         recipe.bloom = GlowAdjustments(amount: 100, size: 100)
+        return recipe
+    }()
+
+    /// The same clipped sky through a grade 1 Black Pro-Mist, with Bloom set, which the filter
+    /// replaces: a warm halo over the rock, lifted shadows and lower contrast.
+    static let diffusion: EditRecipe = {
+        var recipe = bloom
+        recipe.diffusion = DiffusionFilter(.blackProMist, strength: 1)
         return recipe
     }()
 

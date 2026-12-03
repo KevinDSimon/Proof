@@ -152,14 +152,15 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
              PhoneSheetGroup("Lens Corrections", controls: [.lensSwitches])]
         case .effects:
             // A film that forms its own grain or halation replaces the Effects ones with its amount.
+            // A diffusion filter, chosen on the Mac, replaces Bloom.
             [filmForms(\.formsGrain, in: recipe)
                  ? PhoneSheetGroup("Grain", sliders: [.filmGrain])
                  : PhoneSheetGroup("Grain", sliders: [.grain, .grainSize, .grainRoughness]),
              filmForms(\.formsHalation, in: recipe)
                  ? PhoneSheetGroup("Halation", sliders: [.filmHalation])
-                 : PhoneSheetGroup("Halation", sliders: [.halation, .halationSize]),
-             PhoneSheetGroup("Bloom", sliders: [.bloom, .bloomSize]),
-             PhoneSheetGroup("Vignette", sliders: [.vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather])]
+                 : PhoneSheetGroup("Halation", sliders: [.halation, .halationSize])]
+                + (recipe.rendersBloom ? [PhoneSheetGroup("Bloom", sliders: [.bloom, .bloomSize])] : [])
+                + [PhoneSheetGroup("Vignette", sliders: [.vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather])]
         }
     }
 
