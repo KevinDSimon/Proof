@@ -153,4 +153,46 @@ struct ExposureMeteringTests {
             #expect(abs(metered - stops) <= 0.05, "\(metering): \(metered)")
         }
     }
+
+    /// Stands in for the selected photo's edit in `Library`: the recipe the controls change, and
+    /// the history its steps are recorded in.
+    @MainActor final class EditedPhoto {
+        var recipe = EditRecipe()
+        var history = EditHistory(EditRecipe())
+        func commit() { history.record(recipe, label: "Film") }
+    }
+
+    @Test("Choosing a film and the Exposure metered for it are one Undo step, however long metering takes")
+    @MainActor func filmAndSlowMeteringAreOneStep() async throws {
+        let photo = EditedPhoto()
+        let committer = StepCommitter(delay: .milliseconds(20))
+        // As `Library.chooseFilm` does: the film is changed and its step scheduled, then metering
+        // holds the step open.
+        photo.recipe.film = Film.choosing(.kodakPortra400, after: nil)
+        committer.schedule { photo.commit() }
+        await committer.holding {
+            // Metering takes many times the idle delay.
+            try? await Task.sleep(for: .milliseconds(200))
+            #expect(photo.history.steps.count == 1)
+            photo.recipe.basic.setMetered(-0.67, by: .default)
+            committer.schedule { photo.commit() }
+        }
+        #expect(photo.history.steps.count == 2)
+        let undone = photo.history.undo()
+        let restored = try #require(undone)
+        #expect(restored.film == nil)
+        #expect(restored.basic.exposure == 0)
+        #expect(restored.basic.metering == nil)
+    }
+
+    @Test("A film whose metering fails is still its own Undo step")
+    @MainActor func filmWithoutMeteringIsAStep() async throws {
+        let photo = EditedPhoto()
+        let committer = StepCommitter(delay: .milliseconds(20))
+        photo.recipe.film = Film.choosing(.kodakPortra400, after: nil)
+        committer.schedule { photo.commit() }
+        await committer.holding { try? await Task.sleep(for: .milliseconds(100)) }
+        #expect(photo.history.steps.count == 2)
+        #expect(photo.history.recipe.film?.stock == .kodakPortra400)
+    }
 }

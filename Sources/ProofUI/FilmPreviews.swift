@@ -6,7 +6,7 @@ import ProofKit
 /// Small previews of the photo in Edit on each film stock and on none, for the iPhone's Film
 /// sheet (#388) and the Mac and iPad film picker (#402). Each is a render of the edit with that stock in place of its film, since the
 /// film stage sits in the middle of the pipeline, before tone, and can't be added to a finished
-/// preview as a look can. The file is decoded once for all of them. They're kept until the photo or the rest of its edit changes; choosing
+/// preview as a look can. The file is decoded once for each Exposure among them. They're kept until the photo or the rest of its edit changes; choosing
 /// another stock keeps them.
 @Observable @MainActor
 public final class FilmPreviews {
@@ -42,8 +42,8 @@ public final class FilmPreviews {
                 try? await renderer.open(target.url)
                 metered = try? await renderer.meteredExposure(recipe: target.recipe, metering: .default)
             }
-            // One decode for all of them: they differ only in the film and the metered Exposure,
-            // which the decode doesn't take.
+            // They differ only in the film and the Exposure, so the file is decoded once for each
+            // exposure: None's at the photo's own, and the stocks' at the metered one.
             let images = try? await renderer.thumbnails(of: target.url, recipes: stocks.map { target.recipe(for: $0, metered: metered) },
                                                         lut: lut, maxPixelSize: Self.previewSize)
             guard !Task.isCancelled else { return }
