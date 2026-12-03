@@ -87,7 +87,10 @@ extension EditRecipe {
             // Ticked by default: white balance values mean different colors under each profile.
             // A photo without the choice ignores it.
             case .profile: recipe.profile = source.profile
-            case .film: recipe.film = source.film
+            case .film:
+                // As choosing it would, so a film pasted on a photo without one gets the current decode.
+                recipe.processVersion = recipe.processVersion(choosing: source.film?.stock)
+                recipe.film = source.film
             case .whiteBalance:
                 recipe.basic.whiteBalance = source.basic.whiteBalance
                 recipe.basic.temperature = source.basic.temperature

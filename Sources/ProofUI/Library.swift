@@ -2042,7 +2042,7 @@ public final class Library {
         guard let recipe = selectedEdit?.recipe else { return }
         let current = recipe.film
         if stock != current?.stock {
-            changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
+            changeEdit(label: "Film") { $0.chooseFilm(stock) }
         }
         if stock != nil, !isOn(.film) { setOn(.film, true) }
         guard let metering = recipe.metering(onChoosing: stock), let renderer else { return }

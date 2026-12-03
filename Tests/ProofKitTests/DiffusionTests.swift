@@ -169,10 +169,22 @@ struct DiffusionTests {
         later.basic.contrast = 30
         later.basic.saturation = -20
         later.halation = GlowAdjustments(amount: 40)
-        later.film = Film(.kodakPortra400)
         later.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
         later.grain = GrainAdjustments(amount: 30)
         #expect(RAWRenderer.diffusionInput(later) == input)
+        // A film decodes the photo without the tone curve (#435), so it changes the image under the
+        // filter; another stock doesn't. A film saved at process version 6 kept the curve.
+        var filmed = recipe
+        filmed.film = Film(.kodakPortra400)
+        #expect(RAWRenderer.diffusionInput(filmed) != input)
+        var otherStock = filmed
+        otherStock.film = Film(.kodakGold200)
+        #expect(RAWRenderer.diffusionInput(otherStock) == RAWRenderer.diffusionInput(filmed))
+        var saved = recipe
+        saved.processVersion = 6
+        var savedFilm = saved
+        savedFilm.film = Film(.kodakPortra400)
+        #expect(RAWRenderer.diffusionInput(savedFilm) == RAWRenderer.diffusionInput(saved))
         var earlier = recipe
         earlier.basic.exposure = 0.3
         #expect(RAWRenderer.diffusionInput(earlier) != input)

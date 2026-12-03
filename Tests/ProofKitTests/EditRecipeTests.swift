@@ -194,7 +194,8 @@ struct EditRecipeTests {
         #expect(opened.processVersion == 5)
         let resaved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any]
         #expect(resaved?["processVersion"] as? Int == 5)
-        #expect(EditRecipe().processVersion == 6)
+        #expect(EditRecipe().processVersion == EditRecipe.currentProcessVersion)
+        #expect(FilmGrain.Model(processVersion: 7) == .stock)
 
         #expect(FilmGrain.Model(processVersion: 4) == .version4)
         #expect(FilmGrain.Model(processVersion: 5) == .stockVersion5)
