@@ -92,6 +92,7 @@ swift test
 | `scripts/testflight.sh` | Builds the iPad and iPhone app and uploads it to App Store Connect for TestFlight |
 | `scripts/bake-film-tables.sh` | Rebakes the film stocks' tables from spektrafilm |
 | `scripts/film-effects-fixtures.py` | Writes spektrafilm's halation and grain results that the film effects tests compare against |
+| `scripts/film-datasheet.py` | Makes a black-and-white film profile from curves digitized from a data sheet (`docs/adding-film-stocks.md`) |
 
 ## Contributing
 
