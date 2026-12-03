@@ -12,8 +12,9 @@
 # doesn't have come from Negs at a pinned commit, converted for spektrafilm 0.3.4
 # by scripts/film-negs-profile.py. Black-and-white stocks (#391) are baked with the
 # grain commit, since spektrafilm 0.3.4 has no black-and-white pipeline, by
-# scripts/film-bake-bw.py, and their tables are named with that commit. Slide films
-# (#394) have no print: scripts/film-bake.py bakes them scanned, as spektrafilm's
+# scripts/film-bake-bw.py, and their tables are named with that commit; that script
+# also bakes an expose table per black-and-white stock and color filter (#398). Slide
+# films (#394) have no print: scripts/film-bake.py bakes them scanned, as spektrafilm's
 # scan_film does, for the single table and the split.
 #
 # Usage: scripts/bake-film-tables.sh [film ...]
@@ -217,4 +218,14 @@ sublayers where spektrafilm's grain settings give three sizes, and as in Negs' e
 the fourth takes the finest. Their grain is Negs' data/presets/grain.toml at the same
 commit: the RMS granularity per stock, with spektrafilm's black-and-white defaults for
 the rest.
+
+Each <film>@$grain_commit.<filter>.expose.filmtable is the expose table of the same
+black-and-white simulation with a color taking filter on the lens, spektrafilm's
+camera.color_filter at that commit, for its five Hoya filters: hoya_x1 (X1, green),
+hoya_x0 (X0, yellow-green), hoya_y2 (Y2, yellow), hoya_ya3 (YA3, orange) and hoya_r1
+(R1, red), whose transmittances are spektrafilm's data/filters/colored/hoya/*.csv.
+Modified by the Proof project: scripts/film-bake-bw.py sets the exposure compensation
+that brings middle gray to the log exposure it has without the filter, since the LUT
+bake turns auto exposure off, and codes the table on the unfiltered film's log exposure
+wire, so it shares that film's develop and print tables.
 EOF

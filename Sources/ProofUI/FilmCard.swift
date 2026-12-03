@@ -13,7 +13,9 @@ import SwiftUI
 /// 0068). The first stock chosen for a photo turns it on. When Camera can't match the photo, a
 /// line below the menu says why (decision 0072).
 ///
-/// The film's Grain and Halation replace the Effects card's while a film is chosen.
+/// The film's Grain and Halation replace the Effects card's while a film is chosen. With a
+/// black-and-white stock, the color filters show below the previews (decision 0074); color and
+/// slide stocks take none, so they're hidden for them.
 struct FilmCard: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -46,6 +48,9 @@ struct FilmCard: View {
                 .frame(maxWidth: .infinity)
             }
             grid
+            if film?.takesFilters == true {
+                FilmFilterPicker(library: library)
+            }
             ExposureSlider(library: library)
             autoExposure
             if film?.formsGrain == true {
