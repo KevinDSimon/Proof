@@ -39,3 +39,29 @@ does, and adding "midscale_neutral_density" as zeros, which spektrafilm 0.3.4
 reads only for its plots. Its neutral print filters and its grain come from Negs'
 data/filters/neutral_print_filters.json and data/presets/grain.toml at the same
 commit.
+
+The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
+ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm
+film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
+kodak_trix400_d76_8min, Tri-X 400 developed in D-76 for 8 minutes, made for Negs from
+Kodak's data sheet F-4017 and marked experimental there. Each prints on Negs'
+ilford_mgrc_deluxe_grade2, Ilford Multigrade RC Deluxe grade 2, the paper its profile
+names as target_print. spektrafilm 0.3.4 has no black-and-white pipeline, so they are
+baked with spektrafilm at commit 28bf883, and their tables are named
+<film>@28bf883. Each <film>@28bf883.filmtable is
+  spektrafilm-lut build --film <name> --print ilford_mgrc_deluxe_grade2 --input acescct --output srgb --topology 1lut --resolution 65
+stored as half floats. That commit's 3-table bake can't carry the film's one channel, so
+scripts/film-bake-bw.py runs the same simulation at the same points and writes each
+split table with that channel in all three, the develop and print tables acting on each
+channel alone; the log exposure wire leaves out zero exposures as above.
+<film>@28bf883.film.json holds the wires, and the halation and grain spektrafilm
+sets at that commit, each first-channel value repeated in all three, as spektrafilm
+reads one channel's settings for a black-and-white film. Modified by the Proof project:
+scripts/film-negs-profile.py keeps only the development time each profile names as
+default_development_time (HP5 Plus 6.5 minutes in Ilfotec HC 1+31, Delta 3200 9
+minutes in DD-X 1+4, Acros 100 II 7 minutes in D-76), since spektrafilm at that commit
+doesn't read that field and would take the middle time; the profiles have four grain
+sublayers where spektrafilm's grain settings give three sizes, and as in Negs' engine
+the fourth takes the finest. Their grain is Negs' data/presets/grain.toml at the same
+commit: the RMS granularity per stock, with spektrafilm's black-and-white defaults for
+the rest.

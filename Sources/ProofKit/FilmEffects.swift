@@ -33,19 +33,37 @@ struct FilmData: Decodable, Sendable {
     }
 
     struct Grain: Decodable, Sendable {
-        let particleAreaSquareMicrometers: Float
-        let particleScale: [Float]
-        let particleScaleLayers: [Float]
-        let densityMin: [Float]
-        let uniformity: [Float]
-        let blurPixels: Float
-        let dyeCloudBlur: Float
-        /// [layer][channel]
+        /// spektrafilm 0.3.4's grain settings, in the same object as the layers. `nil` for a
+        /// black-and-white stock, which 0.3.4 can't simulate (#391).
+        struct Version4: Decodable, Sendable {
+            let particleAreaSquareMicrometers: Float
+            let particleScale: [Float]
+            let particleScaleLayers: [Float]
+            let densityMin: [Float]
+            let uniformity: [Float]
+            let blurPixels: Float
+            let dyeCloudBlur: Float
+        }
+
+        let version4: Version4?
+        /// [layer][channel]. Three layers for a color stock, up to four for a black-and-white one.
         let layerDensityMax: [[Float]]
         /// [channel]: the density the last sample of `layerTable` stands for.
         let layerTableTop: [Float]
         /// [channel][layer][sample]: each layer's density for evenly spaced channel densities.
         let layerTable: [[[Float]]]
+
+        private enum CodingKeys: String, CodingKey {
+            case particleAreaSquareMicrometers, layerDensityMax, layerTableTop, layerTable
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            layerDensityMax = try container.decode([[Float]].self, forKey: .layerDensityMax)
+            layerTableTop = try container.decode([Float].self, forKey: .layerTableTop)
+            layerTable = try container.decode([[[Float]]].self, forKey: .layerTable)
+            version4 = container.contains(.particleAreaSquareMicrometers) ? try Version4(from: decoder) : nil
+        }
     }
 
     /// The stock's own grain, from spektrafilm's experimental branch (scripts/film-grain.py):
@@ -65,14 +83,33 @@ struct FilmData: Decodable, Sendable {
         let sharpenAmount: Float
     }
 
+    /// A black-and-white stock (#391): one silver layer, so each table carries the film's one
+    /// channel in all three, every per-channel value is the same in all three, and its grain is
+    /// drawn once and added to every channel alike.
+    let monochrome: Bool
     /// log10 exposure at the expose table's output codes 0 and 1.
     let logExposure: Range
     /// Density above fog at the develop table's output codes 0 and 1, per channel.
     let density: ChannelRange
     let halation: Halation
-    /// spektrafilm 0.3.4's grain, the same for every stock, which process version 4 renders.
+    /// The layer table, and spektrafilm 0.3.4's grain, the same for every color stock, which
+    /// process version 4 renders.
     let grain: Grain
     let stockGrain: StockGrain
+
+    private enum CodingKeys: String, CodingKey {
+        case monochrome, logExposure, density, halation, grain, stockGrain
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        monochrome = try container.decodeIfPresent(Bool.self, forKey: .monochrome) ?? false
+        logExposure = try container.decode(Range.self, forKey: .logExposure)
+        density = try container.decode(ChannelRange.self, forKey: .density)
+        halation = try container.decode(Halation.self, forKey: .halation)
+        grain = try container.decode(Grain.self, forKey: .grain)
+        stockGrain = try container.decode(StockGrain.self, forKey: .stockGrain)
+    }
 }
 
 /// Light spreading inside the film, ported from spektrafilm's `apply_halation_um`: scatter in
@@ -230,8 +267,17 @@ enum FilmGrain {
         let sharpenAmount: Float
 
         init(_ data: FilmData, _ model: Model) {
-            switch model {
-            case .stock, .stockVersion5:
+            switch (model, data.grain.version4) {
+            case (.version4, let g?):
+                channelArea = g.particleScale.map { g.particleAreaSquareMicrometers * $0 }
+                layerScale = g.particleScaleLayers
+                densityMin = g.densityMin
+                uniformity = g.uniformity
+                blurPixels = g.blurPixels
+                dyeCloudBlur = g.dyeCloudBlur
+                sharpenSigma = 0
+                sharpenAmount = 0
+            default:
                 let s = data.stockGrain
                 channelArea = s.particleAreaSquareMicrometers
                 layerScale = s.particleScaleLayers
@@ -241,16 +287,6 @@ enum FilmGrain {
                 dyeCloudBlur = s.dyeCloudBlur
                 sharpenSigma = s.sharpenSigmaPixels
                 sharpenAmount = s.sharpenAmount
-            case .version4:
-                let g = data.grain
-                channelArea = g.particleScale.map { g.particleAreaSquareMicrometers * $0 }
-                layerScale = g.particleScaleLayers
-                densityMin = g.densityMin
-                uniformity = g.uniformity
-                blurPixels = g.blurPixels
-                dyeCloudBlur = g.dyeCloudBlur
-                sharpenSigma = 0
-                sharpenAmount = 0
             }
         }
     }
@@ -260,6 +296,11 @@ enum FilmGrain {
         guard amount > 0, let kernels else { return code }
         let extent = code.extent
         guard extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return code }
+        if data.monochrome {
+            return monochrome(data, amount: amount, to: code, micrometersPerPixel: micrometersPerPixel, kernels: kernels)
+        }
+        // A stock without 0.3.4's grain has only its own.
+        let model = model == .version4 && data.grain.version4 == nil ? .stock : model
         let g = data.grain
         let settings = Settings(data, model)
         let pixelArea = micrometersPerPixel * micrometersPerPixel
@@ -368,6 +409,71 @@ enum FilmGrain {
                        radius, span, amount]) ?? code
     }
 
+    /// A black-and-white stock's grain (#391): one silver layer's grains, drawn once from the
+    /// film's one channel through up to four sublayers and added to every channel alike, so the
+    /// grain has no color. Otherwise as the stock's own grain: one pass for all the sublayers,
+    /// each finer one drawn stronger by as much as its own narrower filter would keep, then the
+    /// blur and the sharpening. Black-and-white stocks came after process version 6, so there is
+    /// no earlier model to keep.
+    private static func monochrome(_ data: FilmData, amount: Float, to code: CIImage, micrometersPerPixel: Float,
+                                   kernels: Kernels) -> CIImage {
+        let extent = code.extent
+        let g = data.grain, s = data.stockGrain
+        let layerCount = min(g.layerDensityMax.count, 4, s.particleScaleLayers.count)
+        let pixelArea = micrometersPerPixel * micrometersPerPixel
+        let total = (0..<layerCount).reduce(Float(0)) { $0 + g.layerDensityMax[$1][0] }
+        var densityMax = [Float](repeating: 1, count: 4), fog = [Float](repeating: 0, count: 4)
+        var grains = [Float](repeating: 1, count: 4), sigmas = [Float](repeating: 0, count: 4)
+        for layer in 0..<layerCount {
+            let share = g.layerDensityMax[layer][0] / max(total, 1e-6)
+            fog[layer] = share * s.densityMin[0]
+            densityMax[layer] = g.layerDensityMax[layer][0] + fog[layer]
+            grains[layer] = max(pixelArea * share / (s.particleAreaSquareMicrometers[0] * s.particleScaleLayers[layer]), 1e-6)
+            // spektrafilm's dye cloud blur, as for a color stock's layers.
+            let cloud = s.dyeCloudBlur * (densityMax[layer] / grains[layer]).squareRoot()
+            sigmas[layer] = (cloud * cloud + s.blurPixels * s.blurPixels).squareRoot()
+        }
+        let sigma = sigmas[0], sharpen = s.sharpenSigmaPixels
+        let wideSigma = (sigma * sigma + sharpen * sharpen).squareRoot()
+        let radius = min(Self.maximumRadius, (3 * wideSigma + 0.5).rounded(.down))
+        let reach = CGFloat(radius)
+        let shared = Self.keptVariance(sigma: sigma, sharpen: sharpen, amount: s.sharpenAmount, radius: radius)
+        // 0 marks a sublayer the stock doesn't have.
+        let gains = (0..<4).map { layer -> Float in
+            guard layer < layerCount else { return 0 }
+            return (Self.keptVariance(sigma: sigmas[layer], sharpen: sharpen, amount: s.sharpenAmount, radius: radius) / shared).squareRoot()
+        }
+
+        // The layer table: one row, a column per sample, a layer per color component.
+        let samples = g.layerTable[0][0].count
+        var table = [Float](repeating: 0, count: samples * 4)
+        for sample in 0..<samples {
+            for layer in 0..<layerCount { table[sample * 4 + layer] = g.layerTable[0][layer][sample] }
+        }
+        let lookup = CIImage(bitmapData: table.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: samples * 16,
+                             size: CGSize(width: samples, height: 1), format: .RGBAf, colorSpace: nil)
+        let lookupExtent = lookup.extent
+        func four(_ v: [Float]) -> CIVector { CIVector(x: CGFloat(v[0]), y: CGFloat(v[1]), z: CGFloat(v[2]), w: CGFloat(v[3])) }
+        func three(_ v: Float) -> CIVector { CIVector(x: CGFloat(v), y: CGFloat(v), z: CGFloat(v)) }
+        let span = data.density.max[0] - data.density.min[0]
+        guard let noise = kernels.mono.apply(extent: extent, roiCallback: { index, rect in
+            index == 0 ? rect : lookupExtent
+        }, arguments: [
+            code, lookup, Float(samples), g.layerTableTop[0], data.density.min[0], span, s.uniformity[0],
+            four(densityMax), four(fog), four(grains), four(gains),
+        ]) else { return code }
+        let drawn = noise.insertingIntermediate(cache: false).clampedToExtent()
+        func rows(_ s: Float) -> CIImage? {
+            kernels.rows.apply(extent: extent.insetBy(dx: 0, dy: -reach), roiCallback: { _, rect in
+                rect.insetBy(dx: -reach, dy: 0)
+            }, arguments: [drawn, three(s), radius])?.clampedToExtent()
+        }
+        guard let narrow = rows(sigma), let wide = rows(wideSigma) else { return code }
+        return kernels.sharpen.apply(extent: extent, roiCallback: { index, rect in
+            index == 0 ? rect : rect.insetBy(dx: 0, dy: -reach)
+        }, arguments: [code, narrow, wide, three(sigma), three(wideSigma), s.sharpenAmount, radius, three(span), amount]) ?? code
+    }
+
     /// The widest blur, in pixels either side; the grain's, with its sharpening, is under 2 at
     /// any render size.
     static let maximumRadius: Float = 4
@@ -399,6 +505,7 @@ enum FilmGrain {
         let layers: CIKernel
         let rows: CIKernel
         let sharpen: CIKernel
+        let mono: CIKernel
     }
 
     /// Compiled once. `nil` only on a GPU that can't compile Metal at run time, where the film's
@@ -409,9 +516,10 @@ enum FilmGrain {
               let add = compiled.first(where: { $0.name == "proofFilmGrainAdd" }),
               let layers = compiled.first(where: { $0.name == "proofFilmGrainLayers" }),
               let rows = compiled.first(where: { $0.name == "proofFilmGrainRows" }),
-              let sharpen = compiled.first(where: { $0.name == "proofFilmGrainSharpen" })
+              let sharpen = compiled.first(where: { $0.name == "proofFilmGrainSharpen" }),
+              let mono = compiled.first(where: { $0.name == "proofFilmGrainMono" })
         else { return nil }
-        return Kernels(noise: noise, add: add, layers: layers, rows: rows, sharpen: sharpen)
+        return Kernels(noise: noise, add: add, layers: layers, rows: rows, sharpen: sharpen, mono: mono)
     }()
 
     private static let source = """
@@ -534,6 +642,35 @@ enum FilmGrain {
                 }
             }
             return float4(noise, 1.0);
+        }
+
+        // A black-and-white stock's grain: up to four sublayers of the film's one channel, drawn
+        // as proofFilmGrainLayers draws a channel's, the same in every channel. A gain of 0
+        // marks a sublayer the stock doesn't have.
+        [[stitchable]] float4 proofFilmGrainMono(coreimage::sampler code, coreimage::sampler table, float samples, float top,
+                                                 float low, float span, float uniformity,
+                                                 float4 dmax, float4 fog, float4 n, float4 gain, destination dest) {
+            float density = code.sample(code.coord()).r * span + low;
+            int2 cell = int2(floor(dest.coord()));
+            float index = clamp(density / top, 0.0, 1.0) * (samples - 1.0);
+            float4 layers = table.sample(table.transform(float2(index + 0.5, 0.5)));
+            float noise = 0.0, variance = 0.0;
+            for (int l = 0; l < 4; l++) {
+                if (gain[l] <= 0.0) { continue; }
+                float p = clamp((layers[l] + fog[l]) / dmax[l], 1e-6, 1.0 - 1e-6);
+                float saturation = 1.0 - p * uniformity * (1.0 - 1e-6);
+                float mean = n[l] * p / saturation, weight = (dmax[l] / n[l]) * saturation * gain[l];
+                if (mean < 20.0) {
+                    noise += (poisson(mean, cell, uint(l) * 2u) - mean) * weight;
+                } else {
+                    variance += weight * weight * mean;
+                }
+            }
+            if (variance > 0.0) {
+                float z = sqrt(-2.0 * log(uniform(cell, 100u))) * cos(6.2831853 * uniform(cell, 101u));
+                noise += sqrt(variance) * z;
+            }
+            return float4(noise, noise, noise, 1.0);
         }
 
         // The stock's grain blurred along its rows by a Gaussian of sigma per channel.
