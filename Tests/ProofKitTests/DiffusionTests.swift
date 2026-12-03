@@ -1,5 +1,6 @@
 import CoreImage
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import ProofKit
@@ -112,6 +113,77 @@ struct DiffusionTests {
         }
     }
 
+    @Test("A change of grade mixes the kept spread again; another image under the filter makes it again")
+    func keepsSpread() throws {
+        let queue = try #require(MTLCreateSystemDefaultDevice()?.makeCommandQueue())
+        // As the renderer's: half floats in linear light, where lights brighter than 1 must keep
+        // their glow.
+        let context = CIContext(mtlCommandQueue: queue, options: [
+            .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, .workingFormat: CIFormat.RGBAh,
+        ])
+        let cache = DiffusionCache(context: context, commandQueue: queue)
+        let size = 200
+        func light(at x0: Int) -> CIImage {
+            Pixels.image(width: size, height: size) { x, y in
+                abs(x - x0) < 3 && abs(y - size / 2) < 3 ? SIMD3(repeating: 20) : SIMD3(repeating: 0.05)
+            }
+        }
+        func pixels(_ image: CIImage) -> [SIMD3<Float>] {
+            var floats = [Float](repeating: 0, count: size * size * 4)
+            context.render(image, toBitmap: &floats, rowBytes: size * 16, bounds: image.extent, format: .RGBAf, colorSpace: nil)
+            return (0..<(size * size)).map { SIMD3(floats[$0 * 4], floats[$0 * 4 + 1], floats[$0 * 4 + 2]) }
+        }
+        // The largest difference, against the brightest pixel.
+        func difference(_ a: CIImage, _ b: CIImage) -> Float {
+            let b = pixels(b)
+            return zip(pixels(a), b).map { simd_reduce_max(simd_abs($0 - $1)) }.max()! / b.map { simd_reduce_max($0) }.max()!
+        }
+        var recipe = EditRecipe()
+        recipe.diffusion = DiffusionFilter(.proMist, strength: 0.5)
+        let input = (cache: cache, input: RAWRenderer.diffusionInput(recipe), scale: Float(0.5))
+        let left = light(at: 60), right = light(at: 140)
+        let first = LensDiffusion.apply(recipe.diffusion, to: left, cache: input)
+        #expect(difference(first, LensDiffusion.apply(recipe.diffusion, to: left)) < 0.02)
+
+        // Same key: the kept image and spread are mixed by the new grade, whatever image is given.
+        recipe.diffusion?.strength = 2
+        recipe.basic.contrast = 40
+        let regraded = LensDiffusion.apply(recipe.diffusion, to: right,
+                                           cache: (cache, RAWRenderer.diffusionInput(recipe), Float(0.5)))
+        #expect(difference(regraded, LensDiffusion.apply(recipe.diffusion, to: left)) < 0.02)
+
+        // An exposure changes the image under the filter, so the spread is made of the new one.
+        recipe.basic.exposure = 1
+        let exposed = LensDiffusion.apply(recipe.diffusion, to: right,
+                                          cache: (cache, RAWRenderer.diffusionInput(recipe), Float(0.5)))
+        #expect(difference(exposed, LensDiffusion.apply(recipe.diffusion, to: right)) < 0.02)
+    }
+
+    @Test("Edits after the filter and its grade leave the image under it the same; edits before it don't")
+    func diffusionInput() {
+        var recipe = EditRecipe()
+        recipe.diffusion = DiffusionFilter(.blackProMist, strength: 0.5)
+        let input = RAWRenderer.diffusionInput(recipe)
+        var later = recipe
+        later.diffusion?.strength = 2
+        later.basic.contrast = 30
+        later.basic.saturation = -20
+        later.halation = GlowAdjustments(amount: 40)
+        later.film = Film(.kodakPortra400)
+        later.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        later.grain = GrainAdjustments(amount: 30)
+        #expect(RAWRenderer.diffusionInput(later) == input)
+        var earlier = recipe
+        earlier.basic.exposure = 0.3
+        #expect(RAWRenderer.diffusionInput(earlier) != input)
+        earlier = recipe
+        earlier.lens.distortion = 10
+        #expect(RAWRenderer.diffusionInput(earlier) != input)
+        earlier = recipe
+        earlier.diffusion = DiffusionFilter(.cineBloom, strength: 0.5)
+        #expect(RAWRenderer.diffusionInput(earlier) != input)
+    }
+
     @Test("A small light spreads as spektrafilm's exponentials do: within 15% from the core out to where the glow fades")
     func pointSpreadMatchesSpektrafilm() throws {
         let width = 1200, height = 800, center = (x: 600, y: 400)
@@ -158,5 +230,54 @@ struct DiffusionTests {
         }
         #expect(glow(.proMist, 1, at: 20) > glow(.proMist, 0.25, at: 20))
         #expect(glow(.cineBloom, 1, at: 60) > glow(.glimmerglass, 1, at: 60) * 4)
+    }
+
+    // MARK: Speed
+
+    /// See `EffectsTests.fullScreenTiming`. With each filter on, a change of grade or of an
+    /// adjustment after the filter, such as Contrast, at full-screen size mixes the kept spread
+    /// again and fits in a frame (#423). An exposure drag changes the
+    /// image under the filter, so each frame blurs it again; it is timed against the same drag
+    /// without a filter, and checked against what it took before #423 (110–180 ms).
+    @Test("With a filter on, a change of grade or contrast renders within one frame at full-screen size; an exposure drag within three", .enabled(if: timesSamplePhoto))
+    func fullScreenTiming() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleDNG))
+        let target = CGSize(width: 3456, height: 2234)
+        func report(_ label: String, _ times: [Double]) {
+            print("Diffusion \(label) fitting 3456×2234: median \(String(format: "%.1f", times[times.count / 2])) ms, "
+                + "range \(String(format: "%.1f", times.first!))–\(String(format: "%.1f", times.last!)) ms")
+        }
+        let exposures = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+        var recipe = EditRecipe()
+        _ = try await renderer.render(fitting: target, recipe: recipe)
+        report("none, exposure drag", try await frameTimes(for: exposures) { exposure in
+            recipe.basic.exposure = exposure
+            _ = try await renderer.render(fitting: target, recipe: recipe)
+        })
+        for kind in DiffusionFilter.Kind.all {
+            recipe = EditRecipe()
+            recipe.diffusion = DiffusionFilter(kind)
+            _ = try await renderer.render(fitting: target, recipe: recipe)
+            let drag = try await frameTimes(for: exposures, budget: 3 * frameBudget) { exposure in
+                recipe.basic.exposure = exposure
+                _ = try await renderer.render(fitting: target, recipe: recipe)
+            }
+            report("\(kind.name), exposure drag", drag)
+            #expect(drag.first! < 3 * frameBudget, "\(kind.name)")
+            let strengths = DiffusionFilter.grades.map(\.strength)
+            let grade = try await frameTimes(for: strengths + strengths.reversed()) { strength in
+                recipe.diffusion?.strength = strength
+                _ = try await renderer.render(fitting: target, recipe: recipe)
+            }
+            report("\(kind.name), grade change", grade)
+            #expect(grade.first! < frameBudget, "\(kind.name)")
+            let contrast = try await frameTimes(for: Array(stride(from: 10.0, through: 70, by: 10))) { value in
+                recipe.basic.contrast = value
+                _ = try await renderer.render(fitting: target, recipe: recipe)
+            }
+            report("\(kind.name), contrast drag", contrast)
+            #expect(contrast.first! < frameBudget, "\(kind.name)")
+        }
     }
 }
