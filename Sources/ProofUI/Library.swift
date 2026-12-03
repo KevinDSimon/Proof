@@ -2064,17 +2064,15 @@ public final class Library {
         Task { await meter(metering, with: renderer, label: "Metering") }
     }
 
-    /// Sets Exposure to what `metering` measures. A change to Exposure made meanwhile wins.
+    /// Sets Exposure to what `metering` measures. A change made meanwhile to Exposure or the
+    /// stock, such as Undo of the film being metered for, or another photo chosen, drops it.
     private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String) async {
-        guard !isMetering, let exposure = selectedEdit?.recipe.basic.exposure else { return }
+        guard !isMetering, selectedEdit != nil else { return }
         isMetering = true
         defer { isMetering = false }
-        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, recipe in
-            let stops = try await renderer.meteredExposure(recipe: recipe, metering: metering)
-            return { recipe in
-                guard recipe.basic.exposure == exposure else { return }
-                recipe.basic.setMetered(stops, by: metering)
-            }
+        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, measured in
+            let stops = try await renderer.meteredExposure(recipe: measured, metering: metering)
+            return { $0.setMetered(stops, by: metering, measuredFor: measured) }
         }
     }
 

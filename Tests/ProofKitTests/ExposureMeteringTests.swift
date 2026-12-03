@@ -185,6 +185,61 @@ struct ExposureMeteringTests {
         #expect(restored.basic.metering == nil)
     }
 
+    @Test("Undo while the chosen film is metering drops the metered Exposure and keeps Redo")
+    @MainActor func undoDuringMetering() async throws {
+        let photo = EditedPhoto()
+        let committer = StepCommitter(delay: .milliseconds(20))
+        photo.recipe.film = Film.choosing(.kodakPortra400, after: nil)
+        committer.schedule { photo.commit() }
+        let measured = photo.recipe
+        await committer.holding {
+            try? await Task.sleep(for: .milliseconds(100))
+            // As `Library.undoEdit` does: commit what's shown, then step back.
+            photo.commit()
+            if let undone = photo.history.undo() { photo.recipe = undone }
+            try? await Task.sleep(for: .milliseconds(100))
+            let applied = photo.recipe.setMetered(-0.67, by: .default, measuredFor: measured)
+            #expect(!applied)
+            committer.schedule { photo.commit() }
+        }
+        #expect(photo.recipe.film == nil)
+        #expect(photo.recipe.basic.exposure == 0)
+        #expect(photo.recipe.basic.metering == nil)
+        #expect(photo.history.recipe == photo.recipe)
+        #expect(photo.history.canRedo)
+        let redone = photo.history.redo()
+        #expect(redone?.film?.stock == .kodakPortra400)
+    }
+
+    @Test("A metered Exposure is dropped when the stock or Exposure changed while it metered, and kept otherwise")
+    func meteredResultFitsOnlyWhatWasMetered() {
+        var measured = EditRecipe()
+        measured.film = Film.choosing(.kodakPortra400, after: nil)
+
+        var same = measured
+        same.film?.grain = 50
+        let sameApplied = same.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(sameApplied)
+        #expect(same.basic.exposure == -0.67 && same.basic.metering == .default)
+
+        var otherStock = measured
+        otherStock.film = Film.choosing(.kodakGold200, after: nil)
+        let otherStockApplied = otherStock.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(!otherStockApplied)
+        #expect(otherStock.basic.exposure == 0 && otherStock.basic.metering == nil)
+
+        var noFilm = measured
+        noFilm.film = nil
+        let noFilmApplied = noFilm.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(!noFilmApplied)
+
+        var ownExposure = measured
+        ownExposure.basic.exposure = 0.5
+        let ownExposureApplied = ownExposure.setMetered(-0.67, by: .default, measuredFor: measured)
+        #expect(!ownExposureApplied)
+        #expect(ownExposure.basic.exposure == 0.5)
+    }
+
     @Test("A film whose metering fails is still its own Undo step")
     @MainActor func filmWithoutMeteringIsAStep() async throws {
         let photo = EditedPhoto()
