@@ -24,7 +24,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - The camera maker's color profile embedded in DNGs such as the Leica M11's, or Apple's, with the profile in use shown for every photo
 - White balance (with an eyedropper), exposure, contrast, highlights, shadows, whites and blacks
 - Texture, clarity, dehaze, vibrance and saturation, and an Auto button
-- Tone curve for all channels or red, green and blue separately, with a histogram
+- Tone curve for all channels or red, green and blue separately, with a histogram, and with a film chosen, the film's own response drawn behind it
 - Selective color: hue, saturation and brightness for eight color ranges
 - Black and white with red, green and blue filters
 - Sharpening and noise reduction, with zoom to 100% and beyond
