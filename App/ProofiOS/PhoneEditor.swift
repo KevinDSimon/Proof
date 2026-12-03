@@ -359,7 +359,7 @@ private struct ToolSheet: View {
                             Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
                                 ForEach(tool.sections) { Text($0.title).tag($0) }
                             }
-                            .pickerStyle(.segmented)
+                            .segmentedPicker()
                             .labelsHidden()
                             .padding(.bottom, 4)
                             sectionContent(section)

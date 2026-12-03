@@ -41,7 +41,7 @@ struct FilmCard: View {
                         Text(group.title).tag(group)
                     }
                 }
-                .pickerStyle(.segmented)
+                .segmentedPicker()
                 .labelsHidden()
                 // Flexible segments span the row, as the Curve card's channel picker does.
                 .buttonSizing(.flexible)

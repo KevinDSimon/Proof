@@ -25,3 +25,17 @@ public extension Color {
     /// highlight, so a slider left untinted would fill in yellow.
     static let sliderFill = Color(white: 0.4)
 }
+
+public extension View {
+    /// A segmented picker in the system's plain style. macOS fills the selected segment with the
+    /// accent color, the darker highlight, which is for small marks of state only (decision 0041).
+    /// A clear tint gives it the system's own gray segment, as in a window in the background.
+    /// iOS draws the selected segment untinted already.
+    func segmentedPicker() -> some View {
+        #if os(macOS)
+        pickerStyle(.segmented).tint(.clear)
+        #else
+        pickerStyle(.segmented)
+        #endif
+    }
+}

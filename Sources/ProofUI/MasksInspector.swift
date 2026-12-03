@@ -356,7 +356,7 @@ public struct MasksInspector: View {
                     Text("Luminance").tag(Mask.Kind.luminance)
                     Text("Color").tag(Mask.Kind.color)
                 }
-                .pickerStyle(.segmented)
+                .segmentedPicker()
                 .labelsHidden()
                 // Flexible segments span the row, as the Curve card's channel picker does.
                 .buttonSizing(.flexible)
@@ -519,7 +519,7 @@ public struct MasksInspector: View {
             Text("Paint").tag(false)
             Text("Erase").tag(true)
         }
-        .pickerStyle(.segmented)
+        .segmentedPicker()
         .labelsHidden()
         .buttonSizing(.flexible)
         .frame(maxWidth: .infinity)

@@ -20,7 +20,7 @@ public struct SpotRemovalInspector: View {
                         Text("Heal").tag(Spot.Mode.heal)
                         Text("Clone").tag(Spot.Mode.clone)
                     }
-                    .pickerStyle(.segmented)
+                    .segmentedPicker()
                     .labelsHidden()
                     .help("Heal blends the copied area into the color and brightness around the spot. Clone copies it as it is.")
                 }
