@@ -239,7 +239,7 @@ def compare(made, shipped, paper, data, illuminant, measured):
         result["max_printed_lightness_difference"] = float(np.abs(difference).max())
         result["printed_lightness_difference_by_stop"] = {f"{round(s):+d}": round(float(d), 3)
                                                           for s, d in zip(stops, difference) if abs(s - round(s)) < 1e-9}
-    # The gates in docs/adding-film-stocks.md, step 5.
+    # The gates in docs/adding-film-stocks.md, step 4.
     result["passed"] = bool(result["max_density_difference"] <= 0.02
                             and abs(result["midgray_exposure"]["made"] - 1) <= 0.001
                             and result.get("max_printed_lightness_difference", 0) <= 1)
