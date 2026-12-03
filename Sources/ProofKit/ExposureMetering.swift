@@ -5,7 +5,8 @@ import simd
 /// (github.com/noahhaasis/negs, `crates/spektrafilm-core/src/stages/filming.rs`, GPL-3.0), which
 /// follows spektrafilm's `utils/autoexposure.py`. Negs offers seven patterns; Proof offers the
 /// four that differ most on real photos. Average and median read much like Matrix, and
-/// multi-zone much like Center-weighted.
+/// multi-zone much like Center-weighted. Camera, Match Camera Brightness, compares the photo
+/// through its film with the camera's own preview instead (`CameraMatch`, decision 0072).
 public enum Metering: String, Codable, CaseIterable, Sendable {
     /// A Gaussian about the center, σ a fifth of the long edge: Negs' default.
     case centerWeighted
@@ -15,6 +16,8 @@ public enum Metering: String, Codable, CaseIterable, Sendable {
     case partial
     /// Weighed toward the bright areas, so they keep their detail.
     case highlight
+    /// As bright as the camera's own preview of the photo, through the film chosen.
+    case camera
 
     /// What Auto exposure meters with when it is turned on, as in Negs.
     public static let `default` = Metering.centerWeighted
@@ -25,6 +28,7 @@ public enum Metering: String, Codable, CaseIterable, Sendable {
         case .matrix: "Matrix"
         case .partial: "Partial"
         case .highlight: "Highlight-weighted"
+        case .camera: "Camera"
         }
     }
 
@@ -35,13 +39,15 @@ public enum Metering: String, Codable, CaseIterable, Sendable {
         case .matrix: "Exposes for the whole photo, with the middle counting most"
         case .partial: "Exposes for a small circle in the middle of the photo"
         case .highlight: "Exposes so the bright areas keep their detail"
+        case .camera: "Matches the brightness of the camera's own preview of the photo"
         }
     }
 
     /// The metered value of `field`, the brightness of each pixel of a `width` × `height` image,
-    /// row by row from the top left. `nil` when there is nothing to meter.
+    /// row by row from the top left. `nil` when there is nothing to meter, and for Camera, which
+    /// doesn't weigh the photo's light.
     func metered(_ field: [Double], width: Int, height: Int) -> Double? {
-        guard width > 0, height > 0, field.count == width * height else { return nil }
+        guard self != .camera, width > 0, height > 0, field.count == width * height else { return nil }
         let average = field.reduce(0, +) / Double(field.count)
         // The long edge spans −0.5 to 0.5, so the patterns are round on any shape of photo.
         let longEdge = Double(max(width, height))
@@ -107,6 +113,8 @@ public enum Metering: String, Codable, CaseIterable, Sendable {
                 total += value * value
             }
             return total < 1e-12 ? average : weighted / total
+        case .camera:
+            return nil
         }
     }
 
@@ -138,6 +146,15 @@ extension EditRecipe {
         film == nil && basic.exposure == 0 && basic.metering == nil
     }
 
+    /// How choosing `stock` meters the photo, `nil` when it doesn't: the default pattern when
+    /// choosing a film turns Auto on, and Camera again for another stock while Auto is on Camera,
+    /// which matches the photo through its film (decision 0072).
+    public func metering(onChoosing stock: FilmStock?) -> Metering? {
+        guard stock != nil else { return nil }
+        if metersOnChoosingFilm { return .default }
+        return stock != film?.stock && basic.metering == .camera ? .camera : nil
+    }
+
     /// Sets the Exposure Auto metered for `measured`, unless the stock or the Exposure changed
     /// while it metered, as by Undo, another stock or the person's own Exposure: the result no
     /// longer fits the photo then, and is dropped. Returns whether it was set.
@@ -146,5 +163,13 @@ extension EditRecipe {
         guard film?.stock == measured.film?.stock, basic.exposure == measured.basic.exposure else { return false }
         basic.setMetered(stops, by: metering)
         return true
+    }
+
+    /// Whether Auto should meter again after a result for `measured` was dropped: another stock
+    /// was chosen while it metered and the Exposure is still the one it measured from, so the
+    /// stock now chosen is still waiting for its Exposure. Not after Undo back to no film, or the
+    /// person's own Exposure.
+    public func metersAgain(afterDropping measured: EditRecipe) -> Bool {
+        film != nil && film?.stock != measured.film?.stock && basic.exposure == measured.basic.exposure
     }
 }

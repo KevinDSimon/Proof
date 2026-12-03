@@ -2036,7 +2036,8 @@ public final class Library {
     /// Choosing a stock switches the film on, so the choice shows. The first stock chosen for a
     /// photo whose Exposure hasn't been set turns Auto exposure on, Center-weighted, so the
     /// photo's middle tones reach the film at middle gray (decision 0068). The metered value lands
-    /// on the Exposure slider, in the same Undo step however long metering takes.
+    /// on the Exposure slider, in the same Undo step however long metering takes. With Auto on
+    /// Camera, another stock is matched to the camera's preview again (decision 0072).
     public func chooseFilm(_ stock: FilmStock?, with renderer: RAWRenderer?) {
         guard let recipe = selectedEdit?.recipe else { return }
         let current = recipe.film
@@ -2044,8 +2045,8 @@ public final class Library {
             changeEdit(label: "Film") { $0.film = stock.map { Film.choosing($0, after: current) } }
         }
         if stock != nil, !isOn(.film) { setOn(.film, true) }
-        guard stock != nil, recipe.metersOnChoosingFilm, let renderer else { return }
-        Task { await stepCommitter.holding { await meter(.default, with: renderer, label: "Film") } }
+        guard let metering = recipe.metering(onChoosing: stock), let renderer else { return }
+        Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
 
     /// Turns Auto exposure on, metering Center-weighted, or off, which puts Exposure back to 0,
@@ -2066,15 +2067,53 @@ public final class Library {
 
     /// Sets Exposure to what `metering` measures. A change made meanwhile to Exposure or the
     /// stock, such as Undo of the film being metered for, or another photo chosen, drops it.
+    /// Camera's refusal leaves Exposure and Auto as they were and says why (`cameraMatchRefusal`).
+    /// One metering runs at a time; a stock chosen meanwhile is metered once it finishes, so
+    /// stepping through stocks ends with the Exposure of the last one (`LatestRequestRunner`).
     private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String) async {
-        guard !isMetering, selectedEdit != nil else { return }
-        isMetering = true
-        defer { isMetering = false }
-        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, measured in
-            let stops = try await renderer.meteredExposure(recipe: measured, metering: metering)
-            return { $0.setMetered(stops, by: metering, measuredFor: measured) }
+        guard selectedEdit != nil else { return }
+        await meteringRunner.run(metering) { metering in
+            isMetering = true
+            return await meterOnce(metering, with: renderer, label: label)
         }
+        isMetering = meteringRunner.isRunning
     }
+
+    @ObservationIgnored private let meteringRunner = LatestRequestRunner<Metering>()
+
+    /// Meters once, returning whether the result was dropped because another stock was chosen
+    /// meanwhile, which `meteringRunner` meters again.
+    private func meterOnce(_ metering: Metering, with renderer: RAWRenderer, label: String) async -> Bool {
+        refusedCameraMatch = nil
+        let photo = browse.selectedPhoto
+        var metersAgain = false
+        await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, measured in
+            let lut = metering == .camera ? await LUTLibrary.shared.lut(for: measured.look) : nil
+            let stops: Double
+            do {
+                stops = try await renderer.meteredExposure(recipe: measured, metering: metering, lut: lut)
+            } catch let refusal as CameraMatch.Refusal {
+                if let photo { refusedCameraMatch = (photo, measured.basic.exposure, refusal) }
+                return { _ in }
+            }
+            return { recipe in
+                if !recipe.setMetered(stops, by: metering, measuredFor: measured) {
+                    metersAgain = recipe.metersAgain(afterDropping: measured)
+                }
+            }
+        }
+        return metersAgain
+    }
+
+    /// Why Match Camera Brightness last couldn't match the selected photo, while its Exposure is
+    /// still the one it kept.
+    public var cameraMatchRefusal: CameraMatch.Refusal? {
+        guard let refused = refusedCameraMatch, refused.photo == browse.selectedPhoto,
+              refused.exposure == selectedEdit?.recipe.basic.exposure else { return nil }
+        return refused.refusal
+    }
+
+    private var refusedCameraMatch: (photo: PhotoReference, exposure: Double, refusal: CameraMatch.Refusal)?
 
     /// Opens or closes the White Balance eyedropper.
     public func toggleWhiteBalancePicker() {
