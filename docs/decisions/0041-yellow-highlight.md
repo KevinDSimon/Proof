@@ -27,3 +27,7 @@ Slider tracks, buttons, the canvas, the inspector cards and toolbar items don't 
 On iPad and iPhone, the checkmark button that ends Select in the grid is filled with the highlight color, with a dark checkmark, as Notes fills its own. It marks the one way out of a temporary mode and sits in the toolbar, away from the photos. Since #383 the checkmark that ends the iPhone editor's other temporary modes, Crop, the White Balance eyedropper, Spot Removal and Masks, is filled the same way; these are the only filled uses.
 
 On iPad and iPhone, the More button in the grid's bar shows a small yellow badge with a dark count while a filter is on. It is a small mark of state; the system's toolbar badge can't be recolored from SwiftUI and is always red.
+
+## Amendment (#426)
+
+On the Mac, segmented pickers filled their selected segment with the darker yellow, since macOS 26 fills it with the accent color. They are tinted clear instead (`segmentedPicker()`), which draws the selected segment in the system's own gray, as macOS draws it in a window in the background. iOS draws the selected segment untinted already. Other standard controls that follow the accent color, such as default buttons in sheets, checkboxes, progress bars and focus rings, keep the darker yellow.

@@ -91,7 +91,7 @@ struct PhoneDiffusionRow: View {
                 set: { strength in change { $0.diffusion?.strength = strength } })) {
                 ForEach(DiffusionFilter.grades, id: \.strength) { Text($0.title).tag($0.strength) }
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             .accessibilityHint("The filter's grade, as sold")
         }
     }

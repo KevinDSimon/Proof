@@ -85,7 +85,7 @@ public struct AdjustmentsInspector: View {
                     Text(segment.title).tag(segment)
                 }
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             .labelsHidden()
             .buttonSizing(.flexible)
             .frame(maxWidth: .infinity)
@@ -276,7 +276,7 @@ public struct AdjustmentsInspector: View {
                 Text("Color").tag(false)
                 Text("Black & White").tag(true)
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             .labelsHidden()
             // Flexible segments span the row, as the Curve card's channel picker does.
             .buttonSizing(.flexible)
@@ -764,7 +764,7 @@ public struct AdjustmentsInspector: View {
                     Text(grade.title).tag(grade.strength)
                 }
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             .labelsHidden()
             .buttonSizing(.flexible)
             .frame(maxWidth: .infinity)

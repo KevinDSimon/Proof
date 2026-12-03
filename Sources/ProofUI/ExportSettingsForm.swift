@@ -16,7 +16,7 @@ public struct ExportSettingsForm: View {
             Picker("Format", selection: $settings.format) {
                 ForEach(ExportSettings.Format.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             if settings.format.hasQuality {
                 LabeledContent("Quality") {
                     HStack {
@@ -37,7 +37,7 @@ public struct ExportSettingsForm: View {
                 Text("Original").tag(ExportSettings.Size.original)
                 Text("Long Edge").tag(ExportSettings.Size.longEdge)
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             if settings.size == .longEdge {
                 LabeledContent("Long Edge") {
                     HStack {

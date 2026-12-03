@@ -81,7 +81,7 @@ public struct CurveEditor: View {
             Picker("Channel", selection: $channel) {
                 ForEach(ToneCurve.Channel.allCases, id: \.self) { Text(Self.title(of: $0)) }
             }
-            .pickerStyle(.segmented)
+            .segmentedPicker()
             .labelsHidden()
             // Small, with flexible segments so it spans the row like the slider tracks. The
             // segmented control sizes every segment to its longest label once it redraws; at the
