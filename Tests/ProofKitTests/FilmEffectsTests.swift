@@ -68,8 +68,10 @@ struct FilmEffectsTests {
             #expect(split.develop.size == 65)
             #expect(split.print.size == 65)
             #expect(split.data.grain.layerTable.count == 3)
-            // The six decades or so the film records, whose ends differ by stock.
-            #expect(split.data.logExposure.min < -2.5 && split.data.logExposure.max > 3, "\(stock.rawValue)")
+            // The exposures the film records. The black-and-white profiles start recording near
+            // -2.9, about six decades; the color stocks reach below -4.
+            let floor: Float = stock.group == .blackAndWhite ? -2.5 : -3
+            #expect(split.data.logExposure.min < floor && split.data.logExposure.max > 3, "\(stock.rawValue)")
         }
     }
 
