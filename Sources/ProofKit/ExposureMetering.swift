@@ -164,4 +164,12 @@ extension EditRecipe {
         basic.setMetered(stops, by: metering)
         return true
     }
+
+    /// Whether Auto should meter again after a result for `measured` was dropped: another stock
+    /// was chosen while it metered and the Exposure is still the one it measured from, so the
+    /// stock now chosen is still waiting for its Exposure. Not after Undo back to no film, or the
+    /// person's own Exposure.
+    public func metersAgain(afterDropping measured: EditRecipe) -> Bool {
+        film != nil && film?.stock != measured.film?.stock && basic.exposure == measured.basic.exposure
+    }
 }
