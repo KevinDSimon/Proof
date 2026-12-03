@@ -20,8 +20,9 @@ extension EditRecipe {
 
     /// The process version the edit takes when `stock` is chosen in place of its film. Choosing a
     /// film for a photo without one brings its edit to the current version, so the film gets the
-    /// current decode: without a film, nothing renders differently between the versions. A film
-    /// already chosen keeps the version it renders with.
+    /// current decode and sharpening. Without a film, versions before 8 render alike; 8's own
+    /// sharpening matches the decoder's at full size (decision 0075). A film already chosen keeps
+    /// the version it renders with.
     public func processVersion(choosing stock: FilmStock?) -> Int {
         film == nil && stock != nil ? Self.currentProcessVersion : processVersion
     }

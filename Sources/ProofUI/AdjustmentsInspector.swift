@@ -369,18 +369,23 @@ public struct AdjustmentsInspector: View {
             .help(help)
     }
 
-    /// Sharpening and noise reduction, which `CIRAWFilter` applies as it decodes. The sliders
-    /// start at the camera's values; Reset returns to them, and the switch off shows them.
+    /// Sharpening, which Proof applies after the film from process version 8 (decision 0075), and
+    /// noise reduction, which `CIRAWFilter` applies as it decodes. The sliders start at the
+    /// camera's values, or the scanner's sharpening with a film; Reset returns to them, and the
+    /// switch off shows them.
     private var detailCard: some View {
         let detail = library.selectedEdit?.recipe.detail ?? DetailAdjustments()
         let shown = shownDetail
+        let sharpensItself = library.selectedEdit?.recipe.sharpensItself ?? true
         return InspectorCard(title: "Detail", isOn: library.isOnBinding(.detail), canReset: !detail.isNeutral,
                              reset: { library.changeEdit { $0.detail = DetailAdjustments() } }) {
             // Grouped as in Lightroom's Detail panel, so Detail reads as part of noise reduction
             // rather than as the card's own control.
             sectionHeading("Sharpening")
             detailSlider("Amount", spoken: "Sharpening Amount", \.sharpening,
-                         help: "Shows at 100% zoom, or when the photo is shown at more than half its size")
+                         help: sharpensItself
+                            ? "Sharpens fine edges. It looks the same at every zoom as in export, so it shows most at 100%"
+                            : "Shows at 100% zoom, or when the photo is shown at more than half its size")
             sectionHeading("Noise Reduction")
                 .padding(.top, 6)
             detailSlider("Luminance", spoken: "Luminance Noise Reduction", \.noiseReduction,
@@ -804,7 +809,7 @@ public struct AdjustmentsInspector: View {
     /// camera's have been read.
     private var shownDetail: DetailAdjustments? {
         guard let edit = library.selectedEdit else { return nil }
-        return edit.cameraDetail.map { edit.recipe.detail.shown(camera: $0) }
+        return edit.cameraDetail.map { edit.recipe.shownDetail(camera: $0) }
     }
 
     private func detailSlider(_ title: String, spoken: String, _ keyPath: WritableKeyPath<DetailAdjustments, Double?>,

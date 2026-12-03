@@ -12,8 +12,9 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// each stock its own grain; a film saved at 4 keeps the grain every stock shared. 6 blurs the
     /// stock's grain by each channel's own amount (#393); a film saved at 5 keeps one blur for all
     /// three channels. 7 decodes a photo with a film without the decoder's own tone curve (#435);
-    /// a film saved at 6 keeps the curve.
-    public static let currentProcessVersion = 7
+    /// a film saved at 6 keeps the curve. 8 sharpens with Proof's own unsharp mask, sized on the
+    /// photo, in place of the decoder's (decision 0075); an edit saved at 7 keeps the decoder's.
+    public static let currentProcessVersion = 8
 
     public var formatVersion: Int
     public var processVersion: Int
