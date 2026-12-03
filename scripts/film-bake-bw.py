@@ -143,8 +143,8 @@ def main(film, paper, version, out_dir, work):
     printed = np.clip(builder._encode_at_tap(printed, "rgb_out", wires, spec), 0, 1)
     tables["print"] = separable([printed[:, c] for c in range(3)], n)
 
-    # lut_mode turns auto exposure off and zeroes exposure compensation in the digest; the
-    # filming stage reads both fields when it runs, so they're set on the digested params.
+    # lut_mode zeroes exposure compensation in the digest; the filming stage reads it and the
+    # color filter when it runs, so both are set on the digested params.
     params = builder._baked[paper][0]
     middle_gray = np.full((1, 1, 3), _MIDDLE_GRAY * gain, dtype=np.float32)
 
