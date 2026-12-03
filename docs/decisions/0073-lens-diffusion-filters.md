@@ -29,7 +29,7 @@ A diffusion filter on the lens, such as a Black Pro-Mist, deflects part of the l
 | CineBloom | 159 ms | 74 ms | 162 ms | 4 ms | 183 ms | 14 ms |
 
 - A drag before the filter still takes two to three 30 fps frames. Blurring the widths of 2 to 4 pixels on the first halved copy instead of the photo would save another 5 to 12 ms, but they would be 1 to 2 of the copy's pixels wide, below the 2 that keep the linear sampling between its pixels from showing, so they stay at full size.
-- The kept render differs from one made without it by at most 3 levels of 255 in 0.004% of channels of the sample at Exposure +2, and by 1 level in about 1.5%, from rounding. The reference renders, diffusion included, are unchanged within their tolerance.
+- The kept render differs from one made without it by at most 3 levels of 255 in 0.004% of channels of the sample at Exposure +2, and by 1 level in about 1.5%, from rounding. The reference renders, diffusion included, are unchanged within their tolerance. This is a deliberate exception to the rule that a change to how a saved edit renders bumps `processVersion`: diffusion filters shipped in #420 hours before and aren't in a release yet, and the differences come only from the half-float copy of the image under the filter. Any later change that moves diffusion pixels after a release bumps `processVersion`.
 
 ## Consequences
 - A filter gives the glow, lifted shadows and lower contrast of the real one, sized as on 35 mm film.

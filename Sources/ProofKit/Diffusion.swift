@@ -371,8 +371,9 @@ final class DiffusionCache {
         let extent: CGRect
     }
 
-    /// Photos larger than this, in pixels, aren't kept: about a 6K display's. Only export and
-    /// timing tests render more of the whole photo, where the two copies would take a gigabyte.
+    /// Photos larger than this, in pixels, aren't kept: about a 6K display's, where the two
+    /// half-float copies take about 340 MB. Only export and timing tests render more of the whole
+    /// photo; a 60 MP photo's copies would take about 1 GB.
     static let largest: CGFloat = 6144 * 3456
 
     /// Renders the image under the filter, with the cached decode it comes from.
