@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The color filters for a black-and-white stock (decision 0074): None and each filter as a named
 /// swatch of the glass's own color, as Negs shows them, with a line on what the chosen one does.
-/// The chosen swatch has the filmstrip's outline. The Film card shows it on the Mac and iPad and the
+/// The chosen swatch has the filmstrip's outline. The Film card shows it on the Mac and the
 /// Film sheet on iPhone, only while the film is a black-and-white stock.
 public struct FilmFilterPicker: View {
     let library: Library
@@ -33,37 +33,38 @@ public struct FilmFilterPicker: View {
     private func swatch(_ filter: FilmFilter?) -> some View {
         let isSelected = filter == chosen
         let name = filter?.name ?? "None"
-        return VStack(spacing: 4) {
-            Group {
-                if let rgb = filter?.swatch {
-                    Circle().fill(Color(.sRGB, red: rgb.x, green: rgb.y, blue: rgb.z))
-                } else {
-                    Image(systemName: "circle.slash")
-                        .resizable()
-                        .foregroundStyle(.secondary)
+        return Button { choose(filter) } label: {
+            VStack(spacing: 4) {
+                Group {
+                    if let rgb = filter?.swatch {
+                        Circle().fill(Color(.sRGB, red: rgb.x, green: rgb.y, blue: rgb.z))
+                    } else {
+                        Image(systemName: "circle.slash")
+                            .resizable()
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .frame(width: 20, height: 20)
+                Text(name)
+                    .font(.caption2)
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    // "Yellow-green" takes two lines where the row is narrow; every swatch keeps the
+                    // space, so the row stays even.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             }
-            .frame(width: 20, height: 20)
-            Text(name)
-                .font(.caption2)
-                .foregroundStyle(isSelected ? .primary : .secondary)
-                // "Yellow-green" takes two lines where the row is narrow; every swatch keeps the
-                // space, so the row stays even.
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2, reservesSpace: true)
-                .minimumScaleFactor(0.8)
-                .multilineTextAlignment(.center)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .frame(maxWidth: .infinity)
+            .selectionOutline(isSelected, padding: 3)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
-        .selectionOutline(isSelected, padding: 3)
-        .contentShape(Rectangle())
-        .onTapGesture { choose(filter) }
+        // Plain, so the swatch keeps its own look; the button gives the click, focus and traits.
+        .buttonStyle(.plain)
         .help(filter.flatMap { filter in filter.glass.map { "\(filter.name) filter, \($0)" } } ?? "No filter")
-        .accessibilityElement()
         .accessibilityLabel(filter.map { "\($0.name) filter" } ?? "No filter")
         .accessibilityHint(filter?.summary ?? "")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { choose(filter) }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var chosen: FilmFilter? { library.selectedEdit?.recipe.film?.filter }
