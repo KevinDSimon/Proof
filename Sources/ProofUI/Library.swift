@@ -317,7 +317,7 @@ public final class Library {
     private static let foldedCardsKey = "foldedInspectorCards2"
     /// How far the photo in Edit is zoomed and where; back to Fit for each photo and for the crop tool.
     public let zoom = CanvasZoom()
-    /// The LUT library and its previews of the photo in Edit, for the Look section.
+    /// The LUT library's names, for edits saved with a LUT (#467).
     public let looks = LookBrowser()
     /// Previews of the photo in Edit on each film stock, for the iPhone's Film sheet.
     public let filmPreviews = FilmPreviews()
@@ -385,7 +385,6 @@ public final class Library {
         }
         linkedPhotos = Self.makeLinkedPhotoStore(platform: platform)
         refreshLocations()
-        looks.openFolder = platform.openFolder
         observeSystem()
         looks.onChange = { [weak self] in self?.refreshEditedThumbnails() }
         // Before All Photos, the selection was saved as a folder reference.
@@ -796,21 +795,6 @@ public final class Library {
 
     /// The name `changeEdit` was given for the step it is about to make.
     @ObservationIgnored private var pendingStepLabel: String?
-
-    /// Photo › Next Look and Previous Look can step through the shown folder's looks.
-    public var canStepLook: Bool {
-        isEditing && selectedEdit != nil && !looks.shownNames.isEmpty
-    }
-
-    /// Chooses the look `offset` places from the current one in the folder the Looks section
-    /// shows, keeping its strength. Without a look, starts at the first or last.
-    public func stepLook(by offset: Int) {
-        guard canStepLook, let next = looks.look(steppingBy: offset, from: selectedEdit?.recipe.look?.lut) else { return }
-        setOn(.look, true)
-        changeEdit { recipe in
-            recipe.chooseLook(next)
-        }
-    }
 
     public var canUndoEdit: Bool {
         guard let edit = selectedEdit else { return false }
@@ -2847,7 +2831,7 @@ public final class Library {
             case .volumesChanged:
                 recheckLocations()
             case .becameActive:
-                // Coming back from the Finder, where LUTs may have been added, moved or removed.
+                // Coming back from the Finder, where the LUT library may have changed.
                 looks.reload()
                 becameActive()
             case .willTerminate:

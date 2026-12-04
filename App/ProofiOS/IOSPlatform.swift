@@ -13,10 +13,6 @@ extension LibraryPlatform {
         beep: { UINotificationFeedbackGenerator().notificationOccurred(.error) },
         // Show in Finder is Mac-only; iOS has no way to select files in the Files app.
         revealFiles: { _ in },
-        openFolder: { url in
-            guard let filesURL = URL(string: "shareddocuments://" + url.path(percentEncoded: true)) else { return }
-            UIApplication.shared.open(filesURL)
-        },
         copyString: { UIPasteboard.general.string = $0 },
         // iOS has no mount notifications. Drives that come and go are found when folders are
         // read again on becoming active.

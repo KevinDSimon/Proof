@@ -19,7 +19,6 @@ extension LibraryPlatform {
         },
         beep: { NSSound.beep() },
         revealFiles: { NSWorkspace.shared.activateFileViewerSelecting($0) },
-        openFolder: { NSWorkspace.shared.open($0) },
         copyString: { string in
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(string, forType: .string)

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One row of the iPhone Looks sheet (#457): a heading over tiles in a row that scrolls sideways. Simulations has a row for each group of stocks
-/// and LUTs one for each folder, so the two halves of the sheet work alike. The row reaches the
+/// One row of the iPhone Looks sheet (#457): a heading over tiles in a row that scrolls sideways. There is a row for each group of stocks.
+/// The row reaches the
 /// sheet's edges, so it reads as one that scrolls, and opens scrolled to `selection` when it holds it.
 public struct PreviewRow<Content: View>: View {
     let title: String

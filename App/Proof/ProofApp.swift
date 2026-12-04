@@ -230,14 +230,6 @@ struct ProofApp: App {
                 .pickerStyle(.menu)
                 .disabled(profiles?.offersChoice != true)
                 Divider()
-                // Steps through the looks in the folder the Looks section shows, to compare them.
-                Button("Next Look") { library.stepLook(by: 1) }
-                    .keyboardShortcut("]", modifiers: [.command, .option])
-                    .disabled(!library.canStepLook)
-                Button("Previous Look") { library.stepLook(by: -1) }
-                    .keyboardShortcut("[", modifiers: [.command, .option])
-                    .disabled(!library.canStepLook)
-                Divider()
                 // Lightroom's keys: 0 to 5 for stars, P, U and X for the flag.
                 // Checked when every selected photo shares the rating or flag.
                 Picker("Rating", selection: Binding(get: { library.commonRating(of: library.selectedPhotosInOrder) ?? -1 },

@@ -130,6 +130,9 @@ extension EditRecipe {
     public var offersBlackAndWhite: Bool { film == nil || blackAndWhite.isOn }
     /// The black, midtone and white handles under the Curve's graph; points do the same job.
     public var offersLevels: Bool { curve[levels: .rgb] != Levels() }
+    /// A LUT's name, Strength and Remove: LUTs can't be chosen since #467 (decision 0078), so
+    /// they show only for an edit saved with one.
+    public var offersLook: Bool { look != nil }
 }
 
 /// The inspector cards folded with their disclosure arrows, by title. Folding is apart from a
