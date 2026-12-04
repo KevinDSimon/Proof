@@ -166,7 +166,7 @@ public struct AdjustmentsInspector: View {
                     .controlSize(.small)
                     .fixedSize()
                     .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                          ? "Meter Exposure for the film, so the middle tones reach it at middle gray. The film shapes the rest of the tone"
+                          ? "Meter Exposure for the film, so the middle tones reach it at middle gray, and set the other Tone sliders for the photo at that Exposure"
                           : "Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                     .accessibilityLabel("Auto Tone")
             }

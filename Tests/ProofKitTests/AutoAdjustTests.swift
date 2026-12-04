@@ -107,6 +107,19 @@ struct AutoAdjustTests {
         #expect(abs(bright.exposure - normal.exposure + 1) <= 0.1)
     }
 
+    @Test("With a film's metered Exposure, the other sliders answer the photo at that Exposure")
+    func meteredExposure() {
+        let luminances = Self.luminances(from: 0.004, to: 0.85)
+        let metered = AutoAdjust.tone(luminances: luminances, exposure: 1.5)
+        #expect(metered.exposure == 1.5)
+        // A stop and a half brighter, the top would clip, so Highlights pulls it back.
+        #expect(metered.highlights < AutoAdjust.tone(luminances: luminances).highlights)
+        var basic = BasicAdjustments()
+        basic.exposure = 0.7
+        metered.applyBesidesExposure(to: &basic)
+        #expect(basic.exposure == 0.7 && basic.highlights == metered.highlights)
+    }
+
     @Test("A bright sky over a dark foreground holds the sky and lifts the foreground")
     func brightSky() {
         // Like the sample photo: rock around 0.015 and sky around 0.5.

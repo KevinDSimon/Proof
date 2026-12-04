@@ -374,6 +374,14 @@ public actor RAWRenderer {
         AutoAdjust.tone(luminances: try samples(of: Self.measuring(recipe)).map(AutoAdjust.luminance))
     }
 
+    /// The Tone sliders Auto sets with a film (#464): Contrast, Highlights, Shadows, Whites and
+    /// Blacks for the open photo as the film takes it, decoded without the decoder's tone curve, at
+    /// the `exposure` its metering set. The returned Exposure is that one.
+    public func autoTone(recipe: EditRecipe, exposure: Double) throws -> AutoAdjust.Tone {
+        let sampled = try sampledImage(of: Self.measuring(recipe), decodesFlat: recipe.rendered.decodesFlat)
+        return AutoAdjust.tone(luminances: sampled.pixels.map(AutoAdjust.luminance), exposure: exposure)
+    }
+
     /// The Exposure Auto exposure sets for the open photo with `metering` (decision 0068), from
     /// the light as it reaches the film: `recipe`'s profile, white balance, detail, lens
     /// corrections and perspective, at Exposure 0. It meters the whole photo, as Negs does before

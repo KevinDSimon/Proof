@@ -140,6 +140,15 @@ public enum AutoAdjust {
             basic.whites = whites
             basic.blacks = blacks
         }
+
+        /// Sets the Tone sliders of `basic` but Exposure, which a film's metering sets (#464).
+        public func applyBesidesExposure(to basic: inout BasicAdjustments) {
+            basic.contrast = contrast
+            basic.highlights = highlights
+            basic.shadows = shadows
+            basic.whites = whites
+            basic.blacks = blacks
+        }
     }
 
     /// Middle gray in linear light, where exposure aims the photo's average brightness.
@@ -151,8 +160,9 @@ public enum AutoAdjust {
     /// Highlights pulls back a top 1% that would clip, Shadows lifts a darkest 10% that is
     /// nearly black, Whites and Blacks stretch the ends to white and black when the photo
     /// doesn't reach them, and Contrast moves the spread of the middle 80% toward 5.5 stops.
-    /// Each is limited so Auto stays a starting point rather than a strong look.
-    static func tone(luminances: [Float]) -> Tone {
+    /// Each is limited so Auto stays a starting point rather than a strong look. With `exposure`,
+    /// as a film's metering sets it (#464), the others answer the photo at that Exposure instead.
+    static func tone(luminances: [Float], exposure metered: Double? = nil) -> Tone {
         let sorted = luminances.map { Double(max($0, 0)) }.sorted()
         guard sorted.count >= 16, let top = sorted.last, top > 0 else { return Tone() }
 
@@ -166,7 +176,7 @@ public enum AutoAdjust {
         // foreground isn't pushed to white, but it gives up at most 1.5 stops for that and
         // leaves the rest to Highlights.
         let headroom = log2(0.9 / max(percentile(0.98, of: sorted), floor))
-        let exposure = clamp(max(min(toMiddleGray, headroom), toMiddleGray - 1.5), -3...3)
+        let exposure = metered ?? clamp(max(min(toMiddleGray, headroom), toMiddleGray - 1.5), -3...3)
         let gain = pow(2, exposure)
         func exposed(_ q: Double) -> Double { percentile(q, of: sorted) * gain }
 
