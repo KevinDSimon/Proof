@@ -82,6 +82,15 @@ public struct InfoCard: View {
     }
 
     public var body: some View {
+        #if os(macOS)
+        // Cards don't fold on the Mac (#473), so the card shows only while View › Show Info is on.
+        if library.isInfoCardExpanded, let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL {
+            InspectorCard(title: "Info") {
+                PhotoInfoView(library: library, photo: photo, url: url, style: .sections)
+                    .id(photo)
+            }
+        }
+        #else
         if let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL {
             InspectorCard(title: "Info", isExpanded: Binding(get: { library.isInfoCardExpanded },
                                                              set: { library.isInfoCardExpanded = $0 })) {
@@ -89,6 +98,7 @@ public struct InfoCard: View {
                     .id(photo)
             }
         }
+        #endif
     }
 }
 

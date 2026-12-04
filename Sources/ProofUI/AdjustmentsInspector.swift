@@ -495,22 +495,17 @@ public struct AdjustmentsInspector: View {
                             help: "Tilts the photo side to side, to face a wall square on")
             transformSlider("Rotate", \.rotate, range: PerspectiveTransform.rotateRange, step: 0.1, fractionDigits: 1,
                             unit: "degrees", help: "Turns the photo, in degrees clockwise")
+            #if os(macOS)
+            // Nothing folds on the Mac (#473): all of Transform's sliders show.
+            moreTransformSliders
+            #else
             // Rarely needed, so closed unless the photo uses them.
             let usesMore = transform.aspect != 0 || transform.scale != 100 || transform.xOffset != 0 || transform.yOffset != 0
             let showsMore = Binding(get: { showsMoreTransform ?? usesMore },
                                     set: { showsMoreTransform = $0 })
             DisclosureGroup(isExpanded: showsMore) {
-                VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
-                    transformSlider("Aspect", \.aspect, range: PerspectiveTransform.aspectRange,
-                                    help: "Stretches the photo across, or upward with negative values, to undo the stretch a correction leaves")
-                    transformSlider("Scale", \.scale, range: PerspectiveTransform.scaleRange, defaultValue: 100, showsSign: false,
-                                    unit: "percent", help: "Enlarges or shrinks the photo about its center")
-                    transformSlider("X Offset", \.xOffset, range: PerspectiveTransform.offsetRange,
-                                    help: "Moves the photo right, or left with negative values")
-                    transformSlider("Y Offset", \.yOffset, range: PerspectiveTransform.offsetRange,
-                                    help: "Moves the photo up, or down with negative values")
-                }
-                .padding(.top, 6)
+                moreTransformSliders
+                    .padding(.top, 6)
             } label: {
                 // The whole row opens it, as the cards' headers do, not just the arrow.
                 Text("Aspect, Scale and Offset")
@@ -521,9 +516,24 @@ public struct AdjustmentsInspector: View {
                     }
             }
             .inspectorLabelStyle()
+            #endif
         }
         .disabled(edit == nil)
         .onChange(of: library.browse.selectedPhoto) { showsMoreTransform = nil }
+    }
+
+    /// Transform's less used sliders, under a disclosure on iPad and always shown on the Mac.
+    private var moreTransformSliders: some View {
+        VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
+            transformSlider("Aspect", \.aspect, range: PerspectiveTransform.aspectRange,
+                            help: "Stretches the photo across, or upward with negative values, to undo the stretch a correction leaves")
+            transformSlider("Scale", \.scale, range: PerspectiveTransform.scaleRange, defaultValue: 100, showsSign: false,
+                            unit: "percent", help: "Enlarges or shrinks the photo about its center")
+            transformSlider("X Offset", \.xOffset, range: PerspectiveTransform.offsetRange,
+                            help: "Moves the photo right, or left with negative values")
+            transformSlider("Y Offset", \.yOffset, range: PerspectiveTransform.offsetRange,
+                            help: "Moves the photo up, or down with negative values")
+        }
     }
 
     /// Upright's menu, grouped as in Lightroom: Off, then Auto and Guided, then the fixed

@@ -78,6 +78,10 @@ public struct InspectorCard<Content: View>: View {
 
     /// Whether the card is open, for a titled card that folds; `nil` for one that doesn't.
     private var expandedBinding: Binding<Bool>? {
+        #if os(macOS)
+        // On the Mac every card stays open; the inspector scrolls instead (#473).
+        return nil
+        #else
         if let isExpanded { return isExpanded }
         guard let title, let foldedCards else { return nil }
         // It folds the card apart from the switch; unfolding a card that is off turns it on,
@@ -88,6 +92,7 @@ public struct InspectorCard<Content: View>: View {
                 foldedCards.wrappedValue.setFolded(title, !expanded)
                 if expanded { isOn?.wrappedValue = true }
             })
+        #endif
     }
 
     /// A click anywhere in the row but Reset and the switch folds a card that folds, so the title
