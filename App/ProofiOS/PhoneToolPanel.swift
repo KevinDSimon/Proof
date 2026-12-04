@@ -56,7 +56,10 @@ struct PhoneToolPanel: View {
         }
         .frame(height: shownHeight, alignment: .top)
         .background(Color.toolPanel)
-        .clipShape(.rect(topLeadingRadius: 28, topTrailingRadius: 28))
+        // Floats inset from the screen's edges, its corners following the screen's, as a sheet
+        // below its full height does in iOS 27.
+        .clipShape(ConcentricRectangle(corners: .concentric(minimum: 28), isUniform: true))
+        .padding([.horizontal, .bottom], Self.inset)
         .ignoresSafeArea(edges: .bottom)
         .animation(.snappy(duration: 0.3), value: height)
         // The curve's graph has no room at the compact height.
@@ -129,6 +132,8 @@ struct PhoneToolPanel: View {
     }
 
     private static let grabberHeight: CGFloat = 16
+    /// The space between the panel and the screen's edges.
+    private static let inset: CGFloat = 8
 }
 
 /// One tool's controls in the panel: its title with Auto and Reset, then its segments and sliders,
@@ -148,9 +153,7 @@ private struct PhoneToolContent<Drag: Gesture>: View {
     let openEyedropper: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
                 ScrollView {
                     Group {
                         if tool == .looks {
@@ -173,6 +176,9 @@ private struct PhoneToolContent<Drag: Gesture>: View {
                     .padding(.bottom, GroupedStyle.sheetMargin)
                     .disabled(library.selectedEdit == nil)
                 }
+                // The title row is a bar the controls scroll under, fading softly beneath it as
+                // they do under a navigation bar (decision 0060).
+                .safeAreaBar(edge: .top) { header }
                 .softTopScrollEdge()
                 // Scrolls on under the glass tab bar, its content inset above it.
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -182,7 +188,6 @@ private struct PhoneToolContent<Drag: Gesture>: View {
                         proxy.scrollTo(Optional(stock), anchor: .center)
                     }
                 }
-            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .opacity(isHidden ? 0 : 1)
