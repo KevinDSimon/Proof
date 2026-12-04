@@ -2060,17 +2060,6 @@ public final class Library {
         Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
 
-    /// Turns Auto exposure on, metering Center-weighted, or off, which puts Exposure back to 0,
-    /// the photo as the camera exposed it.
-    public func setAutoExposure(_ isOn: Bool, with renderer: RAWRenderer?) {
-        if isOn {
-            guard let renderer else { return }
-            Task { await meter(selectedEdit?.recipe.basic.metering ?? .default, with: renderer, label: "Auto Exposure") }
-        } else {
-            changeEdit(label: "Auto Exposure Off") { $0.basic.exposure = 0 }
-        }
-    }
-
     /// Meters the selected photo with `metering` and sets Exposure to the result, with Auto on.
     public func chooseMetering(_ metering: Metering, with renderer: RAWRenderer) {
         Task { await meter(metering, with: renderer, label: "Metering") }
@@ -2253,8 +2242,15 @@ public final class Library {
         pendingWhiteBalanceSample = nil
     }
 
-    /// Sets the selected photo's six Tone sliders to the values Auto estimates.
+    /// Basic's Auto (#445). With a film, meters Exposure for it, with the metering last chosen or
+    /// Center-weighted, and leaves the other Tone sliders to the film's own curve; the Metering
+    /// menu then shows below Exposure. Without a film, sets the six Tone sliders to the values
+    /// Auto estimates.
     public func autoTone(with renderer: RAWRenderer) async {
+        if let recipe = selectedEdit?.recipe, recipe.film != nil, isOn(.film) {
+            await meter(recipe.basic.metering ?? .default, with: renderer, label: "Auto Exposure")
+            return
+        }
         await autoAdjust(with: renderer, what: "tone", label: "Auto Tone") { renderer, recipe in
             let light = try await renderer.autoTone(recipe: recipe)
             return { light.apply(to: &$0.basic) }

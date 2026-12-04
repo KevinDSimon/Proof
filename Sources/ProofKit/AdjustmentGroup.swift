@@ -118,6 +118,8 @@ extension EditRecipe {
     /// Color or Black & White: a black-and-white stock has its own filters, and a color film
     /// turned black and white grades twice, so it's offered without a film, or when already on.
     public var offersBlackAndWhite: Bool { film == nil || blackAndWhite.isOn }
+    /// The black, midtone and white handles under the Curve's graph; points do the same job.
+    public var offersLevels: Bool { curve[levels: .rgb] != Levels() }
 }
 
 /// The inspector cards folded with their disclosure arrows, by title. Folding is apart from a

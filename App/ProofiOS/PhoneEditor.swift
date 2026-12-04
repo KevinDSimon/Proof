@@ -393,7 +393,9 @@ private struct ToolSheet: View {
                         }
                         .disabled(renderer == nil || library.selectedEdit == nil || library.isAutoAdjusting)
                         .accessibilityLabel("Auto Tone")
-                        .accessibilityHint("Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                        .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                                           ? "Sets Exposure for the film"
+                                           : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                     }
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }

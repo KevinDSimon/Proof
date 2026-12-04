@@ -86,7 +86,7 @@ public struct AdjustmentsInspector: View {
         .environment(\.foldedCards, Binding(get: { library.foldedCards }, set: { library.foldedCards = $0 }))
     }
 
-    /// Every card below the Look card.
+    /// Every card below the Looks card.
     @ViewBuilder private var adjustmentCards: some View {
         InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance),
                       canReset: basic.whiteBalance != .asShot,
@@ -163,11 +163,13 @@ public struct AdjustmentsInspector: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
                 .disabled(renderer == nil || library.isAutoAdjusting)
-                .help("Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                      ? "Set Exposure for the film, so the middle tones reach it at middle gray. The film shapes the rest of the tone"
+                      : "Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                 .accessibilityLabel("Auto Tone")
             }
             ExposureSlider(library: library)
-            AutoExposureControls(library: library, renderer: renderer)
+            MeteringMenu(library: library, renderer: renderer)
             AdjustmentSlider(
                 title: "Contrast",
                 value: Binding(get: { basic.contrast },

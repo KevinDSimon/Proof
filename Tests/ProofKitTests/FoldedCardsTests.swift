@@ -33,7 +33,7 @@ struct FoldedCardsTests {
         let folded = FoldedCards.initial
         #expect(!folded.isExpanded("Effects") && !folded.isExpanded("Detail"))
         #expect(!folded.isExpanded("Lens & Transform") && !folded.isExpanded("Selective Color"))
-        #expect(folded.isExpanded("Look") && folded.isExpanded("Basic") && folded.isExpanded("Curve"))
+        #expect(folded.isExpanded("Looks") && folded.isExpanded("Basic") && folded.isExpanded("Curve"))
         #expect(folded.isExpanded("White Balance"))
     }
 }

@@ -114,7 +114,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
 }
 
 /// Where editing opens on iPhone (decision 0067): the Film sheet, or Fine-tune's first tool. The Mac
-/// and iPad inspector has no segments since #443; its Look card has `LookSource`.
+/// and iPad inspector has no segments since #443; its Looks card has `LookSource`.
 public enum InspectorSegment: String, CaseIterable, Sendable {
     case film, fineTune
 
@@ -136,7 +136,7 @@ public enum InspectorSegment: String, CaseIterable, Sendable {
     public static var exposure: WritableKeyPath<EditRecipe, Double> & Sendable { \.basic.exposure }
 }
 
-/// The two halves of the Look card on the Mac and iPad (#443): the film simulations, or the
+/// The two halves of the Looks card on the Mac and iPad (#443): the film simulations, or the
 /// person's own LUTs. A photo has one or the other.
 public enum LookSource: String, CaseIterable, Sendable {
     case simulations, luts

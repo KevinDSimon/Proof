@@ -161,6 +161,10 @@ struct AdjustmentGroupTests {
         tuned.detail.noiseReductionDetail = 50
         #expect(tuned.offersGrainRoughness && tuned.offersHalationSize && tuned.offersBloom)
         #expect(tuned.offersVignetteMidpoint && tuned.offersVignetteRoundness && tuned.offersNoiseReductionDetail)
+        #expect(!recipe.offersLevels)
+        var leveled = recipe
+        leveled.curve[levels: .rgb].black = 0.1
+        #expect(leveled.offersLevels)
         // A diffusion filter replaces Bloom, so it isn't offered even when set.
         tuned.diffusion = DiffusionFilter(.proMist)
         #expect(!tuned.offersBloom)
