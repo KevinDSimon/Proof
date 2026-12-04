@@ -67,7 +67,7 @@ struct LookCard: View {
 /// Choosing a stock switches the film on, so the choice shows, and takes the stock's current
 /// version; the stock already chosen keeps the version it was saved with. A stock chosen for a photo
 /// without a film, or with one still at Exposure 0, turns Auto exposure on (decision 0068). With a black-and-white stock, the
-/// color filters show below the previews (decision 0074). On iPhone the Film sheet takes its place.
+/// color filters show below the previews (decision 0074). On iPhone the Looks sheet has a row of stocks in its place.
 struct FilmPicker: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -156,7 +156,7 @@ struct FilmPicker: View {
     }
 }
 
-/// Exposure, in Basic, and on iPhone on the Film sheet and under Light: one setting.
+/// Exposure, in Basic, and on iPhone under Light: one setting.
 struct ExposureSlider: View {
     let library: Library
 
@@ -176,12 +176,17 @@ struct ExposureSlider: View {
 /// How Auto metered Exposure, below it in Basic while Auto's value stands (decision 0068, #445):
 /// Basic's Auto meters with a film chosen, and the menu meters again another way. Moving Exposure
 /// keeps the value moved to and hides the menu. When Camera can't match the photo, a line below the
-/// menu says why (decision 0072).
-struct MeteringMenu: View {
+/// menu says why (decision 0072). On iPhone it is under Exposure in Light (#454).
+public struct MeteringMenu: View {
     let library: Library
     let renderer: RAWRenderer?
 
-    var body: some View {
+    public init(library: Library, renderer: RAWRenderer?) {
+        self.library = library
+        self.renderer = renderer
+    }
+
+    public var body: some View {
         if let metering = library.selectedEdit?.recipe.basic.metering {
             HStack {
                 PopUpMenu(title: metering.title, items: Metering.allCases.map { choice in
