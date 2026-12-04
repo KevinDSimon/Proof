@@ -8,10 +8,19 @@ import SwiftUI
 /// split view item AppKit makes for it, each time a split view in the window lays out again,
 /// since the item is made anew when the inspector's content changes.
 struct InspectorBelowToolbar: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Watcher() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    /// Whether the inspector is shown, and in which mode. Opening Info in Browse makes the item
+    /// without a split view laying out again, so a change here checks the items too.
+    let presentation: [Bool]
 
-    private final class Watcher: NSView {
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+
+    func updateNSView(_ nsView: Watcher, context: Context) {
+        // After SwiftUI has made the item, and again once the inspector has slid in.
+        DispatchQueue.main.async { nsView.keepInspectorBelowToolbar() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { nsView.keepInspectorBelowToolbar() }
+    }
+
+    final class Watcher: NSView {
         private var observer: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
@@ -30,7 +39,7 @@ struct InspectorBelowToolbar: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.keepInspectorBelowToolbar() }
         }
 
-        private func keepInspectorBelowToolbar() {
+        func keepInspectorBelowToolbar() {
             guard let content = window?.contentView else { return }
             for item in Self.splitViews(in: content).compactMap({ $0.delegate as? NSSplitViewController }).flatMap(\.splitViewItems)
             where item.behavior == .inspector && item.allowsFullHeightLayout {

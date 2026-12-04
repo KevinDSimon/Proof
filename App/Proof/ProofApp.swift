@@ -348,7 +348,7 @@ struct ContentView: View {
         .frame(minWidth: 800, minHeight: 500)
         .navigationTitle(library.windowTitle)
         .navigationSubtitle(library.windowSubtitle)
-        .background(InspectorBelowToolbar())
+        .background(InspectorBelowToolbar(presentation: [library.isEditing, library.isInspectorShown, library.isInfoShown]))
         .toolbar {
             if library.isEditing {
                 editToolbar
