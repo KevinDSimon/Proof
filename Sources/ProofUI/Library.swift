@@ -2061,9 +2061,10 @@ public final class Library {
         Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
 
-    /// Meters the selected photo with `metering` and sets Exposure to the result, with Auto on.
+    /// Auto with `metering`, from the Auto menu: meters the selected photo and sets Exposure to the
+    /// result, with Auto on, and the other Tone sliders for the photo at that Exposure (#464).
     public func chooseMetering(_ metering: Metering, with renderer: RAWRenderer) {
-        Task { await meter(metering, with: renderer, label: "Metering") }
+        Task { await meter(metering, with: renderer, label: "Auto Tone", setsTone: true) }
     }
 
     /// Sets Exposure to what `metering` measures. A change made meanwhile to Exposure or the
@@ -2071,11 +2072,13 @@ public final class Library {
     /// Camera's refusal leaves Exposure and Auto as they were and says why (`cameraMatchRefusal`).
     /// One metering runs at a time; a stock chosen meanwhile is metered once it finishes, so
     /// stepping through stocks ends with the Exposure of the last one (`LatestRequestRunner`).
-    private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String) async {
+    /// With `setsTone`, as Auto does, it also sets Contrast, Highlights, Shadows, Whites and Blacks
+    /// for the photo at the metered Exposure, in the same step; choosing a film meters only Exposure.
+    private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String, setsTone: Bool = false) async {
         guard selectedEdit != nil else { return }
         await meteringRunner.run(metering) { metering in
             isMetering = true
-            return await meterOnce(metering, with: renderer, label: label)
+            return await meterOnce(metering, with: renderer, label: label, setsTone: setsTone)
         }
         isMetering = meteringRunner.isRunning
     }
@@ -2084,7 +2087,8 @@ public final class Library {
 
     /// Meters once, returning whether the result was dropped because another stock was chosen
     /// meanwhile, which `meteringRunner` meters again.
-    private func meterOnce(_ metering: Metering, with renderer: RAWRenderer, label: String) async -> Bool {
+    private func meterOnce(_ metering: Metering, with renderer: RAWRenderer, label: String,
+                           setsTone: Bool) async -> Bool {
         refusedCameraMatch = nil
         let photo = browse.selectedPhoto
         var metersAgain = false
@@ -2097,8 +2101,11 @@ public final class Library {
                 if let photo { refusedCameraMatch = (photo, measured.basic.exposure, refusal) }
                 return { _ in }
             }
+            let tone = setsTone ? try await renderer.autoTone(recipe: measured, exposure: stops) : nil
             return { recipe in
-                if !recipe.setMetered(stops, by: metering, measuredFor: measured) {
+                if recipe.setMetered(stops, by: metering, measuredFor: measured) {
+                    tone?.applyBesidesExposure(to: &recipe.basic)
+                } else {
                     metersAgain = recipe.metersAgain(afterDropping: measured)
                 }
             }
@@ -2244,12 +2251,11 @@ public final class Library {
     }
 
     /// Basic's Auto (#445). With a film, meters Exposure for it, with the metering last chosen or
-    /// Center-weighted, and leaves the other Tone sliders to the film's own curve; the Metering
-    /// menu then shows below Exposure. Without a film, sets the six Tone sliders to the values
-    /// Auto estimates.
+    /// Center-weighted, and sets the other Tone sliders for the photo at that Exposure (#464).
+    /// Without a film, sets the six Tone sliders to the values Auto estimates.
     public func autoTone(with renderer: RAWRenderer) async {
         if let recipe = selectedEdit?.recipe, recipe.film != nil, isOn(.film) {
-            await meter(recipe.basic.metering ?? .default, with: renderer, label: "Auto Exposure")
+            await meter(recipe.basic.metering ?? .default, with: renderer, label: "Auto Tone", setsTone: true)
             return
         }
         await autoAdjust(with: renderer, what: "tone", label: "Auto Tone") { renderer, recipe in
