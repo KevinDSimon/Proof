@@ -556,26 +556,14 @@ struct ContentView: View {
         // Declared on the photo's column rather than the window, so the button sits over the
         // photo and stays put when the inspector opens and closes.
         .toolbar {
-            // Three groups at the trailing end, so the title stands on its own: rating, the tools on
-            // the photo, and the inspector (#431). Apple suggests no more than three. Items with no
-            // ToolbarSpacer between them share one glass background.
-            // Stars and flags rate the photo shown only. The menu bar, its keys and the right-click
-            // menu act on every selected photo.
-            ToolbarItemGroup {
-                StarButtons(rating: library.selectedPhotoMetadata?.rating ?? 0) { rating in
-                    library.setRating(rating, of: library.browse.selectedPhoto.map { [$0] } ?? [])
-                }
-                FlagButtons(flag: library.selectedPhotoMetadata?.flag ?? .unflagged) { flag in
-                    library.setFlag(flag, of: library.browse.selectedPhoto.map { [$0] } ?? [])
-                }
-            }
-            ToolbarSpacer(.fixed)
-            // In the crop tool's group, with the navigator below it while zoomed.
-            ToolbarItem {
-                ZoomMenu(zoom: library.zoom)
-            }
+            // Two groups at the trailing end, so the title stands on its own: the tools on the photo,
+            // and the inspector (#431). Rating is left to the Photo menu, its keys and the right-click
+            // menu, which act on every selected photo. Each group is one ToolbarItemGroup: separate
+            // items get their own glass even with no spacer between them.
+            // Zoom leads the crop tool's group, with the navigator below it while zoomed.
             if library.isCropping {
                 ToolbarItemGroup {
+                    ZoomMenu(zoom: library.zoom)
                     // Esc reaches the window before the menu bar, so the button holds it as well as the Photo menu.
                     Button("Cancel") { library.cancelCropping() }
                         .keyboardShortcut(library.isDrawingLevelLine ? nil : .cancelAction)
@@ -586,6 +574,7 @@ struct ContentView: View {
                 }
             } else {
                 ToolbarItemGroup {
+                    ZoomMenu(zoom: library.zoom)
                     Button("Crop", systemImage: "crop") { library.startCropping() }
                         .help("Crop, straighten, rotate and flip the photo (C)")
                         .disabled(library.selectedEdit == nil)
