@@ -278,7 +278,7 @@ struct PhoneToolTests {
         #expect(PhoneTool.color.sections.map(\.title) == ["Basic", "Selective Color"])
         #expect(PhoneTool.color.opensAtMediumHeight)
         #expect(!PhoneTool.light.opensAtMediumHeight)
-        #expect(!PhoneTool.looks.opensAtMediumHeight)
+        #expect(PhoneTool.looks.opensAtMediumHeight)
     }
 
     @Test("Color's segments are groups under headings: Black & White, Profile, White Balance, then Color or the mix")

@@ -64,6 +64,17 @@ public actor LUTLibrary {
     private var recentlyUsed: [String] = []
     private var preparing: [String: Task<PreparedLUT?, Never>] = [:]
 
+    /// Moves a library from `old` to `new` when only `old` exists, so a library keeps its LUTs
+    /// when it moves: on iPad and iPhone it moved from Application Support to Documents, which
+    /// Files shows (#457). Saved edits name LUTs by their path inside the library, so they still
+    /// find them. Nothing is deleted; when both exist, `new` is used and `old` left as it is.
+    public nonisolated static func moveLibrary(from old: URL, to new: URL) {
+        let files = FileManager.default
+        guard files.fileExists(atPath: old.path), !files.fileExists(atPath: new.path) else { return }
+        try? files.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? files.moveItem(at: old, to: new)
+    }
+
     /// `directory` is created when the first LUT is imported.
     public init(directory: URL = .applicationSupportDirectory.appendingPathComponent("Proof/LUTs"),
                 memoryLimit: Int = 512 << 20) {

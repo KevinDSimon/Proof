@@ -74,9 +74,10 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     public var hasAuto: Bool { self == .light }
 
     /// Whether the sheet opens at the medium height rather than the compact one: the segments and
-    /// rows above the sliders leave no room for one at the compact height. Light opens on Tone,
-    /// whose sliders start right under the segments, so it keeps the compact height.
-    public var opensAtMediumHeight: Bool { self == .color || self == .finish }
+    /// rows above the sliders leave no room for one at the compact height, and Looks's rows of
+    /// stocks and LUTs need more than one row's room (#457). Light opens on Tone, whose sliders
+    /// start right under the segments, so it keeps the compact height.
+    public var opensAtMediumHeight: Bool { self == .color || self == .finish || self == .looks }
 }
 
 /// One segment of an iPhone tool sheet, named for the Mac's card it comes from.
