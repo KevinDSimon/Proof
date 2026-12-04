@@ -452,19 +452,9 @@ struct ContentView: View {
             Button("Back to Folder", systemImage: "chevron.backward") { library.browse.finishEditing() }
                 .help("Return to the folder (⌘↑)")
         }
-        // The filmstrip's controls, beside the back button, away from the tools that change the
-        // photo. They share the back button's capsule: a ToolbarSpacer between them is ignored
-        // here, and a Divider draws as a short horizontal dash.
+        // The History and Info panels open in the leading column, so their buttons share the back
+        // button's capsule on that side. A ToolbarSpacer between them is ignored here.
         ToolbarItemGroup(placement: .navigation) {
-            if library.selection != nil {
-                FilterButton(library: library)
-            }
-            Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip",
-                   systemImage: "rectangle.bottomthird.inset.filled") {
-                library.isFilmstripShown.toggle()
-            }
-            .help(library.isFilmstripShown ? "Hide the filmstrip (⌥⌘F)" : "Show the filmstrip (⌥⌘F)")
-            // Beside the filmstrip's button: both show or hide a panel, and History opens on this side.
             Button(library.isHistoryShown ? "Hide History" : "Show History",
                    systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") {
                 library.isHistoryShown.toggle()
@@ -476,7 +466,6 @@ struct ContentView: View {
             .help(library.isShowingInfo ? "Hide the photo's info (⌘I)" : "Show the photo's info (⌘I)")
         }
     }
-
 
     /// The filmstrip in its card, with the inspector cards' gray. The filter and the button that
     /// hides it are in the toolbar, so the card holds only thumbnails.
@@ -556,10 +545,22 @@ struct ContentView: View {
         // Declared on the photo's column rather than the window, so the button sits over the
         // photo and stays put when the inspector opens and closes.
         .toolbar {
-            // Two groups at the trailing end, so the title stands on its own: the tools on the photo,
-            // and the inspector (#431). Rating is left to the Photo menu, its keys and the right-click
-            // menu, which act on every selected photo. Each group is one ToolbarItemGroup: separate
-            // items get their own glass even with no spacer between them.
+            // Three groups at the trailing end, so the title stands on its own: the filmstrip's, the
+            // tools on the photo, and the inspector (#431). Rating is left to the Photo menu, its keys
+            // and the right-click menu, which act on every selected photo. Each group is one
+            // ToolbarItemGroup: separate items get their own glass even with no spacer between them.
+            // The filter narrows the filmstrip, so it sits with the filmstrip's button.
+            ToolbarItemGroup {
+                if library.selection != nil {
+                    FilterButton(library: library)
+                }
+                Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip",
+                       systemImage: "rectangle.bottomthird.inset.filled") {
+                    library.isFilmstripShown.toggle()
+                }
+                .help(library.isFilmstripShown ? "Hide the filmstrip (⌥⌘F)" : "Show the filmstrip (⌥⌘F)")
+            }
+            ToolbarSpacer(.fixed)
             // Zoom leads the crop tool's group, with the navigator below it while zoomed.
             if library.isCropping {
                 ToolbarItemGroup {

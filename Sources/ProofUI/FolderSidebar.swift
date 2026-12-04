@@ -368,40 +368,33 @@ private struct FolderContextMenu: View {
 
 /// A row's name with a gray symbol instead of the accent-colored one a sidebar gives it, so the
 /// sidebar stays neutral.
-/// A filter row: its symbol and name, and how many photos match, zero included. A rating row
-/// shows only its stars, starting where the other rows' symbols do, since a star symbol before
-/// them would say the same thing twice (#431).
+/// A filter row: its symbol and name, and how many photos match, zero included. A rating row's
+/// name is its stars, drawn as star glyphs, with no symbol before them: a star symbol would say
+/// the same thing twice (#431). The empty symbol keeps the stars in line with the other names.
 private struct FilterLabel: View {
     let filter: PhotoFilter
     let count: Int
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        Group {
+        Label {
             if let rating = filter.rating {
                 HStack(spacing: 1) {
                     ForEach(0..<rating, id: \.self) { _ in Image(systemName: "star.fill") }
                 }
                 .imageScale(.small)
-                .foregroundStyle(symbolStyle)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(filter.title)
             } else {
-                Label {
-                    Text(filter.title)
-                } icon: {
-                    Image(systemName: Self.symbol(for: filter))
-                        .foregroundStyle(symbolStyle)
-                }
+                Text(filter.title)
             }
+        } icon: {
+            Image(systemName: Self.symbol(for: filter))
+                .foregroundStyle(prominence == .increased ? AnyShapeStyle(.foreground) : AnyShapeStyle(.secondary))
+                .opacity(filter.rating == nil ? 1 : 0)
         }
         .badge(Text(count, format: .number))
         .help(help)
-    }
-
-    /// In a selected row the symbols take the row's text color.
-    private var symbolStyle: AnyShapeStyle {
-        prominence == .increased ? AnyShapeStyle(.foreground) : AnyShapeStyle(.secondary)
     }
 
     private var help: String {
@@ -418,7 +411,7 @@ private struct FilterLabel: View {
         case .flagged: "flag"
         case .rejected: "flag.slash"
         case .edited: "slider.horizontal.3"
-        default: "star"  // Not drawn in the sidebar; the rating rows show their stars instead.
+        default: "star"
         }
     }
 }
