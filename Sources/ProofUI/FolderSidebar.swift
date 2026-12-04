@@ -368,9 +368,8 @@ private struct FolderContextMenu: View {
 
 /// A row's name with a gray symbol instead of the accent-colored one a sidebar gives it, so the
 /// sidebar stays neutral.
-/// A filter row: its symbol and name, and how many photos match, zero included. A rating row's
-/// name is its stars, drawn as star glyphs, with no symbol before them: a star symbol would say
-/// the same thing twice (#431). The empty symbol keeps the stars in line with the other names.
+/// A filter row: its symbol and name, with stars drawn as star glyphs, and how many photos match,
+/// zero included.
 private struct FilterLabel: View {
     let filter: PhotoFilter
     let count: Int
@@ -391,7 +390,6 @@ private struct FilterLabel: View {
         } icon: {
             Image(systemName: Self.symbol(for: filter))
                 .foregroundStyle(prominence == .increased ? AnyShapeStyle(.foreground) : AnyShapeStyle(.secondary))
-                .opacity(filter.rating == nil ? 1 : 0)
         }
         .badge(Text(count, format: .number))
         .help(help)
