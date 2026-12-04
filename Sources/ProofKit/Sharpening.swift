@@ -26,6 +26,15 @@ public struct Sharpening: Equatable, Sendable {
     static let sliderScale: Double = CameraDetail.sharpnessScale
     /// Below this sigma the blur moves less than 1% of a pixel's light, so it is skipped.
     static let smallestSigma: Float = 0.2
+    /// The `sharpnessAmount` a decoder is given once Proof sharpens itself. Exactly 0 sends
+    /// Apple's decoder down a path that took about 15 ms more per full-screen render of the
+    /// sample, about half a 30 fps frame, so Apple's gets 0.001, which moved a film render at
+    /// 100% by 4 steps of 255. The `.dng` decoders sharpen at full strength at any amount above
+    /// 0, so they get 0 and are as slow: 48 ms against 16 for an exposure drag frame with the
+    /// embedded profile. Worth revisiting if a later macOS makes 0 fast (decision 0075).
+    static func decoderAmount(for decoder: CIRAWDecoderVersion) -> Double {
+        decoder.rawValue.hasSuffix(".dng") ? 0 : 0.001
+    }
 
     /// The sharpening `recipe` renders with at process version 8 or later; `nil` before, where the
     /// decoder sharpens. `camera` is the photo's default detail, and `decodeScale` the decode's

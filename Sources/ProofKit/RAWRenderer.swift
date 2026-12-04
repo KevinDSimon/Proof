@@ -1007,7 +1007,7 @@ public actor RAWRenderer {
         // With a film, without the decoder's tone curve, so the film's own shapes the tones (#435).
         var detail = recipe.detail.decoded(camera: cameraDetail)
         if decodesFlat ?? recipe.decodesFlat, detail.tone != nil { detail.tone = .flat }
-        if recipe.sharpensItself { detail.sharpness = 0 }
+        if recipe.sharpensItself { detail.sharpness = Sharpening.decoderAmount(for: filter.decoderVersion) }
         detail.apply(to: filter)
         // The lens profile corrects distortion and vignetting as the decoder reads the file.
         // A photo without one is left alone.
