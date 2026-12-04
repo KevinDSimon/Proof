@@ -280,26 +280,36 @@ struct PhoneToolTests {
         #expect(PhoneTool.looks.opensAtMediumHeight)
     }
 
-    @Test("Color's segments are groups under headings: Black & White, Profile, White Balance, then Color or the mix")
+    @Test("Color's segments are groups under headings: Black & White, Profile, White Balance, then Color")
     func colorGroups() {
         var recipe = EditRecipe()
         let basic = PhoneToolSection.basic.groups(in: recipe, range: .red)
         #expect(basic.map(\.title) == [nil, "Profile", "White Balance", "Color"])
         #expect(basic.map(\.controls) == [[.blackAndWhite], [.profile], [.whiteBalance], []])
         recipe.blackAndWhite.isOn = true
+        #expect(PhoneToolSection.basic.groups(in: recipe, range: .red).map(\.title) == [nil, "Profile", "White Balance"])
+        recipe.blackAndWhite.red = 25
         #expect(PhoneToolSection.basic.groups(in: recipe, range: .red).last?.title == "Black & White Mix")
         let selective = PhoneToolSection.selectiveColor.groups(in: recipe, range: .purple)
         #expect(selective.map(\.title) == [nil, "Purple"])
         #expect(selective.first?.controls == [.colorRanges])
     }
 
-    @Test("With Black & White on, the mix takes the place of Saturation and Vibrance")
+    @Test("With Black & White on, Saturation and Vibrance go, and only a mix of the person's own shows its sliders")
     func blackAndWhiteMix() {
         var recipe = EditRecipe()
         #expect(PhoneToolSection.basic.sliders(in: recipe, range: .red) == [.temperature, .tint, .saturation, .vibrance])
         recipe.blackAndWhite.isOn = true
-        #expect(PhoneToolSection.basic.sliders(in: recipe, range: .red) == [.temperature, .tint, .mixRed, .mixGreen, .mixBlue])
+        #expect(PhoneToolSection.basic.sliders(in: recipe, range: .red) == [.temperature, .tint])
+        recipe.chooseBlackAndWhiteFilter(.orange)
+        #expect(PhoneToolSection.basic.sliders(in: recipe, range: .red) == [.temperature, .tint])
+        recipe.film = Film(.kodakTriX400)
+        recipe.blackAndWhite.isOn = false
+        #expect(PhoneToolSection.basic.sliders(in: recipe, range: .red) == [.temperature, .tint, .saturation, .vibrance])
+        recipe.film = nil
+        recipe.blackAndWhite = BlackAndWhite(isOn: true)
         PhoneAdjustment.mixGreen.set(-40, in: &recipe)
+        #expect(PhoneToolSection.basic.sliders(in: recipe, range: .red) == [.temperature, .tint, .mixRed, .mixGreen, .mixBlue])
         #expect(recipe.blackAndWhite.green == -40)
         #expect(recipe.blackAndWhite.red == 0 && recipe.blackAndWhite.blue == 0)
     }

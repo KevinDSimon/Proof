@@ -149,6 +149,10 @@ public struct Film: Codable, Hashable, Sendable {
     /// in edits saved before filters, which render as they did. Kept but not rendered on a stock
     /// without the filter's table, such as a color stock.
     public var filter: FilmFilter?
+    /// The color, cine or slide stock that Black & White switched from, for a black-and-white stock
+    /// (decision 0079), so Color returns to it. `nil` for none, and in edits saved before it: Color
+    /// then removes the film. Never rendered.
+    public var colorStock: FilmStock?
 
     /// `version` `nil` takes the stock's current version.
     public init(_ stock: FilmStock, version: String? = nil, grain: Double? = 100, halation: Double? = 100,

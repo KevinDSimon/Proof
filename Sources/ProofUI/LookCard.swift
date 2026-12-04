@@ -4,9 +4,9 @@ import SwiftUI
 /// The Looks card, first in the Mac and iPad inspector (#443): the film simulations, shown
 /// directly. LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
 /// Strength and Remove above the films, until it is removed or a film is chosen. The controls that
-/// only mean something with the look chosen stay here: a black-and-white stock's color filter and
-/// a saved LUT's Strength. Exposure and its metering are in Basic, and the film's own grain and
-/// halation in Effects, where they are with or without a film.
+/// only mean something with the look chosen stay here: a saved LUT's Strength. Exposure and its
+/// metering are in Basic, a black-and-white stock's color filter in Basic's Color section (decision
+/// 0079), and the film's own grain and halation in Effects, where they are with or without a film.
 ///
 /// The switch shows once the photo has a film or a LUT, and compares the photo with and without it.
 /// Reset removes the film and the LUT.
@@ -43,8 +43,7 @@ struct LookCard: View {
 /// a time, so only that group's previews are made; it is left out while only one group has stocks.
 /// Choosing a stock switches the film on, so the choice shows, and takes the stock's current
 /// version; the stock already chosen keeps the version it was saved with. A stock chosen for a photo
-/// without a film, or with one still at Exposure 0, turns Auto exposure on (decision 0068). With a black-and-white stock, the
-/// color filters show below the previews (decision 0074). On iPhone the Looks sheet has a row of stocks in its place.
+/// without a film, or with one still at Exposure 0, turns Auto exposure on (decision 0068). On iPhone the Looks sheet has a row of stocks in its place.
 struct FilmPicker: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -53,7 +52,6 @@ struct FilmPicker: View {
     @FocusState private var isGridFocused: Bool
 
     var body: some View {
-        let film = library.selectedEdit?.recipe.film
         VStack(alignment: .leading, spacing: 12) {
             if FilmStock.Group.shown.count > 1 {
                 Picker("Film Group", selection: Binding(get: { group }, set: { chosenGroup = $0 })) {
@@ -72,9 +70,6 @@ struct FilmPicker: View {
                 .frame(maxWidth: .infinity)
             }
             grid
-            if film?.takesFilters == true {
-                FilmFilterPicker(library: library)
-            }
         }
         .onChange(of: library.browse.selectedPhoto) { chosenGroup = nil }
         .task(id: previewTarget) {

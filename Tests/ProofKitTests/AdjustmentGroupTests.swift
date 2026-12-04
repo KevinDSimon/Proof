@@ -187,17 +187,4 @@ struct AdjustmentGroupTests {
         tuned.diffusion = DiffusionFilter(.proMist)
         #expect(!tuned.offersBloom)
     }
-
-    @Test("Color or Black & White is offered without a film, or with one when already black and white")
-    func offeredBlackAndWhite() {
-        var recipe = EditRecipe()
-        #expect(recipe.offersBlackAndWhite)
-        recipe.film = Film(.kodakPortra400)
-        #expect(!recipe.offersBlackAndWhite)
-        recipe.blackAndWhite.isOn = true
-        #expect(recipe.offersBlackAndWhite)
-        recipe.look = Look(lut: "Teal.cube")
-        recipe.film = nil
-        #expect(recipe.offersBlackAndWhite)
-    }
 }

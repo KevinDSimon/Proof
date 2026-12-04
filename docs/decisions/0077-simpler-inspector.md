@@ -1,7 +1,7 @@
 # 0077. A simpler inspector
 
 Date: 2026-12-04
-Status: Accepted
+Status: Accepted; hiding Color or Black & White with a film is superseded by [0079](0079-one-black-and-white-control.md)
 
 ## Context
 After the Looks card (decision 0076), the inspector still showed every fine-tuning slider. Effects alone had about 13 controls without a film: Vignette's four, Grain's three, Halation's two, Diffusion's two and Bloom's two. Proof is a personal tool, and its owner asked for a cleaner interface built from the controls that matter, with the rest added back if they're missed. A More button in each card was considered and left out: Apple's guidelines say to use "no more than one disclosure button in a single view" (`disclosure-controls.md`), and six of them would add as much as they hide.

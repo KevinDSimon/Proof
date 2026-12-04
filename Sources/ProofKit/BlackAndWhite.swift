@@ -61,20 +61,12 @@ public struct BlackAndWhite: Codable, Equatable, Sendable {
 extension BlackAndWhite {
     /// Colored filters as used on black-and-white film. Each is a starting mix of the three
     /// sliders; the edit stores only the sliders, and a mix that matches a filter's reads as it.
-    /// From Yellow to Red each darkens blue skies more and lightens warm tones more; Green
-    /// lightens foliage and darkens reds and skin.
+    /// The same filters as a black-and-white stock's glass (`FilmFilter`), so the Black & White
+    /// swatches are one row with or without a film (decision 0079). From Yellow to Red each darkens
+    /// blue skies more and lightens warm tones more; Green lightens foliage and darkens reds and
+    /// skin, and Yellow-green sits between them.
     public enum Filter: String, CaseIterable, Sendable {
-        case none, yellow, orange, red, green
-
-        public var title: String {
-            switch self {
-            case .none: "No Filter"
-            case .yellow: "Yellow Filter"
-            case .orange: "Orange Filter"
-            case .red: "Red Filter"
-            case .green: "Green Filter"
-            }
-        }
+        case none, yellow, orange, red, green, yellowGreen
 
         /// Red, green and blue for the filter.
         public var mix: (red: Double, green: Double, blue: Double) {
@@ -84,7 +76,25 @@ extension BlackAndWhite {
             case .orange: (45, 0, -15)
             case .red: (80, -20, -30)
             case .green: (-30, 30, -20)
+            case .yellowGreen: (-10, 15, -15)
             }
+        }
+
+        /// The stock's glass of the same color, `nil` for none.
+        public var filmFilter: FilmFilter? {
+            switch self {
+            case .none: nil
+            case .yellow: .yellow
+            case .orange: .orange
+            case .red: .red
+            case .green: .green
+            case .yellowGreen: .yellowGreen
+            }
+        }
+
+        /// The mix for `filmFilter`'s color; none for `nil` or a filter this version doesn't know.
+        public init(_ filmFilter: FilmFilter?) {
+            self = Self.allCases.first { $0.filmFilter == filmFilter } ?? .none
         }
     }
 

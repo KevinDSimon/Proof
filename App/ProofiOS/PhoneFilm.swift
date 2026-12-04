@@ -3,8 +3,8 @@ import ProofUI
 import SwiftUI
 
 /// The Looks sheet, where editing on iPhone starts (decision 0067, #454), as the Mac's Looks card:
-/// the stocks as previews of the photo, with a black-and-white stock its color filters (decision
-/// 0074). LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
+/// the stocks as previews of the photo. A black-and-white stock's color filters are in the Color
+/// sheet (decision 0079). LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
 /// Remove and Strength above the stocks. Exposure is under Light, Temperature under Color and the
 /// film's grain under Finish, each in one place as on the Mac.
 struct PhoneLookControls: View {
@@ -19,9 +19,6 @@ struct PhoneLookControls: View {
                 SavedLUTControls(library: library)
             }
             PhoneFilmStrip(library: library, renderer: renderer)
-            if recipe?.film?.takesFilters == true {
-                FilmFilterPicker(library: library)
-            }
         }
     }
 }

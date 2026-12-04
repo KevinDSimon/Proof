@@ -1,11 +1,13 @@
 import ProofKit
 import SwiftUI
 
-/// The color filters for a black-and-white stock (decision 0074): None and each filter as a named
-/// swatch of the glass's own color, as Negs shows them, with a line on what the chosen one does.
-/// The chosen swatch has the filmstrip's outline. The Film card shows it on the Mac and the
-/// Film sheet on iPhone, only while the film is a black-and-white stock.
-public struct FilmFilterPicker: View {
+/// The Black & White filters (decision 0079): None and each filter as a named swatch of the glass's
+/// own color, as Negs shows them, with a line on what the chosen one does. The same row sets a
+/// black-and-white stock's glass (decision 0074) or, without one, the black-and-white mix. The
+/// chosen swatch has the filmstrip's outline; none is marked for a mix of the person's own. The
+/// Basic card's Color section shows it on the Mac and the Color sheet on iPhone, while the switch
+/// reads Black & White.
+public struct BlackAndWhiteFilterPicker: View {
     let library: Library
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -22,7 +24,7 @@ public struct FilmFilterPicker: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Filter")
-            Text(chosen?.summary ?? "The film sees each color as its own sensitivity does.")
+            Text(summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -31,7 +33,7 @@ public struct FilmFilterPicker: View {
     }
 
     private func swatch(_ filter: FilmFilter?) -> some View {
-        let isSelected = filter == chosen
+        let isSelected = !isCustom && filter == chosen
         let name = filter?.name ?? "None"
         return Button { choose(filter) } label: {
             VStack(spacing: 4) {
@@ -67,10 +69,18 @@ public struct FilmFilterPicker: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var chosen: FilmFilter? { library.selectedEdit?.recipe.film?.filter }
+    private var chosen: FilmFilter? { library.selectedEdit?.recipe.blackAndWhiteFilter }
+    private var isCustom: Bool { library.selectedEdit?.recipe.hasCustomBlackAndWhiteMix ?? false }
+
+    private var summary: String {
+        if isCustom { return "A mix of your own. Choose a filter to replace it." }
+        if let chosen { return chosen.summary }
+        return library.selectedEdit?.recipe.film?.takesFilters == true
+            ? "The film sees each color as its own sensitivity does."
+            : "Each color becomes the gray of its own brightness."
+    }
 
     private func choose(_ filter: FilmFilter?) {
-        guard filter != chosen else { return }
-        library.changeEdit(label: "Filter") { $0.film?.filter = filter }
+        library.chooseBlackAndWhiteFilter(filter)
     }
 }

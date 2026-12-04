@@ -1,7 +1,7 @@
 # 0027. Black and white as a Treatment with red, green and blue filters
 
 Date: 2026-11-11
-Status: Accepted
+Status: Accepted; the filter menu and mix sliders are superseded by [0079](0079-one-black-and-white-control.md)
 
 ## Context
 Issue #100 asks for black-and-white conversion. One approach mixes gray from eight color ranges, with one luminance slider per range. Another uses a film-filter model: each gray value is a weighted blend of the photo's red, green and blue channels, the way a colored filter on black-and-white film lightens its own color and darkens the others. Selective Color (decision 0026) already changes the brightness of each of eight ranges. The choice between color and black and white can be a Treatment control rather than a separate panel.

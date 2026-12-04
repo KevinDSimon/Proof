@@ -2,22 +2,27 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// The Black & White switch at the top of the iPhone Color sheet's Basic segment (#302). It comes
-/// first because it changes what the sliders below it do: the red, green and blue mix takes the
-/// place of Saturation and Vibrance.
+/// The Black & White switch at the top of the iPhone Color sheet (#302), with the filter swatches
+/// under it while on, as in the Mac's Color section (decision 0079). It comes first because it
+/// changes what the controls below it do. With a color stock it switches to the black-and-white
+/// stock closest in speed, and back.
 struct PhoneBlackAndWhiteRow: View {
     let library: Library
+    let renderer: RAWRenderer?
 
     var body: some View {
-        Toggle("Black & White", isOn: Binding(
-            get: { library.selectedEdit?.recipe.blackAndWhite.isOn ?? false },
-            set: { isOn in
-                // The sheet has no card switches, so this turns Basic on, as a slider does.
-                if !library.isOn(.basic) { library.setOn(.basic, true) }
-                library.changeEdit { $0.blackAndWhite.isOn = isOn }
-            }))
-            // Switches are one of the small marks of state the highlight is for (decision 0041).
-            .tint(.highlight)
+        let isOn = library.selectedEdit?.recipe.isBlackAndWhite ?? false
+        VStack(alignment: .leading, spacing: 14) {
+            // The sheet has no card switches; this turns on the film or Basic, as a slider does.
+            Toggle("Black & White", isOn: Binding(
+                get: { isOn },
+                set: { library.setBlackAndWhite($0, with: renderer) }))
+                // Switches are one of the small marks of state the highlight is for (decision 0041).
+                .tint(.highlight)
+            if isOn {
+                BlackAndWhiteFilterPicker(library: library)
+            }
+        }
     }
 }
 
