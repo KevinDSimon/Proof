@@ -173,44 +173,75 @@ struct ExposureSlider: View {
     }
 }
 
-/// How Auto metered Exposure, below it in Basic while Auto's value stands (decision 0068, #445):
-/// Basic's Auto meters with a film chosen, and the menu meters again another way. Moving Exposure
-/// keeps the value moved to and hides the menu. When Camera can't match the photo, a line below the
-/// menu says why (decision 0072). On iPhone it is under Exposure in Light (#454).
-public struct MeteringMenu: View {
+/// Auto, on Basic's Tone row and in the iPhone's Light sheet (#458). With a film chosen and on, it is
+/// a menu of the metering patterns: choosing one meters Exposure that way (decision 0068), and the
+/// pattern Auto's Exposure was metered with is checked while that Exposure stands. Without a film it
+/// is a button that sets the six Tone sliders, since the patterns only meter Exposure for a film.
+public struct AutoMenu<Label: View>: View {
     let library: Library
     let renderer: RAWRenderer?
+    let label: Label
 
-    public init(library: Library, renderer: RAWRenderer?) {
+    public init(library: Library, renderer: RAWRenderer?, @ViewBuilder label: () -> Label) {
         self.library = library
         self.renderer = renderer
+        self.label = label()
     }
 
     public var body: some View {
-        if let metering = library.selectedEdit?.recipe.basic.metering {
-            HStack {
-                PopUpMenu(title: metering.title, items: Metering.allCases.map { choice in
-                    .action(choice.title, isChecked: choice == metering) {
-                        guard let renderer, choice != metering else { return }
-                        library.chooseMetering(choice, with: renderer)
+        Group {
+            if library.selectedEdit?.recipe.film != nil && library.isOn(.film) {
+                Menu {
+                    ForEach(Metering.allCases, id: \.self) { metering in
+                        // A toggle, so the pattern standing has the system's checkmark.
+                        Toggle(isOn: Binding(get: { library.selectedEdit?.recipe.basic.metering == metering },
+                                             set: { _ in meter(metering) })) {
+                            Text(metering.title)
+                            Text(metering.summary)
+                        }
                     }
-                })
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Metering")
-                .help(metering.summary)
-                .disabled(renderer == nil || library.isAutoAdjusting)
-                if library.isMetering {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Metering")
+                } label: {
+                    label
+                }
+            } else {
+                Button {
+                    guard let renderer else { return }
+                    switchBasicOn()
+                    Task { await library.autoTone(with: renderer) }
+                } label: {
+                    label
                 }
             }
-            if let refusal = library.cameraMatchRefusal {
-                Text(refusal.message)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        }
+        .disabled(renderer == nil || library.selectedEdit == nil || library.isAutoAdjusting)
+    }
+
+    private func meter(_ metering: Metering) {
+        guard let renderer else { return }
+        switchBasicOn()
+        library.chooseMetering(metering, with: renderer)
+    }
+
+    /// Auto shows its result, as a slider does: the iPhone's sheet has no card switches.
+    private func switchBasicOn() {
+        if !library.isOn(.basic) { library.setOn(.basic, true) }
+    }
+}
+
+/// Why Camera couldn't match the photo, under Exposure (decision 0072).
+public struct CameraMatchNote: View {
+    let library: Library
+
+    public init(library: Library) {
+        self.library = library
+    }
+
+    public var body: some View {
+        if let refusal = library.cameraMatchRefusal {
+            Text(refusal.message)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

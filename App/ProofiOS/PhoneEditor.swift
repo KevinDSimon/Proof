@@ -385,13 +385,10 @@ private struct ToolSheet: View {
                 }
                 if tool.hasAuto {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Auto", systemImage: "wand.and.sparkles") {
-                            guard let renderer else { return }
-                            // The sheet has no card switches, so Auto turns Basic on, as a slider does.
-                            if !library.isOn(.basic) { library.setOn(.basic, true) }
-                            Task { await library.autoTone(with: renderer) }
+                        // With a film, a menu of the metering patterns, as on the Mac (#458).
+                        AutoMenu(library: library, renderer: renderer) {
+                            Label("Auto", systemImage: "wand.and.sparkles")
                         }
-                        .disabled(renderer == nil || library.selectedEdit == nil || library.isAutoAdjusting)
                         .accessibilityLabel("Auto Tone")
                         .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
                                            ? "Sets Exposure for the film"
