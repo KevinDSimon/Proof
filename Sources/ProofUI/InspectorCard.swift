@@ -27,6 +27,9 @@ public struct InspectorCard<Content: View>: View {
 
     var title: String?
     var isOn: Binding<Bool>?
+    /// Whether the switch shows. A hidden switch keeps its place, so Reset and the title don't
+    /// move when it comes and goes (#450).
+    var showsSwitch = true
     var canReset = false
     var reset: (() -> Void)?
     @ViewBuilder var content: () -> Content
@@ -37,10 +40,11 @@ public struct InspectorCard<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    public init(title: String? = nil, isOn: Binding<Bool>? = nil, canReset: Bool = false, reset: (() -> Void)? = nil,
-                @ViewBuilder content: @escaping () -> Content) {
+    public init(title: String? = nil, isOn: Binding<Bool>? = nil, showsSwitch: Bool = true, canReset: Bool = false,
+                reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.isOn = isOn
+        self.showsSwitch = showsSwitch
         self.canReset = canReset
         self.reset = reset
         self.content = content
@@ -158,6 +162,9 @@ public struct InspectorCard<Content: View>: View {
                 .labelsHidden()
                 .help(isOn.wrappedValue ? "Turn off to see the photo without these adjustments" : "Turn on")
                 .accessibilityLabel(title)
+                .opacity(showsSwitch ? 1 : 0)
+                .disabled(!showsSwitch)
+                .accessibilityHidden(!showsSwitch)
         }
     }
 
@@ -212,6 +219,12 @@ public extension Library {
     /// A card's switch for `group`.
     func isOnBinding(_ group: AdjustmentGroup) -> Binding<Bool> {
         Binding(get: { self.isOn(group) }, set: { self.setOn(group, $0) })
+    }
+
+    /// Whether the card of `groups` shows its switch: while any of them has changes or is off.
+    func showsSwitch(_ groups: AdjustmentGroup...) -> Bool {
+        guard let recipe = selectedEdit?.recipe else { return false }
+        return groups.contains { recipe.showsSwitch(for: $0) }
     }
 }
 

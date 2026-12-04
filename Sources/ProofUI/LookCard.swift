@@ -23,7 +23,10 @@ struct LookCard: View {
         case .simulations: recipe?.film == nil ? nil : .film
         case .luts: recipe?.look == nil ? nil : .look
         }
-        InspectorCard(title: "Looks", isOn: group.map { library.isOnBinding($0) },
+        // With nothing chosen the switch is hidden but keeps its place, so it doesn't move Reset
+        // when a look is chosen (#450).
+        InspectorCard(title: "Looks", isOn: group.map { library.isOnBinding($0) } ?? .constant(true),
+                      showsSwitch: group != nil,
                       canReset: recipe?.film != nil || recipe?.look != nil,
                       reset: {
                           library.changeEdit(label: "Reset Looks") {

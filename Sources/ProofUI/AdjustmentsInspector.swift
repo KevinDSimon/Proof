@@ -88,7 +88,7 @@ public struct AdjustmentsInspector: View {
 
     /// Every card below the Looks card.
     @ViewBuilder private var adjustmentCards: some View {
-        InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance),
+        InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance), showsSwitch: library.showsSwitch(.whiteBalance),
                       canReset: basic.whiteBalance != .asShot,
                       reset: { library.changeEdit { $0.basic.resetWhiteBalance() } }) {
             // The eyedropper after the pop-up; Custom is listed only while it is chosen.
@@ -134,7 +134,7 @@ public struct AdjustmentsInspector: View {
         }
         // White balance can't be shown until the camera's has been read from the photo.
         .disabled(library.selectedEdit?.asShot == nil)
-        InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic),
+        InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic), showsSwitch: library.showsSwitch(.basic),
                       canReset: basic.exposure != 0 || basic.contrast != 0 || basic.texture != 0
                           || basic.clarity != 0 || basic.dehaze != 0 || basic.highlights != 0 || basic.shadows != 0
                           || basic.whites != 0 || basic.blacks != 0,
@@ -284,7 +284,7 @@ public struct AdjustmentsInspector: View {
             }
         }
         .disabled(library.selectedEdit == nil)
-        InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve),
+        InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve), showsSwitch: library.showsSwitch(.curve),
                       canReset: !(library.selectedEdit?.recipe.curve.isIdentity ?? true),
                       reset: { library.changeEdit { $0.curve = ToneCurve() } }) {
             CurveEditor(library: library)
@@ -342,7 +342,7 @@ public struct AdjustmentsInspector: View {
         let detail = library.selectedEdit?.recipe.detail ?? DetailAdjustments()
         let shown = shownDetail
         let sharpensItself = library.selectedEdit?.recipe.sharpensItself ?? true
-        return InspectorCard(title: "Detail", isOn: library.isOnBinding(.detail), canReset: !detail.isNeutral,
+        return InspectorCard(title: "Detail", isOn: library.isOnBinding(.detail), showsSwitch: library.showsSwitch(.detail), canReset: !detail.isNeutral,
                              reset: { library.changeEdit { $0.detail = DetailAdjustments() } }) {
             // Grouped as in Lightroom's Detail panel, so Detail reads as part of noise reduction
             // rather than as the card's own control.
@@ -438,7 +438,7 @@ public struct AdjustmentsInspector: View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
         let isOn = Binding(get: { library.isOn(.lens) && library.isOn(.transform) },
                            set: { library.setOn([.lens, .transform], $0) })
-        return InspectorCard(title: "Lens & Transform", isOn: isOn,
+        return InspectorCard(title: "Lens & Transform", isOn: isOn, showsSwitch: library.showsSwitch(.lens, .transform),
                              canReset: !recipe.lens.isNeutral || !recipe.transform.isNeutral || !recipe.transform.guides.isEmpty,
                              reset: {
                                  library.isDrawingGuides = false
@@ -683,7 +683,7 @@ public struct AdjustmentsInspector: View {
         // The film's grain and halation amounts reset with the card that shows them (#443).
         let film = recipe.film
         let filmAmountsChanged = film.map { ($0.grain ?? 100) != 100 || ($0.halation ?? 100) != 100 } ?? false
-        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects),
+        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects), showsSwitch: library.showsSwitch(.effects),
                              canReset: !recipe.hasNoEffects || filmAmountsChanged,
                              reset: {
                                  library.changeEdit(label: "Reset Effects") {
