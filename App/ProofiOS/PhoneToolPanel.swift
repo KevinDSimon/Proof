@@ -2,10 +2,10 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// The heights of the iPhone editor's tool panel (#475): the tab bar alone, the tool's first
-/// controls, or about half the screen.
+/// The heights of the iPhone editor's tool panel (#475): the tool's first controls, or about half
+/// the screen. It never lowers to the tab bar alone, so a tool's controls are always in reach.
 enum PhonePanelHeight: CaseIterable {
-    case collapsed, compact, medium
+    case compact, medium
 }
 
 /// The iPhone editor's tools (#475), laid out as Find My's sheet is: Looks, Light, Color and Finish
@@ -25,7 +25,7 @@ struct PhoneToolPanel: View {
     let openEyedropper: () -> Void
 
     /// The tab bar's height, with the home indicator's space below it, as the tabs' content reports
-    /// it. Kept at its largest, since content the collapsed panel hides may report less.
+    /// it. Kept at its largest, since it can read less while the tab is changing.
     @State private var tabBarInset: CGFloat?
     /// How far the panel has been dragged, upward positive.
     @GestureState private var dragDistance: CGFloat = 0
@@ -41,7 +41,6 @@ struct PhoneToolPanel: View {
                     Tab(tool.title, systemImage: tool.systemImage, value: tool) {
                         PhoneToolContent(library: library, renderer: renderer, tool: tool,
                                          section: section(of: tool), range: $range,
-                                         isHidden: height == .collapsed && dragDistance == 0,
                                          dragToResize: drag,
                                          openEyedropper: openEyedropper)
                             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
@@ -68,13 +67,8 @@ struct PhoneToolPanel: View {
         }
     }
 
-    /// A tab chosen while the panel is down raises it, as it does when the shown tab is chosen
-    /// again, so its controls show.
     private var selection: Binding<PhoneTool> {
-        Binding(get: { tool }, set: { chosen in
-            if height == .collapsed { height = .compact }
-            tool = chosen
-        })
+        Binding(get: { tool }, set: { tool = $0 })
     }
 
     private func section(of tool: PhoneTool) -> Binding<PhoneToolSection?> {
@@ -91,7 +85,7 @@ struct PhoneToolPanel: View {
             .gesture(drag)
             .accessibilityElement()
             .accessibilityLabel("Tool Panel")
-            .accessibilityValue(height == .collapsed ? "Minimized" : height == .compact ? "Small" : "Half")
+            .accessibilityValue(height == .compact ? "Small" : "Half")
             .accessibilityHint("Swipe up or down to resize")
             .accessibilityAdjustableAction { direction in
                 let all = PhonePanelHeight.allCases
@@ -116,16 +110,15 @@ struct PhoneToolPanel: View {
 
     private var shownHeight: CGFloat {
         let resting = points(for: height)
-        return min(max(resting + dragDistance, points(for: .collapsed)), points(for: .medium))
+        return min(max(resting + dragDistance, points(for: .compact)), points(for: .medium))
     }
 
     private func points(for height: PhonePanelHeight) -> CGFloat {
         // Close to the tab bar's own height until the tabs first report it.
-        let collapsed = Self.grabberHeight + (tabBarInset ?? 90)
+        let tabBar = Self.grabberHeight + (tabBarInset ?? 90)
         // Never more than half the space, so the photo keeps the rest at the largest text sizes.
-        let compact = collapsed + min(compactContent, availableHeight / 2 - collapsed)
+        let compact = tabBar + min(compactContent, availableHeight / 2 - tabBar)
         switch height {
-        case .collapsed: return collapsed
         case .compact: return compact
         case .medium: return max(compact, availableHeight * 0.58)
         }
@@ -147,8 +140,6 @@ private struct PhoneToolContent<Drag: Gesture>: View {
     @Binding var section: PhoneToolSection?
     /// The color range Selective Color shows.
     @Binding var range: ColorRange
-    /// Whether the panel is down to its tab bar, which covers these controls.
-    let isHidden: Bool
     let dragToResize: Drag
     let openEyedropper: () -> Void
 
@@ -190,9 +181,6 @@ private struct PhoneToolContent<Drag: Gesture>: View {
                 }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .opacity(isHidden ? 0 : 1)
-        .allowsHitTesting(!isHidden)
-        .accessibilityHidden(isHidden)
         .background(Color.toolPanel)
         // iOS draws buttons and menus in the accent color, the highlight, which is for small marks
         // of state only (decision 0041).
