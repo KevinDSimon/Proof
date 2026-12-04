@@ -2044,9 +2044,10 @@ public final class Library {
 
     /// Chooses `stock` as the selected photo's film, or no film for `nil`, taking the stock's
     /// current version; the stock already chosen keeps the version it was saved with.
-    /// Choosing a stock switches the film on, so the choice shows. A stock chosen for a photo
-    /// whose Exposure is still 0 with Auto off turns Auto exposure on, Center-weighted, so the
-    /// photo's middle tones reach the film at middle gray (decision 0068, #437). The metered value lands
+    /// Choosing a stock switches the film on, so the choice shows. A stock chosen with Auto
+    /// off turns Auto exposure on, Center-weighted, for a photo without a film whatever its
+    /// Exposure, or with a film still at Exposure 0, so the photo's middle tones reach the film at
+    /// middle gray (decision 0068, #437, #447). The metered value lands
     /// on the Exposure slider, in the same Undo step however long metering takes. With Auto on
     /// Camera, another stock is matched to the camera's preview again (decision 0072).
     public func chooseFilm(_ stock: FilmStock?, with renderer: RAWRenderer?) {
