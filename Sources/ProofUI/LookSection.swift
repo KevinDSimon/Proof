@@ -6,13 +6,21 @@ import UniformTypeIdentifiers
 /// folders, and the shown folder's LUTs as a grid of small previews of the photo through each.
 /// The arrow keys move through the grid, choosing as they go. The pop-up also adds `.cube` files
 /// and folders, from an Open panel on the Mac and the Files picker on iPad and iPhone, and on the
-/// Mac opens the library in the Finder; files can be dropped on the grid too. On iPad and iPhone,
-/// where Files doesn't show the library, a tile's touch-and-hold menu and the pop-up rename and
-/// remove looks and folders instead. Reset removes the look, so there is no None row. The iPhone's Looks sheet shows the same controls without the
+/// Mac opens the library in the Finder and on iPad in Files; files can be dropped on the grid too.
+/// On iPad a tile's touch-and-hold menu and the pop-up also rename and remove looks and folders. Reset removes the look, so there is no None row. The iPhone's Looks sheet shows the same controls without the
 /// card, since the sheet has the title and no switch (decision 0054).
+///
+/// In `.rows`, the iPhone's layout (#457), there is no pop-up: each folder is a row under its name
+/// that scrolls sideways, as the stocks are in rows by group, and Strength shows below the rows once
+/// a look is chosen. The sheet's "•••" menu (`LooksMenu`) adds looks and opens the library in
+/// Files, where looks and folders are renamed and removed.
 public struct LookSection: View {
+    /// A pop-up of folders over a grid, in the Mac and iPad inspector, or a row for each folder.
+    public enum Layout: Sendable { case grid, rows }
+
     let library: Library
     let isCard: Bool
+    let layout: Layout
     @State private var isImporting = false
     /// The look or folder being renamed or about to be removed, and the name typed for it.
     @State private var renaming: LibraryItem?
@@ -23,9 +31,10 @@ public struct LookSection: View {
 
     private static let cubeType = UTType(filenameExtension: LUTLibrary.fileExtension, conformingTo: .data) ?? .data
 
-    public init(library: Library, isCard: Bool = true) {
+    public init(library: Library, isCard: Bool = true, layout: Layout = .grid) {
         self.library = library
         self.isCard = isCard
+        self.layout = layout
     }
 
     public var body: some View {
@@ -75,28 +84,64 @@ public struct LookSection: View {
                 importItems(urls)
                 return true
             }
+        } else if layout == .rows {
+            missingLookNote
+            ForEach(rowFolders, id: \.self) { folder in
+                PreviewRow(Self.rowTitle(folder), selection: look?.lut) {
+                    ForEach(LUTLibrary.names(looks.names, in: folder), id: \.self) { path in
+                        rowTile(path)
+                    }
+                }
+            }
+            if look != nil { strengthSlider }
         } else {
             // First, so choosing a look or another folder never moves it.
-            AdjustmentSlider(
-                title: "Strength",
-                value: Binding(get: { (look?.strength ?? 1) * 100 },
-                               set: { value in
-                                   // The iPhone's sheet has no switch, so a switched-off look comes back on.
-                                   if !library.isOn(.look) { library.setOn(.look, true) }
-                                   library.changeEdit { $0.look?.strength = value / 100 }
-                               }),
-                range: 0...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                unit: "percent",
-                reset: { library.changeEdit { $0.look?.strength = 1 } },
-                isAdjusting: { library.isAdjusting = $0 })
-                .disabled(look == nil)
-            if let look, !looks.names.contains(look.lut) {
-                Text("“\(Self.title(of: look.lut))” isn’t in the LUT library, so the photo is shown without it.")
-                    .foregroundStyle(.secondary)
-            }
+            strengthSlider
+            missingLookNote
             folderMenu
             grid
         }
+    }
+
+    private var strengthSlider: some View {
+        AdjustmentSlider(
+            title: "Strength",
+            value: Binding(get: { (look?.strength ?? 1) * 100 },
+                           set: { value in
+                               // The iPhone's sheet has no switch, so a switched-off look comes back on.
+                               if !library.isOn(.look) { library.setOn(.look, true) }
+                               library.changeEdit { $0.look?.strength = value / 100 }
+                           }),
+            range: 0...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+            unit: "percent",
+            reset: { library.changeEdit { $0.look?.strength = 1 } },
+            isAdjusting: { library.isAdjusting = $0 })
+            .disabled(look == nil)
+    }
+
+    @ViewBuilder private var missingLookNote: some View {
+        if let look, !looks.names.contains(look.lut) {
+            Text("“\(Self.title(of: look.lut))” isn’t in the LUT library, so the photo is shown without it.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The folders that hold looks, in the library's order, with Ungrouped last.
+    private var rowFolders: [String] {
+        let folders = looks.folders
+        return folders.filter { !$0.isEmpty } + (folders.contains("") ? [""] : [])
+    }
+
+    /// A row's heading: the folder's path, so a nested folder reads "Film / Warm".
+    private static func rowTitle(_ folder: String) -> String {
+        folder.isEmpty ? "Ungrouped" : folder.split(separator: "/").joined(separator: " / ")
+    }
+
+    private func rowTile(_ path: String) -> some View {
+        RowTile(title: Self.title(of: path), image: looks.previews[path], isSelected: look?.lut == path) {
+            choose(path)
+        }
+            .id(path)
     }
 
     /// The folder pop-up, titled with the chosen look, or with the shown folder when no look in
@@ -107,14 +152,15 @@ public struct LookSection: View {
         .accessibilityLabel("Looks folder")
     }
 
-    /// The library's own files are only in the Finder: on iPad and iPhone they're in Proof's
-    /// container, which Files doesn't show.
+    /// The library opens in the Finder on the Mac and in Files on iPad, where it is in Proof's
+    /// Documents (#457).
     private var libraryItems: [PopUpMenu.Item] {
         #if os(macOS)
         [.action("Add Looks…") { isImporting = true },
          .action("Reveal in Finder") { looks.revealInFinder() }]
         #else
-        var items: [PopUpMenu.Item] = [.action("Add Looks…") { isImporting = true }]
+        var items: [PopUpMenu.Item] = [.action("Add Looks…") { isImporting = true },
+                                       .action("Show in Files") { looks.revealInFinder() }]
         if !looks.shownFolder.isEmpty {
             let folder = LibraryItem(path: looks.shownFolder, isFolder: true)
             items += [.separator,
@@ -315,5 +361,27 @@ public struct LookSection: View {
     /// A LUT's name as shown: the last part of its path, without `.cube`.
     private nonisolated static func title(of path: String) -> String {
         ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
+}
+
+/// The iPhone Looks sheet's "•••" menu, in its top bar beside Close on both halves (#457): Add
+/// Looks, from the Files picker, and Show in Files, which opens the library, where looks and
+/// folders are renamed and removed.
+public struct LooksMenu: View {
+    let library: Library
+    let addLooks: () -> Void
+
+    public init(library: Library, addLooks: @escaping () -> Void) {
+        self.library = library
+        self.addLooks = addLooks
+    }
+
+    public var body: some View {
+        Menu {
+            Button("Add Looks…", systemImage: "plus", action: addLooks)
+            Button("Show in Files", systemImage: "folder") { library.looks.revealInFinder() }
+        } label: {
+            Label("Looks Actions", systemImage: "ellipsis")
+        }
     }
 }

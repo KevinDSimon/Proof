@@ -318,4 +318,23 @@ struct LUTLibraryTests {
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Outside.cube").path))
     }
 
+
+    @Test("Moving the library keeps its LUTs and folders, and leaves both alone when the new place already has one")
+    func movesLibrary() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appendingPathComponent("Support/Proof/LUTs")
+        let new = root.appendingPathComponent("Documents/LUTs")
+        try FileManager.default.createDirectory(at: old.appendingPathComponent("Film"), withIntermediateDirectories: true)
+        try Data("LUT_3D_SIZE 2".utf8).write(to: old.appendingPathComponent("Film/Warm.cube"))
+        LUTLibrary.moveLibrary(from: old, to: new)
+        #expect(FileManager.default.fileExists(atPath: new.appendingPathComponent("Film/Warm.cube").path))
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        // Both present: nothing moves or is deleted.
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("LUT_3D_SIZE 2".utf8).write(to: old.appendingPathComponent("Cool.cube"))
+        LUTLibrary.moveLibrary(from: old, to: new)
+        #expect(FileManager.default.fileExists(atPath: old.appendingPathComponent("Cool.cube").path))
+        #expect(!FileManager.default.fileExists(atPath: new.appendingPathComponent("Cool.cube").path))
+    }
 }

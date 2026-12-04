@@ -10,8 +10,9 @@ import SwiftUI
 struct PhoneLookControls: View {
     let library: Library
     let renderer: RAWRenderer?
-    /// The half shown, chosen for each photo when its edit is read; `nil` until then.
-    @State private var source: LookSource?
+    /// The half shown, chosen for each photo when its edit is read; `nil` until then. The sheet
+    /// keeps it, so adding looks from its "•••" menu can show them.
+    @Binding var source: LookSource?
 
     var body: some View {
         let shown = source ?? .simulations
@@ -28,7 +29,7 @@ struct PhoneLookControls: View {
                     FilmFilterPicker(library: library)
                 }
             case .luts:
-                LookSection(library: library, isCard: false)
+                LookSection(library: library, isCard: false, layout: .rows)
             }
         }
         // Chosen once the photo's edit is read, so choosing a LUT or a stock doesn't switch halves.
@@ -43,28 +44,24 @@ struct PhoneLookControls: View {
     }
 }
 
-/// None and each stock as a small preview of the photo, in a row that scrolls sideways. The
-/// chosen one has the filmstrip's outline.
+/// A row of stocks for each group, Color, Cine, Slide and Black & White, under its heading and
+/// scrolling sideways, as the LUTs are in rows by folder (#457). None comes first in the first row.
 private struct PhoneFilmStrip: View {
     let library: Library
     let renderer: RAWRenderer?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 4) {
-                    ForEach([nil] + FilmStock.all.map(Optional.some), id: \.self) { stock in
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(FilmStock.Group.shown, id: \.self) { group in
+                PreviewRow(group.title, selection: chosen) {
+                    if group == FilmStock.Group.shown.first {
+                        tile(nil)
+                    }
+                    ForEach(group.stocks, id: \.self) { stock in
                         tile(stock)
-                            .id(stock)
                     }
                 }
             }
-            .scrollIndicators(.hidden)
-            // To the sheet's edges, so the row reads as one that scrolls.
-            .contentMargins(.horizontal, 16, for: .scrollContent)
-            .padding(.horizontal, -20)
-            .onAppear { proxy.scrollTo(chosen, anchor: .center) }
         }
         .task(id: previewTarget) {
             guard let previewTarget else { return }
@@ -73,46 +70,10 @@ private struct PhoneFilmStrip: View {
     }
 
     private func tile(_ stock: FilmStock?) -> some View {
-        let isSelected = stock == chosen
-        let name = stock?.name ?? "None"
-        return VStack(spacing: 4) {
-            preview(of: stock)
-            Text(name)
-                .font(.caption)
-                .foregroundStyle(isSelected ? .primary : .secondary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2, reservesSpace: true)
-                // Shrinks a little rather than cut "Kodak Ultramax 400" or "Kodak Vision3 250D".
-                .minimumScaleFactor(0.8)
-                .multilineTextAlignment(.center)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .frame(width: Self.tileWidth)
-        }
-        .selectionOutline(isSelected, padding: 4)
-        .contentShape(Rectangle())
-        .onTapGesture { choose(stock) }
-        .accessibilityElement()
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { choose(stock) }
+        RowTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
+                isSelected: stock == chosen, titleLines: 2) { choose(stock) }
+            .id(stock)
     }
-
-    private func preview(of stock: FilmStock?) -> some View {
-        Group {
-            if let image = library.filmPreviews.images[stock] {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Rectangle().fill(.quaternary)
-            }
-        }
-        // Square, so photos of either orientation make an even row.
-        .frame(width: Self.tileWidth, height: Self.tileWidth)
-        .clipShape(.rect(cornerRadius: SelectionOutline.photoCornerRadius))
-    }
-
-    /// Wide enough to judge a film at a glance; four and a bit fit across, so the row shows it scrolls.
-    private static let tileWidth: CGFloat = 76
 
     private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }
 

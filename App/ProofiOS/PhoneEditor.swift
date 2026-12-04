@@ -1,6 +1,7 @@
 import ProofKit
 import ProofUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Edit on iPhone (decisions 0054 and 0067): the photo with Looks, Fine-tune and Crop in the bottom
 /// toolbar. It opens on the Looks sheet, where most photos are done. Fine-tune is a menu of Light,
@@ -80,7 +81,7 @@ struct PhoneEditor: View {
                 // Opaque rather than glass. The tool sheets are a step lighter than the canvas; the
                 // touch tools' panels keep the iPad inspector's colors, cards on the canvas gray.
                 .presentationBackground(isInTool ? Color.interfaceBackground : Color.toolPanel)
-                .presentationDetents(tool == .looks ? [.looksCompact, .medium] : sheetHeights, selection: $sheetHeight)
+                .presentationDetents(sheetHeights, selection: $sheetHeight)
                 .presentationBackgroundInteraction(.enabled)
                 .presentationContentInteraction(.scrolls)
                 // The touch tools' controls are only here, so their sheet stays up until Done.
@@ -315,9 +316,9 @@ struct PhoneEditor: View {
 
     private func open(_ tool: PhoneTool) {
         if tool.hasSheet {
-            // Color and Finish open taller, since their segments and top rows leave no room for
-            // a slider at the compact height.
-            sheetHeight = tool == .looks ? .looksCompact : tool.opensAtMediumHeight ? .medium : .toolCompact
+            // Looks, Color and Finish open taller: Looks for its rows, the others since their
+            // segments and top rows leave no room for a slider at the compact height.
+            sheetHeight = tool.opensAtMediumHeight ? .medium : .toolCompact
             // Each tool starts at its first segment.
             section = tool.sections.first
             range = .red
@@ -344,13 +345,15 @@ private struct ToolSheet: View {
     @Binding var range: ColorRange
     let close: () -> Void
     let openEyedropper: () -> Void
+    @State private var lookSource: LookSource?
+    @State private var isAddingLooks = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 Group {
                     if tool == .looks {
-                        PhoneLookControls(library: library, renderer: renderer)
+                        PhoneLookControls(library: library, renderer: renderer, source: $lookSource)
                     } else if let section {
                         VStack(alignment: .leading, spacing: 14) {
                             Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
@@ -396,6 +399,12 @@ private struct ToolSheet: View {
                     }
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
+                if tool == .looks {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        LooksMenu(library: library) { isAddingLooks = true }
+                    }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .close, action: close)
                 }
@@ -404,7 +413,21 @@ private struct ToolSheet: View {
         // iOS draws buttons and menus in the accent color, the highlight, which is for small
         // marks of state only (decision 0041).
         .tint(.white)
+        .fileImporter(isPresented: $isAddingLooks, allowedContentTypes: [Self.cubeType, .folder],
+                      allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                Task {
+                    if let message = await library.looks.importItems(urls) { library.errorMessage = message }
+                    // Shows what was added, from either half.
+                    lookSource = .luts
+                }
+            case .failure(let error): library.errorMessage = error.localizedDescription
+            }
+        }
     }
+
+    private static let cubeType = UTType(filenameExtension: LUTLibrary.fileExtension, conformingTo: .data) ?? .data
 
     /// The segment's groups: a heading in the headline style over its controls and sliders, and a
     /// line between groups, so what belongs together shows without indenting sliders.
@@ -484,14 +507,3 @@ private struct ToolCompactDetent: CustomPresentationDetent {
     }
 }
 
-private extension PresentationDetent {
-    /// The Looks sheet's compact height: its title, Simulations or LUTs, and the row of stocks, so
-    /// a film is chosen without raising the sheet.
-    static let looksCompact = PresentationDetent.custom(LooksCompactDetent.self)
-}
-
-private struct LooksCompactDetent: CustomPresentationDetent {
-    static func height(in context: Context) -> CGFloat? {
-        PresentationDetent.scaledHeight(300, in: context)
-    }
-}
