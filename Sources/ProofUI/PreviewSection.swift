@@ -15,10 +15,9 @@ public struct PreviewSection<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
             Text(title)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+                .groupHeading()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
                                      count: dynamicTypeSize.isAccessibilitySize ? 3 : 4),
                       alignment: .leading, spacing: 8) {

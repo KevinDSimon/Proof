@@ -13,7 +13,7 @@ struct PhoneLookControls: View {
 
     var body: some View {
         let recipe = library.selectedEdit?.recipe
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: GroupedStyle.groupSpacing) {
             // Above the groups of stocks, which run past the sheet's height, so it shows.
             if recipe?.offersLook == true {
                 SavedLUTControls(library: library)
@@ -30,7 +30,7 @@ private struct PhoneFilmStrip: View {
     let renderer: RAWRenderer?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: GroupedStyle.groupSpacing) {
             ForEach(FilmStock.Group.shown, id: \.self) { group in
                 PreviewSection(group.title) {
                     if group == FilmStock.Group.shown.first {

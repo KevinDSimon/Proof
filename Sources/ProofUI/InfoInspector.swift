@@ -76,7 +76,6 @@ public struct PhotoInfoSheet: View {
 /// The Info card below the histogram in Edit: the same details, collapsed until opened.
 public struct InfoCard: View {
     let library: Library
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(library: Library) {
         self.library = library
@@ -84,23 +83,10 @@ public struct InfoCard: View {
 
     public var body: some View {
         if let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL {
-            InspectorCard {
-                DisclosureGroup(isExpanded: Binding(get: { library.isInfoCardExpanded },
-                                                    set: { library.isInfoCardExpanded = $0 })) {
-                    PhotoInfoView(library: library, photo: photo, url: url, style: .sections)
-                        .id(photo)
-                        .padding(.top, InspectorCard<EmptyView>.controlSpacing)
-                } label: {
-                    // The whole row folds the card, as on the other cards, not just the arrow.
-                    Text("Info")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { library.isInfoCardExpanded.toggle() }
-                        }
-                }
+            InspectorCard(title: "Info", isExpanded: Binding(get: { library.isInfoCardExpanded },
+                                                             set: { library.isInfoCardExpanded = $0 })) {
+                PhotoInfoView(library: library, photo: photo, url: url, style: .sections)
+                    .id(photo)
             }
         }
     }
@@ -197,12 +183,12 @@ private struct PhotoInfoView: View {
         case .cards:
             InspectorCard(title: title, content: content)
         case .sections:
-            VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
+            VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                content()
+                    .groupHeading()
+                VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
+                    content()
+                }
             }
         }
     }

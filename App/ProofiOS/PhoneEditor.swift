@@ -352,22 +352,21 @@ private struct ToolSheet: View {
                         if tool == .looks {
                             PhoneLookControls(library: library, renderer: renderer)
                         } else if let section {
-                            VStack(alignment: .leading, spacing: 14) {
+                            VStack(alignment: .leading, spacing: GroupedStyle.groupSpacing) {
                                 Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
                                     ForEach(tool.sections) { Text($0.title).tag($0) }
                                 }
                                 .segmentedPicker()
                                 .labelsHidden()
-                                .padding(.bottom, 4)
                                 sectionContent(section)
                             }
                         } else {
                             PhoneToolSliders(library: library, tool: tool, renderer: renderer)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, GroupedStyle.sheetMargin)
+                    .padding(.top, GroupedStyle.sheetTopMargin)
+                    .padding(.bottom, GroupedStyle.sheetMargin)
                     .disabled(library.selectedEdit == nil)
                 }
                 .softTopScrollEdge()
@@ -410,24 +409,21 @@ private struct ToolSheet: View {
         .tint(.white)
     }
 
-    /// The segment's groups: a heading in the headline style over its controls and sliders, and a
-    /// line between groups, so what belongs together shows without indenting sliders.
+    /// The segment's groups in the grouped style (#470): a small heading over its controls and
+    /// sliders, and space rather than lines between groups, so what belongs together shows without
+    /// indenting sliders. The parent stack sets the space between groups.
     @ViewBuilder private func sectionContent(_ section: PhoneToolSection) -> some View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
         let groups = section.groups(in: recipe, range: range, isRAW: library.selectedEdit?.isRAW ?? true)
-        ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-            if index > 0 { Divider() }
-            // The heading sits close to its controls; the line and the sheet's spacing set the
-            // groups apart.
-            VStack(alignment: .leading, spacing: 8) {
+        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+            VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
                 if let title = group.title {
                     Text(title)
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
+                        .groupHeading()
                 }
                 // Switches and menus keep the sliders' spacing, so a group of rows reads as evenly
                 // as a group of sliders.
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) {
                     ForEach(group.controls, id: \.self) { control($0) }
                     if !group.sliders.isEmpty {
                         PhoneToolSliders(library: library, adjustments: group.sliders, renderer: renderer)
