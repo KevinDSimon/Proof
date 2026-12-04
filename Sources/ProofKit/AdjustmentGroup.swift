@@ -50,6 +50,16 @@ extension EditRecipe {
         without([group]) != self
     }
 
+    /// Whether `group`'s card shows its switch: while the card has something away from its
+    /// defaults, or while it is switched off, so it can be switched back on (#450). A card at its
+    /// defaults has no switch, so a column of switches that are on doesn't suggest edits the
+    /// photo doesn't have. Lens Corrections at its defaults still renders the decoder's profile,
+    /// which switching it off would leave out, but that isn't a change of the person's.
+    public func showsSwitch(for group: AdjustmentGroup) -> Bool {
+        if switchedOff.contains(group) { return true }
+        return group == .lens ? !lens.isNeutral : rendersDifferently(without: group)
+    }
+
     /// The recipe with the adjustments of `groups` left out, as it renders while their switches
     /// are off. `switchedOff` is left as it is.
     public func without(_ groups: Set<AdjustmentGroup>) -> EditRecipe {

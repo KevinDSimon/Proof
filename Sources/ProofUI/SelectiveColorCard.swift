@@ -20,7 +20,7 @@ public struct SelectiveColorCard: View {
     public var body: some View {
         let selective = library.selectedEdit?.recipe.selectiveColor ?? SelectiveColor()
         let isBlackAndWhite = library.selectedEdit?.recipe.blackAndWhite.isOn ?? false
-        InspectorCard(title: "Selective Color", isOn: library.isOnBinding(.selectiveColor),
+        InspectorCard(title: "Selective Color", isOn: library.isOnBinding(.selectiveColor), showsSwitch: library.showsSwitch(.selectiveColor),
                       canReset: !selective.isNeutral,
                       reset: { library.changeEdit { $0.selectiveColor = SelectiveColor() } }) {
             HueGraph(hues: library.selectedHistogram?.hues ?? [], selected: $selected)

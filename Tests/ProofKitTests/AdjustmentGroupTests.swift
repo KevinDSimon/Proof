@@ -23,6 +23,24 @@ struct AdjustmentGroupTests {
         return recipe
     }
 
+    @Test("A card shows its switch only while it has changes or is switched off")
+    func showsSwitch() {
+        for group in AdjustmentGroup.allCases {
+            #expect(!EditRecipe().showsSwitch(for: group), "\(group) at its defaults")
+            #expect(Self.edited.showsSwitch(for: group) == (group != .lens), "\(group) edited")
+        }
+        var lens = EditRecipe()
+        lens.lens.distortion = 10
+        #expect(lens.showsSwitch(for: .lens) && !lens.showsSwitch(for: .transform))
+        var asShot = EditRecipe()
+        asShot.basic.setTemperature(4000)
+        #expect(asShot.showsSwitch(for: .whiteBalance) && !asShot.showsSwitch(for: .basic))
+        // Reset while off: the switch stays, so the card can be switched back on.
+        var off = EditRecipe()
+        off.switchedOff = [.effects, .lens]
+        #expect(off.showsSwitch(for: .effects) && off.showsSwitch(for: .lens) && !off.showsSwitch(for: .curve))
+    }
+
     @Test("Film, Selective Color, Curve, Detail, Transform, Effects and Looks start off, unless the recipe has that adjustment")
     func initiallyOff() {
         #expect(AdjustmentGroup.initiallyOff(for: nil) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])

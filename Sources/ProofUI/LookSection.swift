@@ -31,7 +31,7 @@ public struct LookSection: View {
     public var body: some View {
         Group {
             if isCard {
-                InspectorCard(title: "Looks", isOn: library.isOnBinding(.look), canReset: look != nil,
+                InspectorCard(title: "Looks", isOn: library.isOnBinding(.look), showsSwitch: library.showsSwitch(.look), canReset: look != nil,
                               reset: { library.changeEdit { $0.look = nil } }) {
                     controls
                 }
