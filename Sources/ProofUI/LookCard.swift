@@ -1,11 +1,11 @@
 import ProofKit
 import SwiftUI
 
-/// The Look card, first in the Mac and iPad inspector (#443): the photo's starting look, a film
+/// The Looks card, first in the Mac and iPad inspector (#443): the photo's starting look, a film
 /// simulation or one of the person's own LUTs, never both, since one on the other grades the
 /// photo twice. A segmented control at its top shows Simulations or LUTs, opening on LUTs for a
 /// photo with a look. The controls that only mean something with the look chosen stay here: a
-/// black-and-white stock's color filter and a LUT's Strength. Exposure and Auto exposure are in
+/// black-and-white stock's color filter and a LUT's Strength. Exposure and its metering are in
 /// Basic, and the film's own grain and halation in Effects, where they are with or without a film.
 ///
 /// The switch shows once the shown half has a choice, and compares the photo with and without it.
@@ -23,15 +23,15 @@ struct LookCard: View {
         case .simulations: recipe?.film == nil ? nil : .film
         case .luts: recipe?.look == nil ? nil : .look
         }
-        InspectorCard(title: "Look", isOn: group.map { library.isOnBinding($0) },
+        InspectorCard(title: "Looks", isOn: group.map { library.isOnBinding($0) },
                       canReset: recipe?.film != nil || recipe?.look != nil,
                       reset: {
-                          library.changeEdit(label: "Reset Look") {
+                          library.changeEdit(label: "Reset Looks") {
                               $0.chooseFilm(nil)
                               $0.look = nil
                           }
                       }) {
-            Picker("Look", selection: Binding(get: { shown }, set: { source = $0 })) {
+            Picker("Looks", selection: Binding(get: { shown }, set: { source = $0 })) {
                 ForEach(LookSource.allCases, id: \.self) { source in
                     Text(source.title).tag(source)
                 }
@@ -58,7 +58,7 @@ struct LookCard: View {
     }
 }
 
-/// The Look card's Simulations: the stocks the film stage simulates as previews of the photo,
+/// The Looks card's Simulations: the stocks the film stage simulates as previews of the photo,
 /// None first (decision 0067). A segmented control above the previews shows one group of stocks at
 /// a time, so only that group's previews are made; it is left out while only one group has stocks.
 /// Choosing a stock switches the film on, so the choice shows, and takes the stock's current
@@ -170,48 +170,33 @@ struct ExposureSlider: View {
     }
 }
 
-/// Auto exposure, below Exposure in Basic (decision 0068): a switch on the card's trailing edge,
-/// lined up with the cards' own, and with Auto on, how it meters. Moving Exposure turns it off and
-/// keeps the value moved to. When Camera can't match the photo, a line below the menu says why
-/// (decision 0072).
-struct AutoExposureControls: View {
+/// How Auto metered Exposure, below it in Basic while Auto's value stands (decision 0068, #445):
+/// Basic's Auto meters with a film chosen, and the menu meters again another way. Moving Exposure
+/// keeps the value moved to and hides the menu. When Camera can't match the photo, a line below the
+/// menu says why (decision 0072).
+struct MeteringMenu: View {
     let library: Library
     let renderer: RAWRenderer?
 
-    private var metering: Metering? { library.selectedEdit?.recipe.basic.metering }
-
     var body: some View {
-        HStack {
-            Text("Auto Exposure")
-                .inspectorLabelStyle()
-                .accessibilityHidden(true)
-            Spacer()
-            if library.isMetering {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Metering")
-            }
-            Toggle("Auto Exposure", isOn: Binding(get: { metering != nil || library.isMetering },
-                                                  set: { library.setAutoExposure($0, with: renderer) }))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                // The highlight, as the cards' own switches are.
-                .tint(.highlight)
-                .labelsHidden()
+        if let metering = library.selectedEdit?.recipe.basic.metering {
+            HStack {
+                PopUpMenu(title: metering.title, items: Metering.allCases.map { choice in
+                    .action(choice.title, isChecked: choice == metering) {
+                        guard let renderer, choice != metering else { return }
+                        library.chooseMetering(choice, with: renderer)
+                    }
+                })
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Metering")
+                .help(metering.summary)
                 .disabled(renderer == nil || library.isAutoAdjusting)
-        }
-        .help("Sets Exposure so the middle tones reach the film at middle gray. Moving Exposure turns it off.")
-        if let metering {
-            PopUpMenu(title: metering.title, items: Metering.allCases.map { choice in
-                .action(choice.title, isChecked: choice == metering) {
-                    guard let renderer, choice != metering else { return }
-                    library.chooseMetering(choice, with: renderer)
+                if library.isMetering {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Metering")
                 }
-            })
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Metering")
-            .help(metering.summary)
-            .disabled(renderer == nil || library.isAutoAdjusting)
+            }
             if let refusal = library.cameraMatchRefusal {
                 Text(refusal.message)
                     .foregroundStyle(.secondary)

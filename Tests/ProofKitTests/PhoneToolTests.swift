@@ -189,7 +189,7 @@ struct PhoneToolTests {
         #expect(!PhoneTool.crop.isChanged(in: recipe))
     }
 
-    @Test("Finish has Detail and Effects segments with every slider, each in its amount's group")
+    @Test("Finish has Detail and Effects segments, each slider in its amount's group, the fine-tuning ones only once set")
     func finishSegments() {
         #expect(PhoneTool.finish.sections == [.detail, .effects])
         #expect(PhoneTool.finish.opensAtMediumHeight)
@@ -197,15 +197,31 @@ struct PhoneToolTests {
         let detail = PhoneToolSection.detail.groups(in: recipe, range: .red)
         #expect(detail.map(\.title) == ["Presence", "Sharpening", "Noise Reduction", "Lens Corrections"])
         #expect(detail.map { $0.sliders.map(\.title) }
-                == [["Texture", "Clarity", "Dehaze"], ["Amount"], ["Luminance", "Detail", "Color"], []])
+                == [["Texture", "Clarity", "Dehaze"], ["Amount"], ["Luminance", "Color"], []])
         #expect(detail.last?.controls == [.lensSwitches])
         let effects = PhoneToolSection.effects.groups(in: recipe, range: .red)
-        #expect(effects.map(\.title) == ["Grain", "Halation", "Diffusion", "Bloom", "Vignette"])
+        #expect(effects.map(\.title) == ["Grain", "Halation", "Diffusion", "Vignette"])
         #expect(effects.flatMap(\.sliders).map(\.spokenTitle)
+                == ["Grain Amount", "Grain Size", "Halation Amount", "Vignette Amount", "Vignette Feather"])
+        // An edit that already sets them shows them, and Reset covers them either way.
+        var tuned = recipe
+        tuned.detail.noiseReductionDetail = 30
+        tuned.grain.roughness = 80
+        tuned.halation.size = 70
+        tuned.bloom.amount = 20
+        tuned.vignette.midpoint = 30
+        tuned.vignette.roundness = 10
+        #expect(PhoneToolSection.detail.sliders(in: tuned, range: .red).map(\.spokenTitle).contains("Noise Reduction Detail"))
+        #expect(PhoneToolSection.effects.sliders(in: tuned, range: .red).map(\.spokenTitle)
                 == ["Grain Amount", "Grain Size", "Grain Roughness", "Halation Amount", "Halation Size",
                     "Bloom Amount", "Bloom Size", "Vignette Amount", "Vignette Midpoint", "Vignette Roundness",
                     "Vignette Feather"])
-        #expect(PhoneToolSection.detail.adjustments == detail.flatMap(\.sliders))
+        PhoneToolSection.effects.reset(in: &tuned)
+        PhoneToolSection.detail.reset(in: &tuned)
+        #expect(tuned.hasNoEffects && tuned.detail.noiseReductionDetail == nil)
+        var withDetail = EditRecipe()
+        withDetail.detail.noiseReductionDetail = 30
+        #expect(PhoneToolSection.detail.adjustments == PhoneToolSection.detail.sliders(in: withDetail, range: .red))
         #expect(PhoneAdjustment.colorNoiseReduction.refines == .noiseReduction)
         #expect(PhoneAdjustment.grain.refines == nil)
         #expect(PhoneAdjustment.halationSize.group == .effects)
@@ -382,8 +398,8 @@ struct PhoneToolTests {
     @Test("While a film forms its own grain and halation, the Effects sheet shows its amounts in their place")
     func filmAmountsReplaceEffects() {
         var recipe = EditRecipe()
-        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(5)
-                == [.grain, .grainSize, .grainRoughness, .halation, .halationSize])
+        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(3)
+                == [.grain, .grainSize, .halation])
         recipe.film = Film(.kodakPortra400)
         #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(2) == [.filmGrain, .filmHalation])
         PhoneAdjustment.filmGrain.set(150, in: &recipe)

@@ -60,6 +60,8 @@ struct DiffusionTests {
     @Test("On iPhone, Effects has the filter, leaves out Bloom while one is chosen, and Reset removes it")
     func phoneDiffusion() {
         var recipe = EditRecipe(diffusion: DiffusionFilter(.blackProMist))
+        // Bloom set before the filter was chosen still doesn't show while it is (decision 0073).
+        recipe.bloom.amount = 30
         let groups = PhoneToolSection.effects.groups(in: recipe, range: .red)
         #expect(groups.map(\.title) == ["Grain", "Halation", "Diffusion", "Vignette"])
         #expect(groups[2].controls == [.diffusion] && groups[2].sliders.isEmpty)

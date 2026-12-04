@@ -107,7 +107,7 @@ struct FilmPreviewTests {
         #expect(decoded.look == recipe.look)
     }
 
-    @Test("The Look card opens on LUTs for a photo with a look, and on Simulations otherwise")
+    @Test("The Looks card opens on LUTs for a photo with a look, and on Simulations otherwise")
     func openingLookSource() {
         #expect(LookSource.opening(for: EditRecipe()) == .simulations)
         var filmed = EditRecipe()
