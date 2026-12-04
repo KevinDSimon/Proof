@@ -980,8 +980,14 @@ public actor RAWRenderer {
             && image.extent.width >= photo.region.width * photo.photoSize.width * 0.99
         let sampled = scaleX > 1.01 && isFullResolution && photo.region != CGRect(x: 0, y: 0, width: 1, height: 1)
             ? image.samplingNearest() : image
-        return sampled.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY)
-            .concatenating(CGAffineTransform(translationX: target.minX, y: bounds.height - target.maxY)))
+        let placed = CGRect(x: target.minX, y: bounds.height - target.maxY, width: target.width, height: target.height)
+        // The edge pixels are repeated outward before scaling and cut back to the photo's frame
+        // after, so smooth sampling doesn't blend the edge with the clear space around it. An
+        // enlarged thumbnail would otherwise show a soft light rim on the canvas (#473).
+        return sampled.clampedToExtent()
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY)
+                .concatenating(CGAffineTransform(translationX: placed.minX, y: placed.minY)))
+            .cropped(to: placed)
     }
 
     /// Builds the Core Image graph for `recipe` in the order set out in docs/architecture.md. The

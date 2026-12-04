@@ -237,7 +237,13 @@ public final class Library {
     private var closedGroups: Set<AdjustmentGroup> = []
 
     public func isOn(_ group: AdjustmentGroup) -> Bool {
-        !closedGroups.contains(group) && selectedEdit?.recipe.switchedOff.contains(group) != true
+        #if os(macOS)
+        // The Mac's cards don't fold (#473), and a card at its defaults has no switch, so closing
+        // one would leave no way to open it.
+        return selectedEdit?.recipe.switchedOff.contains(group) != true
+        #else
+        return !closedGroups.contains(group) && selectedEdit?.recipe.switchedOff.contains(group) != true
+        #endif
     }
 
     /// Switching a card off leaves its adjustments out of the edit's render, on the canvas, in
@@ -306,7 +312,8 @@ public final class Library {
     /// The Info panel's width when last open, so the grid can lay out for the width it will have
     /// once the panel has slid in or out.
     public var infoPanelWidth: CGFloat = 320
-    /// The Info card below the histogram in Edit, collapsed until opened.
+    /// Info in Edit: on the Mac the Info panel, which takes History's place beside the photo
+    /// (#473); on iPad the Info card below the histogram, collapsed until opened.
     public var isInfoCardExpanded = false
     /// The inspector cards folded with their arrows, remembered across photos and launches.
     public var foldedCards = UserDefaults.standard.stringArray(forKey: Library.foldedCardsKey).map { FoldedCards(Set($0)) }
@@ -729,7 +736,11 @@ public final class Library {
 
     /// Whether the photo's info is in view: the panel in Browse, the open card in Edit.
     public var isShowingInfo: Bool {
+        #if os(macOS)
+        isEditing ? isInfoCardExpanded : isInfoShown
+        #else
         isEditing ? isInspectorShown && isInfoCardExpanded : isInfoShown
+        #endif
     }
 
     /// Shows or hides the photo's info, for ⌘I. In Edit it opens the inspector if it is hidden.
@@ -737,7 +748,9 @@ public final class Library {
         if isEditing {
             let show = !isShowingInfo
             isInfoCardExpanded = show
+            #if !os(macOS)
             if show { isInspectorShown = true }
+            #endif
         } else {
             isInfoShown.toggle()
         }
