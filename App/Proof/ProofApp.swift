@@ -452,8 +452,10 @@ struct ContentView: View {
             Button("Back to Folder", systemImage: "chevron.backward") { library.browse.finishEditing() }
                 .help("Return to the folder (⌘↑)")
         }
-        // The History and Info panels open in the leading column, so their buttons share the back
-        // button's capsule on that side. A ToolbarSpacer between them is ignored here.
+        // The panels' buttons, beside the back button: History and Info open in the leading column,
+        // and the filmstrip runs under the photo. The trailing side sits over the inspector, which
+        // has room for only three groups. They share the back button's capsule: a ToolbarSpacer
+        // between them is ignored here. The filter is left to Browse and View › Filter (#431).
         ToolbarItemGroup(placement: .navigation) {
             Button(library.isHistoryShown ? "Hide History" : "Show History",
                    systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") {
@@ -464,11 +466,16 @@ struct ContentView: View {
                 library.toggleInfo()
             }
             .help(library.isShowingInfo ? "Hide the photo's info (⌘I)" : "Show the photo's info (⌘I)")
+            Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip",
+                   systemImage: "rectangle.bottomthird.inset.filled") {
+                library.isFilmstripShown.toggle()
+            }
+            .help(library.isFilmstripShown ? "Hide the filmstrip (⌥⌘F)" : "Show the filmstrip (⌥⌘F)")
         }
     }
 
-    /// The filmstrip in its card, with the inspector cards' gray. The filter and the button that
-    /// hides it are in the toolbar, so the card holds only thumbnails.
+    /// The filmstrip in its card, with the inspector cards' gray. The button that hides it is in the
+    /// toolbar and the filter in View › Filter, so the card holds only thumbnails.
     private var filmstripCard: some View {
         Group {
             if isFilmstripEmpty {
@@ -490,7 +497,7 @@ struct ContentView: View {
     }
 
     /// Centered in the card, at the filmstrip's height so the photo doesn't move. Clear Filter
-    /// clears the toolbar's filter; a sidebar filter row is changed in the sidebar.
+    /// clears the filter set in Browse or View › Filter; a sidebar filter row is changed in the sidebar.
     private var filmstripEmptyState: some View {
         VStack(spacing: 8) {
             Text("No photos match the filter.")
@@ -545,23 +552,12 @@ struct ContentView: View {
         // Declared on the photo's column rather than the window, so the button sits over the
         // photo and stays put when the inspector opens and closes.
         .toolbar {
-            // Three groups at the trailing end, so the title stands on its own: the filmstrip's, the
-            // tools on the photo, and the inspector (#431). Rating is left to the Photo menu, its keys
-            // and the right-click menu, which act on every selected photo. Each group is one
-            // ToolbarItemGroup: separate items get their own glass even with no spacer between them.
-            // The filter narrows the filmstrip, so it sits with the filmstrip's button.
-            ToolbarItemGroup {
-                if library.selection != nil {
-                    FilterButton(library: library)
-                }
-                Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip",
-                       systemImage: "rectangle.bottomthird.inset.filled") {
-                    library.isFilmstripShown.toggle()
-                }
-                .help(library.isFilmstripShown ? "Hide the filmstrip (⌥⌘F)" : "Show the filmstrip (⌥⌘F)")
-            }
-            ToolbarSpacer(.fixed)
-            // Zoom leads the crop tool's group, with the navigator below it while zoomed.
+            // Three groups at the trailing end, so the title stands on its own: zoom, the tools on the
+            // photo, and the inspector (#431). They sit over the inspector, which fits no more.
+            // Rating is left to the Photo menu, its keys and the right-click menu, which act on every
+            // selected photo.
+            // Zoom leads the crop tool's group, with the navigator below it while zoomed. A menu
+            // takes its own glass even inside a group.
             if library.isCropping {
                 ToolbarItemGroup {
                     ZoomMenu(zoom: library.zoom)
