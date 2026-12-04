@@ -62,8 +62,8 @@ struct LookCard: View {
 /// None first (decision 0067). A segmented control above the previews shows one group of stocks at
 /// a time, so only that group's previews are made; it is left out while only one group has stocks.
 /// Choosing a stock switches the film on, so the choice shows, and takes the stock's current
-/// version; the stock already chosen keeps the version it was saved with. A stock chosen while
-/// Exposure is still 0 turns Auto exposure on (decision 0068). With a black-and-white stock, the
+/// version; the stock already chosen keeps the version it was saved with. Another stock chosen while
+/// Auto is off turns Auto exposure on (decision 0068). With a black-and-white stock, the
 /// color filters show below the previews (decision 0074). On iPhone the Film sheet takes its place.
 struct FilmPicker: View {
     let library: Library

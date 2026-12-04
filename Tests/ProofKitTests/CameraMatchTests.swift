@@ -75,7 +75,7 @@ struct CameraMatchTests {
         #expect(matrix.metering(onChoosing: .kodakGold200) == nil)
     }
 
-    @Test("Choosing another stock meters Center-weighted when the photo's film is at Exposure 0 with Auto off")
+    @Test("Choosing another stock meters Center-weighted whenever Auto is off, whatever the Exposure")
     func meteringOnChangingUnmeteredFilm() {
         let filmed = EditRecipe(film: Film(.kodakPortra160))
         #expect(filmed.metering(onChoosing: .kodakPortra400) == .default)
@@ -84,9 +84,14 @@ struct CameraMatchTests {
         turnedOff.basic.exposure = 0
         turnedOff.basic.metering = nil
         #expect(turnedOff.metering(onChoosing: .kodakGold200) == .default)
+        // An Exposure set without Auto, by hand or by Auto Tone, is metered over (#447)...
         var byHand = filmed
         byHand.basic.exposure = 0.3
-        #expect(byHand.metering(onChoosing: .kodakGold200) == nil)
+        #expect(byHand.metering(onChoosing: .kodakGold200) == .default)
+        let noFilm = EditRecipe.exposure(0.7)
+        #expect(noFilm.metering(onChoosing: .kodakGold200) == .default)
+        // ...but choosing the stock already chosen keeps it.
+        #expect(byHand.metering(onChoosing: .kodakPortra160) == nil)
     }
 
     @Test("Camera is saved as \"camera\" and read back")
