@@ -69,6 +69,34 @@ struct FilmPreviewTests {
         #expect(recipe.look?.lut == "Teal.cube")
     }
 
+    @Test("Leaving a film for a LUT or None turns off the Exposure Auto metered for it, and keeps one set by hand")
+    func leavingFilmExposure() {
+        var metered = EditRecipe()
+        metered.chooseFilm(.kodakPortra400)
+        metered.basic.setMetered(1.4, by: .default)
+        var toLook = metered
+        toLook.chooseLook("Portra 400.cube")
+        #expect(toLook.basic.exposure == 0 && toLook.basic.metering == nil)
+        var toNone = metered
+        toNone.chooseFilm(nil)
+        #expect(toNone.basic.exposure == 0 && toNone.basic.metering == nil)
+        // Another stock keeps Auto, which meters for it.
+        var toStock = metered
+        toStock.chooseFilm(.kodakGold200)
+        #expect(toStock.basic.metering == .default)
+
+        var byHand = EditRecipe()
+        byHand.chooseFilm(.kodakPortra400)
+        byHand.basic.exposure = 0.7
+        byHand.chooseLook("Portra 400.cube")
+        #expect(byHand.basic.exposure == 0.7)
+        // Without a film, Auto turned on by the person stays when a LUT is chosen.
+        var auto = EditRecipe()
+        auto.basic.setMetered(0.5, by: .default)
+        auto.chooseLook("Teal.cube")
+        #expect(auto.basic.metering == .default && auto.basic.exposure == 0.5)
+    }
+
     @Test("An edit saved with both a film and a LUT keeps both until one is chosen")
     func savedFilmAndLook() throws {
         var recipe = EditRecipe()

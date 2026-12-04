@@ -30,6 +30,7 @@ extension EditRecipe {
     /// Chooses `stock` in place of the film, `nil` for none (`Film.choosing`). A stock removes the
     /// look: a film and a LUT are both starting looks, and one on the other grades the photo twice (#443).
     public mutating func chooseFilm(_ stock: FilmStock?) {
+        if stock == nil { dropFilmExposure() }
         processVersion = processVersion(choosing: stock)
         film = stock.map { Film.choosing($0, after: film) }
         if stock != nil { look = nil }
@@ -38,8 +39,18 @@ extension EditRecipe {
     /// Chooses the LUT at `path` in the LUT library as the look, keeping the strength set for the
     /// last one, and removes the film (#443).
     public mutating func chooseLook(_ path: String) {
+        dropFilmExposure()
         look = Look(lut: path, strength: look?.strength ?? 1)
         film = nil
+    }
+
+    /// Before the film is removed: an Exposure Auto metered for it puts the photo's middle tones
+    /// at the film's middle gray, from the decode without the tone curve (#435), and without the
+    /// film it would brighten or darken the photo instead. So Auto goes off and Exposure back to
+    /// 0, as switching Auto off does. An Exposure the person set stays.
+    private mutating func dropFilmExposure() {
+        guard film != nil, basic.metering != nil else { return }
+        basic.exposure = 0
     }
 }
 

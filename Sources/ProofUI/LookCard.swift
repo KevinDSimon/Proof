@@ -27,7 +27,7 @@ struct LookCard: View {
                       canReset: recipe?.film != nil || recipe?.look != nil,
                       reset: {
                           library.changeEdit(label: "Reset Look") {
-                              $0.film = nil
+                              $0.chooseFilm(nil)
                               $0.look = nil
                           }
                       }) {
