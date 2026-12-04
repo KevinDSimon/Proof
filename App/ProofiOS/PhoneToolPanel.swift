@@ -134,13 +134,16 @@ private struct PhoneToolContent: View {
                     if tool == .looks {
                         PhoneLookControls(library: library, renderer: renderer)
                     } else if let section {
-                        VStack(alignment: .leading, spacing: GroupedStyle.groupSpacing) {
+                        VStack(alignment: .leading, spacing: 0) {
                             Picker("Section", selection: $section) {
                                 ForEach(tool.sections) { Text($0.title).tag(Optional($0)) }
                             }
                             .segmentedPicker()
                             .labelsHidden()
-                            sectionContent(section)
+                            VStack(alignment: .leading, spacing: GroupedStyle.groupSpacing) {
+                                sectionContent(section)
+                            }
+                            .padding(.top, spaceBelowSegments(section))
                         }
                     } else {
                         PhoneToolSliders(library: library, tool: tool, renderer: renderer)
@@ -226,6 +229,14 @@ private struct PhoneToolContent: View {
                 }
             }
         }
+    }
+
+    /// The Curve's channel picker sits close under the segments, so the two rows of segments read
+    /// as one header for the graph; anything else keeps the space between groups.
+    private func spaceBelowSegments(_ section: PhoneToolSection) -> CGFloat {
+        let recipe = library.selectedEdit?.recipe ?? EditRecipe()
+        let first = section.groups(in: recipe, range: range, isRAW: library.selectedEdit?.isRAW ?? true).first
+        return first?.title == nil && first?.controls.first == .curve ? 12 : GroupedStyle.groupSpacing
     }
 
     @ViewBuilder private func control(_ control: PhoneSheetControl) -> some View {
