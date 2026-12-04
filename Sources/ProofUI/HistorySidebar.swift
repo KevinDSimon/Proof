@@ -15,23 +15,58 @@ public struct HistorySidebar: View {
     public var body: some View {
         let history = library.selectedEdit?.history
         let steps = Array((history?.steps ?? []).enumerated()).reversed()
+        #if os(macOS)
         List(selection: Binding(get: { history?.currentIndex },
                                 set: { if let index = $0 { library.goToHistoryStep(index) } })) {
-            #if os(macOS)
             Section("History") { rows(steps, current: history?.currentIndex) }
-            #else
-            // In a popover on iOS, whose title already names it.
-            rows(steps, current: history?.currentIndex)
-            #endif
         }
-        #if os(macOS)
-        // The same plain color as the folder sidebar. On iOS the popover keeps its own glass.
+        // The same plain color as the folder sidebar.
         .scrollContentBackground(.hidden)
         .background(Color.interfaceBackground.ignoresSafeArea())
-        #endif
+        .disabled(library.isCropping)
+        #else
+        // In a sheet or popover whose title already names it. A checkmark marks the step the photo
+        // shows, as a choice in Settings is marked, and a tap on another step goes back to it.
+        List {
+            Section {
+                ForEach(steps, id: \.offset) { index, step in
+                    stepButton(step.label, index: index, current: history?.currentIndex ?? 0)
+                }
+            } footer: {
+                Text("Steps above the checkmark come back with Redo. A new change removes them.")
+            }
+            .listRowBackground(Color(white: InspectorCard<EmptyView>.sheetFillGray))
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.sheetBackground.ignoresSafeArea())
+        // The other tool sheets' space below the bar, in place of the grouped list's larger one.
+        .contentMargins(.top, GroupedStyle.sheetTopMargin, for: .scrollContent)
         .softTopScrollEdge()
         .disabled(library.isCropping)
+        #endif
     }
+
+    #if !os(macOS)
+    private func stepButton(_ label: String, index: Int, current: Int) -> some View {
+        Button { library.goToHistoryStep(index) } label: {
+            HStack {
+                Text(label)
+                    .monospacedDigit()
+                    // Steps after the one shown are what Redo brings back.
+                    .foregroundStyle(index > current ? .secondary : .primary)
+                Spacer()
+                if index == current {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.highlight)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(index == current ? .isSelected : [])
+    }
+    #endif
 
     private func rows(_ steps: ReversedCollection<[(offset: Int, element: EditHistory.Step)]>, current: Int?) -> some View {
         ForEach(steps, id: \.offset) { index, step in
