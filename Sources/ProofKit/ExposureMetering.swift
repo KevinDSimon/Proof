@@ -140,19 +140,23 @@ extension BasicAdjustments {
 }
 
 extension EditRecipe {
-    /// Whether choosing a film turns Auto exposure on: for a photo whose Exposure is still 0 with
-    /// Auto off, with or without a film already, as Negs meters before every film (#437).
+    /// Whether choosing a film turns Auto exposure on, with Auto off: for a photo without a film,
+    /// whatever its Exposure, since a film decodes without the decoder's tone curve (#435) and an
+    /// Exposure set for the photo without one leaves it a stop or two dark (#447); and for one
+    /// whose film is still at Exposure 0, as Negs meters before every film (#437). An Exposure the
+    /// person set for a film already fits the next one, so it stays.
     public var metersOnChoosingFilm: Bool {
-        basic.exposure == 0 && basic.metering == nil
+        basic.metering == nil && (film == nil || basic.exposure == 0)
     }
 
     /// How choosing `stock` meters the photo, `nil` when it doesn't: the default pattern when
-    /// choosing a film turns Auto on, and Camera again for another stock while Auto is on Camera,
-    /// which matches the photo through its film (decision 0072).
+    /// choosing another film turns Auto on, and Camera again for another stock while Auto is on
+    /// Camera, which matches the photo through its film (decision 0072). Choosing the stock already
+    /// chosen meters nothing, so an Exposure the person set for it stays.
     public func metering(onChoosing stock: FilmStock?) -> Metering? {
-        guard stock != nil else { return nil }
+        guard stock != nil, stock != film?.stock else { return nil }
         if metersOnChoosingFilm { return .default }
-        return stock != film?.stock && basic.metering == .camera ? .camera : nil
+        return basic.metering == .camera ? .camera : nil
     }
 
     /// Sets the Exposure Auto metered for `measured`, unless the stock or the Exposure changed
