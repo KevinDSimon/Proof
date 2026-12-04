@@ -206,7 +206,7 @@ public struct ThumbnailGrid: View {
             library.isSelectionFromKeyboard = true
             return .handled
         }
-        // The grid holds the focus, so Return reaches it before Photo › Edit in the menu bar.
+        // The grid holds the focus, so Return reaches it before Photo › Edit Photo in the menu bar.
         .onKeyPress(.return) {
             guard library.isSelectionFromKeyboard, !library.isSelectingPhotos,
                   library.browse.selectedPhoto?.isEditable == true else { return .ignored }

@@ -80,6 +80,17 @@ struct ProofApp: App {
                 Button("Paste Settings") { library.pasteSettings() }
                     .disabled(!library.canPasteSettings)
             }
+            // Proof has one window and closing it quits, so Close All would only repeat Close. Replacing
+            // the group drops it, along with Save items Proof has no use for (#431).
+            CommandGroup(replacing: .saveItem) {
+                Button("Close") { NSApp.keyWindow?.performClose(nil) }
+                    .keyboardShortcut("w")
+            }
+            // Proof ships no help book, so Help › Proof Help opens the README, which describes
+            // every feature, rather than the system's "Help isn't available" (#431).
+            CommandGroup(replacing: .help) {
+                Button("Proof Help") { NSWorkspace.shared.open(Self.helpURL) }
+            }
             CommandGroup(after: .newItem) {
                 Button("Add Folder…") { library.requestFolder(.add) }
                     .keyboardShortcut("o")
@@ -141,7 +152,8 @@ struct ProofApp: App {
                     .disabled(!library.isEditing || !library.zoom.isEnabled || library.zoom.viewport.scale == 1)
             }
             CommandMenu("Photo") {
-                Button("Edit") { library.browse.edit() }
+                // Not "Edit", which would repeat the Edit menu's name (#431).
+                Button("Edit Photo") { library.browse.edit() }
                     .keyboardShortcut(.return, modifiers: [])
                     .disabled(library.isEditing || library.browse.selectedPhoto?.isEditable != true)
                 // ⌘↑, as Finder's Enclosing Folder. Esc only closes tools, such as the crop tool, so it
@@ -255,6 +267,8 @@ struct ProofApp: App {
             }
         }
     }
+
+    private static let helpURL = URL(string: "https://github.com/KevinDSimon/Proof#readme")!
 
     /// A text field is being typed in, so the pasteboard commands act on its text.
     private static var isTyping: Bool {
@@ -542,27 +556,24 @@ struct ContentView: View {
         // Declared on the photo's column rather than the window, so the button sits over the
         // photo and stays put when the inspector opens and closes.
         .toolbar {
-            // Stars and flags are separate groups, as in Lightroom, at the trailing end so the
-            // title stands on its own.
-            // They rate the photo shown only. The menu bar, its keys and the right-click menu act on
-            // every selected photo.
-            ToolbarItem {
+            // Three groups at the trailing end, so the title stands on its own: rating, the tools on
+            // the photo, and the inspector (#431). Apple suggests no more than three. Items with no
+            // ToolbarSpacer between them share one glass background.
+            // Stars and flags rate the photo shown only. The menu bar, its keys and the right-click
+            // menu act on every selected photo.
+            ToolbarItemGroup {
                 StarButtons(rating: library.selectedPhotoMetadata?.rating ?? 0) { rating in
                     library.setRating(rating, of: library.browse.selectedPhoto.map { [$0] } ?? [])
                 }
-            }
-            ToolbarSpacer(.fixed)
-            ToolbarItem {
                 FlagButtons(flag: library.selectedPhotoMetadata?.flag ?? .unflagged) { flag in
                     library.setFlag(flag, of: library.browse.selectedPhoto.map { [$0] } ?? [])
                 }
             }
             ToolbarSpacer(.fixed)
-            // Just left of the crop tool, with the navigator below it while zoomed.
+            // In the crop tool's group, with the navigator below it while zoomed.
             ToolbarItem {
                 ZoomMenu(zoom: library.zoom)
             }
-            ToolbarSpacer(.fixed)
             if library.isCropping {
                 ToolbarItemGroup {
                     // Esc reaches the window before the menu bar, so the button holds it as well as the Photo menu.
