@@ -3,11 +3,10 @@ import Testing
 @testable import ProofKit
 
 struct PhoneToolTests {
-    @Test("The toolbar has Looks, Fine-tune and Crop, and Fine-tune lists Light, Color and Finish")
+    @Test("The toolbar has Looks, Light, Color, Finish and Crop, in that order")
     func toolOrder() {
         #expect(PhoneTool.allCases.map(\.title) == ["Looks", "Light", "Color", "Finish", "Crop"])
         #expect(PhoneTool.allCases.filter(\.hasSheet) == [.looks, .light, .color, .finish])
-        #expect(PhoneTool.fineTune == [.light, .color, .finish])
     }
 
     @Test("Looks has no sliders, and its Reset removes the film and the LUT, as the Mac's Looks card does")

@@ -3,9 +3,8 @@ import ProofUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Edit on iPhone (decisions 0054 and 0067): the photo with Looks, Fine-tune and Crop in the bottom
-/// toolbar. It opens on the Looks sheet, where most photos are done. Fine-tune is a menu of Light,
-/// Color and Finish (#454). Each sheet has a compact and a medium height, and the photo resizes to
+/// Edit on iPhone (decisions 0054 and 0067): the photo with Looks, Light, Color, Finish and Crop in
+/// the bottom toolbar (#462). It opens on the Looks sheet, where most photos are done. Each sheet has a compact and a medium height, and the photo resizes to
 /// stay whole above it. Crop turns the canvas into a crop mode (`PhoneCropToolbar`).
 /// Undo, History, Copy and Paste, Compare, the histogram and Reset are in the More menu. It is
 /// pushed from the Edit button of the photo selected in the grid (#292), and Back returns there.
@@ -249,22 +248,22 @@ struct PhoneEditor: View {
                 .disabled(!isEditable || library.exports.isVisible)
             }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
-            // Three buttons of their own, each on its own glass, rather than one grouped control.
-            ToolbarItem(placement: .bottomBar) { toolButton(.looks) }
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                Menu {
-                    ForEach(PhoneTool.fineTune) { tool in
-                        Button(tool.title, systemImage: tool.systemImage) { open(tool) }
-                    }
-                } label: {
-                    Label("Fine-tune", systemImage: "slider.horizontal.3")
-                }
-                .disabled(!isEditable || library.selectedEdit == nil)
-            }
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { toolButton(.crop) }
+            toolButtons
         }
+    }
+
+    /// Buttons of their own, each on its own glass, rather than one grouped control, and each one
+    /// tap from its sheet (#462).
+    @ToolbarContentBuilder private var toolButtons: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) { toolButton(.looks) }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { toolButton(.light) }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { toolButton(.color) }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { toolButton(.finish) }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { toolButton(.crop) }
     }
 
     private func toolButton(_ tool: PhoneTool) -> some View {
