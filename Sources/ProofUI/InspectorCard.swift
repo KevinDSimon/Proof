@@ -1,17 +1,17 @@
 import ProofKit
 import SwiftUI
 
-/// One group of the inspector as a card with its title inside, as Pixelmator Pro lays out its
-/// adjustments on iPhone and iPad. Reset sits beside an optional switch; turning the switch off
-/// closes the card, and what that means for the photo is up to the caller. In a panel that sets
-/// `foldedCards`, a titled card also has a disclosure arrow that folds it. The cards are laid out
-/// by hand rather than as a grouped `Form`, which on macOS removes the filled background from
-/// pop-up buttons inside it.
+/// One group of the inspector as a card, with its title just above it in the grouped style of
+/// Apple's lists (#470). Reset and an optional switch sit across from the title; turning the switch
+/// off closes the card, and what that means for the photo is up to the caller. In a panel that sets
+/// `foldedCards`, or given `isExpanded`, a titled card also has a disclosure arrow that folds it.
+/// The cards are laid out by hand rather than as a grouped `Form`, which on macOS removes the
+/// filled background from pop-up buttons inside it.
 public struct InspectorCard<Content: View>: View {
-    /// Space between cards.
-    public static var spacing: CGFloat { 16 }
-    /// Space between the controls inside a card, and around them.
-    public static var controlSpacing: CGFloat { 14 }
+    /// Space between cards: one card's bottom and the next card's title.
+    public static var spacing: CGFloat { GroupedStyle.groupSpacing }
+    /// Space between the controls inside a card.
+    public static var controlSpacing: CGFloat { GroupedStyle.rowSpacing }
     public static var padding: CGFloat { 16 }
     #if os(macOS)
     static var headerSpacing: CGFloat { 8 }
@@ -22,7 +22,7 @@ public struct InspectorCard<Content: View>: View {
     /// About the grouped form's cards on macOS 26, which these replace.
     public static var cornerRadius: CGFloat { 14 }
     /// The names of controls inside a card: between the primary and secondary label colors, which
-    /// macOS has no stop for, so the card's title reads first but the names don't look dull.
+    /// macOS has no stop for, so the names read clearly without competing with the values.
     public static var labelColor: Color { Color.primary.opacity(0.75) }
 
     var title: String?
@@ -32,6 +32,8 @@ public struct InspectorCard<Content: View>: View {
     var showsSwitch = true
     var canReset = false
     var reset: (() -> Void)?
+    /// Folds the card by this binding rather than by the panel's `foldedCards`.
+    var isExpanded: Binding<Bool>?
     @ViewBuilder var content: () -> Content
 
     @Environment(\.colorScheme) private var colorScheme
@@ -41,60 +43,65 @@ public struct InspectorCard<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(title: String? = nil, isOn: Binding<Bool>? = nil, showsSwitch: Bool = true, canReset: Bool = false,
-                reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+                reset: (() -> Void)? = nil, isExpanded: Binding<Bool>? = nil,
+                @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.isOn = isOn
         self.showsSwitch = showsSwitch
         self.canReset = canReset
         self.reset = reset
+        self.isExpanded = isExpanded
         self.content = content
     }
 
     public var body: some View {
-        Group {
-            if let title, let foldedCards {
-                // The same disclosure arrow as the Info card. It folds the card apart from the
-                // switch; unfolding a card that is off turns it on, since an off card shows nothing.
-                let isExpanded = Binding(
-                    get: { foldedCards.wrappedValue.isExpanded(title, isOn: isOn?.wrappedValue ?? true) },
-                    set: { expanded in
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                            foldedCards.wrappedValue.setFolded(title, !expanded)
-                            if expanded { isOn?.wrappedValue = true }
-                        }
-                    })
-                DisclosureGroup(isExpanded: isExpanded) {
-                    VStack(alignment: .leading, spacing: Self.controlSpacing) {
-                        content()
-                    }
-                    .padding(.top, Self.controlSpacing)
-                } label: {
-                    header(title) { isExpanded.wrappedValue.toggle() }
-                }
-            } else {
+        let expanded = expandedBinding
+        let showsContent = (expanded?.wrappedValue ?? true) && (isOn?.wrappedValue ?? true)
+        VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
+            if let title {
+                header(title, expanded: expanded)
+                    // Lined up with the controls inside the card, as a grouped list's headings are.
+                    .padding(.horizontal, Self.padding)
+            }
+            if showsContent {
                 VStack(alignment: .leading, spacing: Self.controlSpacing) {
-                    if let title { header(title) }
-                    if isOn?.wrappedValue ?? true {
-                        content()
-                    }
+                    content()
                 }
+                .padding(Self.padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                    .fill(Color(white: isInspectorSheet ? Self.sheetFillGray : Self.fillGray(for: colorScheme))))
             }
         }
-        .padding(Self.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-            .fill(Color(white: isInspectorSheet ? Self.sheetFillGray : Self.fillGray(for: colorScheme))))
     }
 
-    /// `fold`, when given, runs on a click anywhere in the row but Reset and the switch, so the
-    /// title and the space beside it fold the card as well as the small arrow does.
-    private func header(_ title: String, fold: (() -> Void)? = nil) -> some View {
-        Group {
+    /// Whether the card is open, for a titled card that folds; `nil` for one that doesn't.
+    private var expandedBinding: Binding<Bool>? {
+        if let isExpanded { return isExpanded }
+        guard let title, let foldedCards else { return nil }
+        // It folds the card apart from the switch; unfolding a card that is off turns it on,
+        // since an off card shows nothing.
+        return Binding(
+            get: { foldedCards.wrappedValue.isExpanded(title, isOn: isOn?.wrappedValue ?? true) },
+            set: { expanded in
+                foldedCards.wrappedValue.setFolded(title, !expanded)
+                if expanded { isOn?.wrappedValue = true }
+            })
+    }
+
+    /// A click anywhere in the row but Reset and the switch folds a card that folds, so the title
+    /// and the space beside it fold the card as well as the small arrow does.
+    private func header(_ title: String, expanded: Binding<Bool>?) -> some View {
+        let fold = expanded.map { expanded in
+            { withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { expanded.wrappedValue.toggle() } }
+        }
+        return Group {
             if dynamicTypeSize.isAccessibilitySize {
                 // At the accessibility text sizes the title takes its own line, with Reset and the
                 // switch under it, since the three don't fit across the card.
                 VStack(alignment: .leading, spacing: 8) {
-                    headerTitle(title)
+                    headerTitle(title, expanded: expanded, fold: fold)
                     HStack(spacing: 8) {
                         Spacer()
                         headerControls(title)
@@ -102,7 +109,7 @@ public struct InspectorCard<Content: View>: View {
                 }
             } else {
                 HStack(spacing: Self.headerSpacing) {
-                    headerTitle(title)
+                    headerTitle(title, expanded: expanded, fold: fold)
                         // One line, ahead of the buttons, so "White Balance" doesn't wrap beside Reset.
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -115,10 +122,25 @@ public struct InspectorCard<Content: View>: View {
         .onTapGesture { fold?() }
     }
 
-    private func headerTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
+    private func headerTitle(_ title: String, expanded: Binding<Bool>?, fold: (() -> Void)?) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .groupHeading()
+            if let expanded, let fold {
+                // The disclosure arrow, after the title as in the Finder's sidebar sections.
+                Button(action: fold) {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
+                        .minimumTouchTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
+                .accessibilityHint(expanded.wrappedValue ? "Hides these controls" : "Shows these controls")
+            }
+        }
     }
 
     @ViewBuilder private func headerControls(_ title: String) -> some View {
@@ -132,7 +154,7 @@ public struct InspectorCard<Content: View>: View {
                 .controlSize(.small)
             #else
             // An icon, so the title keeps the room in the iPad's narrow inspector, whose width
-            // iPadOS sets (#335). It dims while there is nothing to reset.
+            // iPadOS sets (#335).
             Button("Reset", systemImage: "arrow.counterclockwise", action: reset)
                 .labelStyle(.iconOnly)
                 .buttonStyle(ResetButtonStyle())
@@ -142,7 +164,11 @@ public struct InspectorCard<Content: View>: View {
             #endif
             }
                 .fixedSize()
+                // Shown only while the card has changes, so unchanged cards don't repeat a gray
+                // Reset beside the photo. It keeps its place, so the switch doesn't move (#432).
+                .opacity(canReset ? 1 : 0)
                 .disabled(!canReset)
+                .accessibilityHidden(!canReset)
                 .accessibilityLabel("Reset \(title)")
         }
         if let isOn {
@@ -228,7 +254,8 @@ public extension Library {
     }
 }
 
-/// The inspector's cards in a scrolling column on the interface's dark gray, 16 pt from every edge.
+/// The inspector's cards in a scrolling column on the interface's dark gray, 16 pt from every edge,
+/// with the grouped style's space between them.
 public struct InspectorPanel<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @Environment(\.isInspectorSheet) private var isInspectorSheet
@@ -268,14 +295,12 @@ public struct InspectorPanel<Content: View>: View {
 }
 
 #if !os(macOS)
-/// The cards' Reset icon on iOS, white while there is something to reset and dimmed otherwise.
+/// The cards' Reset icon on iOS.
 private struct ResetButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium))
-            .foregroundStyle(isEnabled ? .primary : .tertiary)
+            .foregroundStyle(.primary)
             .opacity(configuration.isPressed ? 0.5 : 1)
             .minimumTouchTarget()
     }

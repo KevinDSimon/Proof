@@ -129,7 +129,7 @@ struct PhoneStraightenSlider: View {
                 library.isStraightening = adjusting
                 library.isAdjusting = adjusting
             })
-        .padding(.horizontal, 20)
+        .padding(.horizontal, GroupedStyle.sheetMargin)
         .padding(.vertical, 12)
         .disabled(library.turnedPhotoSize == nil)
     }
@@ -144,7 +144,7 @@ struct PhonePerspectiveSliders: View {
     var body: some View {
         ScrollView {
             PhoneToolSliders(library: library, adjustments: PhoneTool.crop.adjustments)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, GroupedStyle.sheetMargin)
                 .padding(.vertical, 12)
         }
         // About two and a half sliders, so the next one shows there is more.

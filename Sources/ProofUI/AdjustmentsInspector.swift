@@ -819,9 +819,7 @@ public struct AdjustmentsInspector: View {
     /// A heading over a group of sliders inside a card, as in Lightroom's panels.
     private func sectionHeading(_ title: String) -> some View {
         Text(title)
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
+            .groupHeading()
     }
 
     /// The detail amounts the photo shows, the camera's where the edit has none; `nil` until the

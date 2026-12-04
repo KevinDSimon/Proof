@@ -607,9 +607,7 @@ public struct MasksInspector: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
+            .groupHeading()
     }
 }
 
