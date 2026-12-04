@@ -8,9 +8,8 @@ import SwiftUI
 /// split view item AppKit makes for it, each time a split view in the window lays out again,
 /// since the item is made anew when the inspector's content changes.
 ///
-/// Edit only. Browse's Info panel keeps the split bar: there the item is made at launch, and
-/// AppKit ignores the setting on an item it already has, so the bar would change only after a
-/// visit to Edit.
+/// Edit only. Browse's Info panel already sits below the toolbar, and setting this on its item
+/// left it running up under the toolbar instead.
 struct InspectorBelowToolbar: NSViewRepresentable {
     let isEditing: Bool
     /// Whether the inspector is shown. A change here checks the items too.
