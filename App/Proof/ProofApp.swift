@@ -348,6 +348,7 @@ struct ContentView: View {
         .frame(minWidth: 800, minHeight: 500)
         .navigationTitle(library.windowTitle)
         .navigationSubtitle(library.windowSubtitle)
+        .background(InspectorBelowToolbar())
         .toolbar {
             if library.isEditing {
                 editToolbar
@@ -453,8 +454,7 @@ struct ContentView: View {
                 .help("Return to the folder (⌘↑)")
         }
         // The panels' buttons, beside the back button: History and Info open in the leading column,
-        // and the filmstrip runs under the photo. The trailing side sits over the inspector, which
-        // has room for only three groups. They share the back button's capsule: a ToolbarSpacer
+        // and the filmstrip runs under the photo. They share the back button's capsule: a ToolbarSpacer
         // between them is ignored here. The filter is left to Browse and View › Filter (#431).
         ToolbarItemGroup(placement: .navigation) {
             Button(library.isHistoryShown ? "Hide History" : "Show History",
@@ -553,7 +553,7 @@ struct ContentView: View {
         // photo and stays put when the inspector opens and closes.
         .toolbar {
             // Three groups at the trailing end, so the title stands on its own: zoom, the tools on the
-            // photo, and the inspector (#431). They sit over the inspector, which fits no more.
+            // photo, and the inspector (#431).
             // Rating is left to the Photo menu, its keys and the right-click menu, which act on every
             // selected photo.
             // Zoom leads the crop tool's group, with the navigator below it while zoomed. A menu
