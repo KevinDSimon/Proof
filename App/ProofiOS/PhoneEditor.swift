@@ -17,6 +17,8 @@ struct PhoneEditor: View {
     /// The tool the panel shows.
     @State private var tool = PhoneTool.looks
     @State private var panelHeight = PhonePanelHeight.compact
+    /// Whether the tool panel was dragged away, leaving Show Tools in the bottom toolbar.
+    @State private var isPanelHidden = false
     /// Whether the photo's opening tool has been chosen, once its edit was read.
     @State private var hasOpened = false
     /// Each tool's segment, and Selective Color's range, kept as the tabs change.
@@ -64,6 +66,8 @@ struct PhoneEditor: View {
                                sections: $sections, range: $range, availableHeight: availableHeight) {
                     // The panel lowers while the eyedropper is on the photo, and comes back after.
                     library.startSamplingWhiteBalance()
+                } hide: {
+                    isPanelHidden = true
                 }
                 .transition(.move(edge: .bottom))
             }
@@ -147,7 +151,7 @@ struct PhoneEditor: View {
 
     /// The tool panel, for a photo that can be edited, outside the canvas's modes and landscape.
     private var isPanelShown: Bool {
-        isEditable && !isInCanvasMode && !isInTool && !isFullScreen
+        isEditable && !isPanelHidden && !isInCanvasMode && !isInTool && !isFullScreen
     }
 
     private var allowsLandscape: Bool {
@@ -216,6 +220,18 @@ struct PhoneEditor: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            if isPanelHidden && isEditable {
+                // Where the tab bar was, so the tools come back from where they went.
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Show Tools", systemImage: "slider.horizontal.3") {
+                        panelHeight = .compact
+                        isPanelHidden = false
+                    }
+                    .accessibilityHint("Shows \(tool.title) and the other tools below the photo")
+                }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+            }
         }
     }
 

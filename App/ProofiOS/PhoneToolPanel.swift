@@ -11,7 +11,8 @@ enum PhonePanelHeight: CaseIterable {
 /// The iPhone editor's tools (#475), laid out as Find My's sheet is: Looks, Light, Color and Finish
 /// in a tab bar, and the chosen tool's controls above it. It is part of the editor's layout rather
 /// than a presented sheet, so it stays up, nothing can swipe it away, and the photo sits whole above
-/// it. Dragging the grabber or the tool's title moves it between its heights.
+/// it. Dragging the grabber or the tool's title moves it between its heights, and dragging it below
+/// the lower one hides it, leaving the photo the screen and Show Tools in the bottom toolbar.
 struct PhoneToolPanel: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -23,15 +24,17 @@ struct PhoneToolPanel: View {
     /// The height the editor gives the photo and the panel together.
     let availableHeight: CGFloat
     let openEyedropper: () -> Void
+    /// Hides the panel and its tab bar.
+    let hide: () -> Void
 
     /// The tab bar's height, with the home indicator's space below it, as the tabs' content reports
     /// it. Kept at its largest, since it can read less while the tab is changing.
     @State private var tabBarInset: CGFloat?
     /// How far the panel has been dragged, upward positive.
     @GestureState private var dragDistance: CGFloat = 0
-    /// The tool's first controls: its title, a segmented control and two sliders at the default text
-    /// size, taller at larger sizes so the sliders still show.
-    @ScaledMetric(relativeTo: .body) private var compactContent: CGFloat = 250
+    /// The tool's first controls: its title, a segmented control and a slider at the default text
+    /// size, taller at larger sizes so the slider still shows.
+    @ScaledMetric(relativeTo: .body) private var compactContent: CGFloat = 190
 
     var body: some View {
         VStack(spacing: 0) {
@@ -102,20 +105,26 @@ struct PhoneToolPanel: View {
         DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .updating($dragDistance) { value, distance, _ in distance = -value.translation.height }
             .onEnded { value in
-                // The height nearest where a flick would carry the panel.
+                // The height nearest where a flick would carry the panel, or away well below the
+                // lower one.
                 let target = points(for: height) - value.predictedEndTranslation.height
+                if target < points(for: .compact) - Self.hidingDistance {
+                    hide()
+                    return
+                }
                 height = PhonePanelHeight.allCases.min { abs(points(for: $0) - target) < abs(points(for: $1) - target) } ?? height
             }
     }
 
     private var shownHeight: CGFloat {
         let resting = points(for: height)
-        return min(max(resting + dragDistance, points(for: .compact)), points(for: .medium))
+        // Follows the finger below the lower height, down to the tab bar, so hiding it is felt
+        // coming.
+        return min(max(resting + dragDistance, tabBarHeight), points(for: .medium))
     }
 
     private func points(for height: PhonePanelHeight) -> CGFloat {
-        // Close to the tab bar's own height until the tabs first report it.
-        let tabBar = Self.grabberHeight + (tabBarInset ?? 90)
+        let tabBar = tabBarHeight
         // Never more than half the space, so the photo keeps the rest at the largest text sizes.
         let compact = tabBar + min(compactContent, availableHeight / 2 - tabBar)
         switch height {
@@ -124,7 +133,12 @@ struct PhoneToolPanel: View {
         }
     }
 
+    /// The grabber and the tab bar, close to the tab bar's own height until the tabs report it.
+    private var tabBarHeight: CGFloat { Self.grabberHeight + (tabBarInset ?? 90) }
+
     private static let grabberHeight: CGFloat = 16
+    /// How far below the lower height a drag or flick has to carry the panel to hide it.
+    private static let hidingDistance: CGFloat = 80
     /// The space between the panel and the screen's edges.
     private static let inset: CGFloat = 8
 }
