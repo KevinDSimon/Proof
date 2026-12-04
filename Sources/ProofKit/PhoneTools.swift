@@ -1,19 +1,15 @@
-/// The tools of the iPhone editor (decision 0054). Looks opens first, and with Crop it has its own
-/// button in the bottom toolbar; Light, Color and Finish are under Fine-tune between them
-/// (decision 0067, #454). Each but Crop opens a sheet over the same recipe the Mac edits; Crop opens
+/// The tools of the iPhone editor (decision 0054). Looks opens first. Each tool has its own button
+/// in the bottom toolbar, in this order (decision 0067, #462). Each but Crop opens a sheet over the same recipe the Mac edits; Crop opens
 /// the crop tool. Adjustments without a control here, such as Guided Upright or masks, are kept as they are.
 public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     case looks, light, color, finish, crop
 
-    /// The tools in the Fine-tune menu, in its order.
-    public static let fineTune: [PhoneTool] = [.light, .color, .finish]
-
     /// The tool the editor opens on (decision 0067): Looks for a photo with no edits, a film or a
-    /// LUT, and the first of Fine-tune, Light, for one edited without either (#390).
+    /// LUT, and Light for one edited without either (#390).
     public static func opening(for recipe: EditRecipe, unedited: EditRecipe = EditRecipe()) -> PhoneTool {
         switch InspectorSegment.opening(for: recipe, unedited: unedited) {
         case .looks: .looks
-        case .fineTune: fineTune[0]
+        case .fineTune: .light
         }
     }
 
@@ -54,7 +50,7 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     /// Every slider the tool's sheet can show, in order. A tool with segments shows them one
     /// segment at a time. Looks has none: it shows the film simulations or the LUT library, as the
     /// Mac's Looks card does, and Exposure, Temperature and the film's grain each stay in one place
-    /// under Fine-tune (#454). Crop has no sheet: its sliders are the Transform ones Perspective
+    /// under Light, Color or Finish (#454). Crop has no sheet: its sliders are the Transform ones Perspective
     /// shows below the photo in place of Straighten.
     public var adjustments: [PhoneAdjustment] {
         switch self {

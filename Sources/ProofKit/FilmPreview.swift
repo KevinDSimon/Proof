@@ -130,7 +130,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     }
 }
 
-/// Where editing opens on iPhone (decision 0067): the Looks sheet, or Fine-tune's first tool. The Mac
+/// Where editing opens on iPhone (decision 0067): the Looks sheet, or Light. The Mac
 /// and iPad inspector has no segments since #443; its Looks card has `LookSource`.
 public enum InspectorSegment: String, CaseIterable, Sendable {
     case looks, fineTune
