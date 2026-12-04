@@ -2,10 +2,10 @@ import Foundation
 import ProofKit
 
 extension LUTLibrary {
-    /// The person's LUTs: in Application Support on the Mac, which opens them in the Finder, and on
-    /// iPad and iPhone in Documents, so Files shows them under Proof, where they're renamed and
-    /// removed (#457). The canvas, thumbnails and the Looks section share it, so a LUT is read and
-    /// prepared once.
+    /// The person's LUTs: in Application Support on the Mac, and on iPad and iPhone in Documents,
+    /// where #457 moved them. LUTs can't be added or chosen since #467 (decision 0078), so Files no
+    /// longer shows them, but the library stays where it is so edits saved with a LUT find it. The
+    /// canvas, thumbnails and the Looks card share it, so a LUT is read and prepared once.
     public static let shared: LUTLibrary = {
         #if os(macOS)
         return LUTLibrary()

@@ -3,49 +3,31 @@ import ProofUI
 import SwiftUI
 
 /// The Looks sheet, where editing on iPhone starts (decision 0067, #454), as the Mac's Looks card:
-/// Simulations or LUTs at the top, opening on LUTs for a photo with a LUT. Simulations shows the
-/// stocks as previews of the photo, with a black-and-white stock its color filters (decision 0074);
-/// LUTs shows the person's LUT library and Strength. Exposure is under Light, Temperature under
-/// Color and the film's grain under Finish, each in one place as on the Mac.
+/// the stocks as previews of the photo, with a black-and-white stock its color filters (decision
+/// 0074). LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
+/// Remove and Strength above the stocks. Exposure is under Light, Temperature under Color and the
+/// film's grain under Finish, each in one place as on the Mac.
 struct PhoneLookControls: View {
     let library: Library
     let renderer: RAWRenderer?
-    /// The half shown, chosen for each photo when its edit is read; `nil` until then. The sheet
-    /// keeps it, so adding looks from its "•••" menu can show them.
-    @Binding var source: LookSource?
 
     var body: some View {
-        let shown = source ?? .simulations
+        let recipe = library.selectedEdit?.recipe
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Looks", selection: Binding(get: { shown }, set: { source = $0 })) {
-                ForEach(LookSource.allCases, id: \.self) { Text($0.title).tag($0) }
+            // Above the groups of stocks, which run past the sheet's height, so it shows.
+            if recipe?.offersLook == true {
+                SavedLUTControls(library: library)
             }
-            .segmentedPicker()
-            .labelsHidden()
-            switch shown {
-            case .simulations:
-                PhoneFilmStrip(library: library, renderer: renderer)
-                if library.selectedEdit?.recipe.film?.takesFilters == true {
-                    FilmFilterPicker(library: library)
-                }
-            case .luts:
-                LookSection(library: library, isCard: false, layout: .rows)
+            PhoneFilmStrip(library: library, renderer: renderer)
+            if recipe?.film?.takesFilters == true {
+                FilmFilterPicker(library: library)
             }
         }
-        // Chosen once the photo's edit is read, so choosing a LUT or a stock doesn't switch halves.
-        .onChange(of: openedEdit, initial: true) {
-            source = library.selectedEdit.map { LookSource.opening(for: $0.recipe) }
-        }
-    }
-
-    /// The photo in Edit, once its edit has been read.
-    private var openedEdit: PhotoReference? {
-        library.selectedEdit == nil ? nil : library.browse.selectedPhoto
     }
 }
 
-/// A row of stocks for each group, Color, Cine, Slide and Black & White, under its heading and
-/// scrolling sideways, as the LUTs are in rows by folder (#457). None comes first in the first row.
+/// The stocks of each group, Color, Cine, Slide and Black & White, in a grid under its heading
+/// (#467). None comes first in the first group.
 private struct PhoneFilmStrip: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -53,7 +35,7 @@ private struct PhoneFilmStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(FilmStock.Group.shown, id: \.self) { group in
-                PreviewRow(group.title, selection: chosen) {
+                PreviewSection(group.title) {
                     if group == FilmStock.Group.shown.first {
                         tile(nil)
                     }
@@ -70,8 +52,9 @@ private struct PhoneFilmStrip: View {
     }
 
     private func tile(_ stock: FilmStock?) -> some View {
-        RowTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
-                isSelected: stock == chosen, titleLines: 2) { choose(stock) }
+        SectionTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
+                    isSelected: stock == chosen) { choose(stock) }
+            // The sheet scrolls to the chosen stock when it opens.
             .id(stock)
     }
 

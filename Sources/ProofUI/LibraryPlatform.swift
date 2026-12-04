@@ -20,8 +20,6 @@ public struct LibraryPlatform: Sendable {
     public var beep: @MainActor () -> Void
     /// Shows the files in the system's file browser, selected.
     public var revealFiles: @MainActor ([URL]) -> Void
-    /// Opens a folder in the system's file browser.
-    public var openFolder: @MainActor (URL) -> Void
     /// Puts text on the pasteboard.
     public var copyString: @MainActor (String) -> Void
     /// Starts calling the handler with each `Event`, on the main thread.
@@ -49,7 +47,6 @@ public struct LibraryPlatform: Sendable {
     public init(clickModifiers: @escaping @MainActor () -> EventModifiers,
                 beep: @escaping @MainActor () -> Void,
                 revealFiles: @escaping @MainActor ([URL]) -> Void,
-                openFolder: @escaping @MainActor (URL) -> Void,
                 copyString: @escaping @MainActor (String) -> Void,
                 observe: @escaping @MainActor (_ handler: @escaping @MainActor (Event) -> Void) -> Void,
                 sidewaysDrag: (@MainActor (AnyView, SidewaysDragActions) -> AnyView)? = nil,
@@ -61,7 +58,6 @@ public struct LibraryPlatform: Sendable {
         self.clickModifiers = clickModifiers
         self.beep = beep
         self.revealFiles = revealFiles
-        self.openFolder = openFolder
         self.copyString = copyString
         self.observe = observe
         self.sidewaysDrag = sidewaysDrag

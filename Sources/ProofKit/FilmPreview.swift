@@ -131,7 +131,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
 }
 
 /// Where editing opens on iPhone (decision 0067): the Looks sheet, or Light. The Mac
-/// and iPad inspector has no segments since #443; its Looks card has `LookSource`.
+/// and iPad inspector has no segments since #443.
 public enum InspectorSegment: String, CaseIterable, Sendable {
     case looks, fineTune
 
@@ -151,25 +151,6 @@ public enum InspectorSegment: String, CaseIterable, Sendable {
 
     /// The setting Exposure changes: one value, in Basic on the Mac and under Light on iPhone.
     public static var exposure: WritableKeyPath<EditRecipe, Double> & Sendable { \.basic.exposure }
-}
-
-/// The two halves of the Looks card on the Mac and iPad (#443) and the iPhone's Looks sheet (#454): the film simulations, or the
-/// person's own LUTs. A photo has one or the other.
-public enum LookSource: String, CaseIterable, Sendable {
-    case simulations, luts
-
-    public var title: String {
-        switch self {
-        case .simulations: "Simulations"
-        case .luts: "LUTs"
-        }
-    }
-
-    /// The half the card opens on for a photo whose edit is `recipe`: LUTs when it has a look,
-    /// Simulations otherwise.
-    public static func opening(for recipe: EditRecipe) -> LookSource {
-        recipe.look != nil ? .luts : .simulations
-    }
 }
 
 public typealias FilmPreviewRecord = PreviewRecord<FilmPreviewTarget>

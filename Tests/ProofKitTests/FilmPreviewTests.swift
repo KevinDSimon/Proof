@@ -112,15 +112,29 @@ struct FilmPreviewTests {
         #expect(decoded.look == recipe.look)
     }
 
-    @Test("The Looks card opens on LUTs for a photo with a look, and on Simulations otherwise")
-    func openingLookSource() {
-        #expect(LookSource.opening(for: EditRecipe()) == .simulations)
-        var filmed = EditRecipe()
-        filmed.film = Film(.kodakPortra400)
-        #expect(LookSource.opening(for: filmed) == .simulations)
-        var looked = EditRecipe()
-        looked.look = Look(lut: "Teal.cube")
-        #expect(LookSource.opening(for: looked) == .luts)
+    @Test("The Looks card offers no LUT for a new edit, and shows a saved LUT's name and Strength until it's removed")
+    func savedLUTOnly() {
+        var recipe = EditRecipe()
+        #expect(!recipe.offersLook)
+        recipe.chooseFilm(.kodakPortra400)
+        #expect(!recipe.offersLook)
+
+        var saved = EditRecipe()
+        saved.look = Look(lut: "Redlamp/Base Warm.cube", strength: 0.6)
+        #expect(saved.offersLook)
+        #expect(saved.look?.name == "Base Warm")
+        #expect(saved.look?.strength == 0.6)
+        // As the card's Remove LUT does.
+        saved.look = nil
+        #expect(!saved.offersLook)
+    }
+
+    @Test("Choosing a film for an edit saved with a LUT removes the LUT")
+    func filmRemovesSavedLUT() {
+        var recipe = EditRecipe()
+        recipe.look = Look(lut: "Teal.cube", strength: 0.6)
+        recipe.chooseFilm(.kodakGold200)
+        #expect(!recipe.offersLook)
     }
 
     @Test("Exposure on the iPhone Film sheet and under Light is one value, Basic's")

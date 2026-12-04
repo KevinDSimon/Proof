@@ -1,7 +1,6 @@
 import ProofKit
 import ProofUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Edit on iPhone (decisions 0054 and 0067): the photo with Looks, Light, Color, Finish and Crop in
 /// the bottom toolbar (#462). It opens on the Looks sheet, where most photos are done. Each sheet has a compact and a medium height, and the photo resizes to
@@ -332,7 +331,7 @@ struct PhoneEditor: View {
     private var isEditable: Bool { photo?.isEditable != false }
 }
 
-/// One tool's sheet: its sliders, or for Looks the film simulations and the LUT library, under the tool's name with Reset and Close, on the tool panel's gray. Light, Color and Finish
+/// One tool's sheet: its sliders, or for Looks the film simulations, under the tool's name with Reset and Close, on the tool panel's gray. Light, Color and Finish
 /// have segments, named for the Mac's cards or, for Light, the Basic card's Tone heading and the
 /// Curve card, above their controls, and Reset then resets the segment shown.
 private struct ToolSheet: View {
@@ -344,86 +343,72 @@ private struct ToolSheet: View {
     @Binding var range: ColorRange
     let close: () -> Void
     let openEyedropper: () -> Void
-    @State private var lookSource: LookSource?
-    @State private var isAddingLooks = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                Group {
-                    if tool == .looks {
-                        PhoneLookControls(library: library, renderer: renderer, source: $lookSource)
-                    } else if let section {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
-                                ForEach(tool.sections) { Text($0.title).tag($0) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        if tool == .looks {
+                            PhoneLookControls(library: library, renderer: renderer)
+                        } else if let section {
+                            VStack(alignment: .leading, spacing: 14) {
+                                Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
+                                    ForEach(tool.sections) { Text($0.title).tag($0) }
+                                }
+                                .segmentedPicker()
+                                .labelsHidden()
+                                .padding(.bottom, 4)
+                                sectionContent(section)
                             }
-                            .segmentedPicker()
-                            .labelsHidden()
-                            .padding(.bottom, 4)
-                            sectionContent(section)
+                        } else {
+                            PhoneToolSliders(library: library, tool: tool, renderer: renderer)
                         }
-                    } else {
-                        PhoneToolSliders(library: library, tool: tool, renderer: renderer)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+                    .disabled(library.selectedEdit == nil)
+                }
+                .softTopScrollEdge()
+                // A chosen stock in a lower group would start below the sheet's height.
+                .onAppear {
+                    if tool == .looks, let stock = library.selectedEdit?.recipe.film?.stock {
+                        proxy.scrollTo(Optional(stock), anchor: .center)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
-                .disabled(library.selectedEdit == nil)
-            }
-            .softTopScrollEdge()
-            .background(Color.toolPanel.ignoresSafeArea())
-            .navigationTitle(tool.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    // Icons rather than words in the bar, as the close button is (#383).
-                    Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
-                        .disabled(!canReset)
-                }
-                if tool.hasAuto {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // With a film, a menu of the metering patterns, as on the Mac (#458).
-                        AutoMenu(library: library, renderer: renderer) {
-                            Label("Auto", systemImage: "wand.and.sparkles")
+                .background(Color.toolPanel.ignoresSafeArea())
+                .navigationTitle(tool.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        // Icons rather than words in the bar, as the close button is (#383).
+                        Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
+                            .disabled(!canReset)
+                    }
+                    if tool.hasAuto {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            // With a film, a menu of the metering patterns, as on the Mac (#458).
+                            AutoMenu(library: library, renderer: renderer) {
+                                Label("Auto", systemImage: "wand.and.sparkles")
+                            }
+                            .accessibilityLabel("Auto Tone")
+                            .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                                               ? "Sets Exposure for the film"
+                                               : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                         }
-                        .accessibilityLabel("Auto Tone")
-                        .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                                           ? "Sets Exposure for the film"
-                                           : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     }
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                if tool == .looks {
                     ToolbarItem(placement: .topBarTrailing) {
-                        LooksMenu(library: library) { isAddingLooks = true }
+                        Button(role: .close, action: close)
                     }
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .close, action: close)
                 }
             }
         }
         // iOS draws buttons and menus in the accent color, the highlight, which is for small
         // marks of state only (decision 0041).
         .tint(.white)
-        .fileImporter(isPresented: $isAddingLooks, allowedContentTypes: [Self.cubeType, .folder],
-                      allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                Task {
-                    if let message = await library.looks.importItems(urls) { library.errorMessage = message }
-                    // Shows what was added, from either half.
-                    lookSource = .luts
-                }
-            case .failure(let error): library.errorMessage = error.localizedDescription
-            }
-        }
     }
-
-    private static let cubeType = UTType(filenameExtension: LUTLibrary.fileExtension, conformingTo: .data) ?? .data
 
     /// The segment's groups: a heading in the headline style over its controls and sliders, and a
     /// line between groups, so what belongs together shows without indenting sliders.

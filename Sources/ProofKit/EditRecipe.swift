@@ -502,4 +502,9 @@ public struct Look: Codable, Equatable, Sendable {
         self.lut = lut
         self.strength = strength
     }
+
+    /// The LUT's name as the Looks card shows it: its file name without the folder or `.cube`.
+    public var name: String {
+        ((lut as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
 }

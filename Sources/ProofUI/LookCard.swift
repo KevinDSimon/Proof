@@ -1,28 +1,23 @@
 import ProofKit
 import SwiftUI
 
-/// The Looks card, first in the Mac and iPad inspector (#443): the photo's starting look, a film
-/// simulation or one of the person's own LUTs, never both, since one on the other grades the
-/// photo twice. A segmented control at its top shows Simulations or LUTs, opening on LUTs for a
-/// photo with a look. The controls that only mean something with the look chosen stay here: a
-/// black-and-white stock's color filter and a LUT's Strength. Exposure and its metering are in
-/// Basic, and the film's own grain and halation in Effects, where they are with or without a film.
+/// The Looks card, first in the Mac and iPad inspector (#443): the film simulations, shown
+/// directly. LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
+/// Strength and Remove above the films, until it is removed or a film is chosen. The controls that
+/// only mean something with the look chosen stay here: a black-and-white stock's color filter and
+/// a saved LUT's Strength. Exposure and its metering are in Basic, and the film's own grain and
+/// halation in Effects, where they are with or without a film.
 ///
-/// The switch shows once the shown half has a choice, and compares the photo with and without it.
-/// Reset removes the film and the look. An edit saved with both shows each in its half.
+/// The switch shows once the photo has a film or a LUT, and compares the photo with and without it.
+/// Reset removes the film and the LUT.
 struct LookCard: View {
     let library: Library
     let renderer: RAWRenderer?
-    /// The half shown, chosen for each photo when its edit is read; `nil` until then.
-    @State private var source: LookSource?
 
     var body: some View {
         let recipe = library.selectedEdit?.recipe
-        let shown = source ?? .simulations
-        let group: AdjustmentGroup? = switch shown {
-        case .simulations: recipe?.film == nil ? nil : .film
-        case .luts: recipe?.look == nil ? nil : .look
-        }
+        // An edit saved with both, from before #443, switches its film; its LUT has Remove.
+        let group: AdjustmentGroup? = recipe?.film != nil ? .film : recipe?.look != nil ? .look : nil
         // With nothing chosen the switch is hidden but keeps its place, so it doesn't move Reset
         // when a look is chosen (#450).
         InspectorCard(title: "Looks", isOn: group.map { library.isOnBinding($0) } ?? .constant(true),
@@ -34,30 +29,12 @@ struct LookCard: View {
                               $0.look = nil
                           }
                       }) {
-            Picker("Looks", selection: Binding(get: { shown }, set: { source = $0 })) {
-                ForEach(LookSource.allCases, id: \.self) { source in
-                    Text(source.title).tag(source)
-                }
+            if recipe?.offersLook == true {
+                SavedLUTControls(library: library)
             }
-            .segmentedPicker()
-            .labelsHidden()
-            .buttonSizing(.flexible)
-            .frame(maxWidth: .infinity)
-            switch shown {
-            case .simulations: FilmPicker(library: library, renderer: renderer)
-            case .luts: LookSection(library: library, isCard: false)
-            }
+            FilmPicker(library: library, renderer: renderer)
         }
         .disabled(library.selectedEdit == nil)
-        // Chosen once the photo's edit is read, so choosing a LUT or a stock doesn't switch halves.
-        .onChange(of: openedEdit, initial: true) {
-            source = library.selectedEdit.map { LookSource.opening(for: $0.recipe) }
-        }
-    }
-
-    /// The photo in Edit, once its edit has been read.
-    private var openedEdit: PhotoReference? {
-        library.selectedEdit == nil ? nil : library.browse.selectedPhoto
     }
 }
 

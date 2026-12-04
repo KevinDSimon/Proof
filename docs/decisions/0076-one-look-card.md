@@ -22,3 +22,4 @@ Decision 0067 split the Mac and iPad inspector into Film and Fine-tune segments 
 - Each control is in one place on the Mac and iPad, and the films and LUTs are side by side.
 - Decision 0067's rules for the Mac and iPad segments, the Film card and the place of Looks below the color cards no longer apply.
 - Amended 2026-12-04 (#462): Fine-tune is gone from the iPhone's bottom toolbar. Light, Color and Finish are buttons of their own beside Looks and Crop, so each sheet is one tap away.
+- Amended 2026-12-04 (#467): LUTs leave the interface, so the Looks card and the iPhone's Looks sheet show films only. An edit saved with a LUT keeps it, with its name, Strength and Remove. See decision 0078.
