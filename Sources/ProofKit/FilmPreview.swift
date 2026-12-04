@@ -113,30 +113,30 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     }
 }
 
-/// Where editing opens on iPhone (decision 0067): the Film sheet, or Fine-tune's first tool. The Mac
+/// Where editing opens on iPhone (decision 0067): the Looks sheet, or Fine-tune's first tool. The Mac
 /// and iPad inspector has no segments since #443; its Looks card has `LookSource`.
 public enum InspectorSegment: String, CaseIterable, Sendable {
-    case film, fineTune
+    case looks, fineTune
 
     public var title: String {
         switch self {
-        case .film: "Film"
+        case .looks: "Looks"
         case .fineTune: "Fine-tune"
         }
     }
 
-    /// The segment the inspector opens on for a photo whose edit is `recipe`: Film for a photo with
-    /// no edits or with a film, and Fine-tune for one edited without a film. `unedited` is the
-    /// photo's edit before any change, such as the crop its camera saved.
+    /// Where editing opens for a photo whose edit is `recipe`: Looks for a photo with no edits, a
+    /// film or a LUT, and Fine-tune for one edited without either. `unedited` is the photo's edit
+    /// before any change, such as the crop its camera saved.
     public static func opening(for recipe: EditRecipe, unedited: EditRecipe = EditRecipe()) -> InspectorSegment {
-        recipe.film != nil || recipe == unedited || recipe.isNeutral ? .film : .fineTune
+        recipe.film != nil || recipe.look != nil || recipe == unedited || recipe.isNeutral ? .looks : .fineTune
     }
 
-    /// The setting Exposure changes: one value, on the Film sheet and under Light on iPhone.
+    /// The setting Exposure changes: one value, in Basic on the Mac and under Light on iPhone.
     public static var exposure: WritableKeyPath<EditRecipe, Double> & Sendable { \.basic.exposure }
 }
 
-/// The two halves of the Looks card on the Mac and iPad (#443): the film simulations, or the
+/// The two halves of the Looks card on the Mac and iPad (#443) and the iPhone's Looks sheet (#454): the film simulations, or the
 /// person's own LUTs. A photo has one or the other.
 public enum LookSource: String, CaseIterable, Sendable {
     case simulations, luts

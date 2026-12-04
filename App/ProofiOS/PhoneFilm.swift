@@ -2,34 +2,45 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// The Film sheet, where editing on iPhone starts (decision 0067): the stocks as previews of the
-/// photo, with a black-and-white stock its color filters (decision 0074), then Exposure and
-/// Temperature, and with a film chosen, a switch for its grain.
-/// Everything else is under Fine-tune.
-struct PhoneFilmControls: View {
+/// The Looks sheet, where editing on iPhone starts (decision 0067, #454), as the Mac's Looks card:
+/// Simulations or LUTs at the top, opening on LUTs for a photo with a LUT. Simulations shows the
+/// stocks as previews of the photo, with a black-and-white stock its color filters (decision 0074);
+/// LUTs shows the person's LUT library and Strength. Exposure is under Light, Temperature under
+/// Color and the film's grain under Finish, each in one place as on the Mac.
+struct PhoneLookControls: View {
     let library: Library
     let renderer: RAWRenderer?
+    /// The half shown, chosen for each photo when its edit is read; `nil` until then.
+    @State private var source: LookSource?
 
     var body: some View {
+        let shown = source ?? .simulations
         VStack(alignment: .leading, spacing: 14) {
-            PhoneFilmStrip(library: library, renderer: renderer)
-            if film?.takesFilters == true {
-                FilmFilterPicker(library: library)
+            Picker("Looks", selection: Binding(get: { shown }, set: { source = $0 })) {
+                ForEach(LookSource.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            PhoneToolSliders(library: library, tool: .film)
-            if film?.formsGrain == true {
-                Toggle("Grain", isOn: Binding(
-                    get: { (library.selectedEdit?.recipe.film?.grain ?? 0) > 0 },
-                    // On brings back the stock's own amount; Fine-tune › Finish sets another.
-                    set: { isOn in library.changeEdit { $0.film?.grain = isOn ? 100 : 0 } }))
-                    // Switches are one of the small marks of state the highlight is for (decision 0041).
-                    .tint(.highlight)
-                    .accessibilityHint("The film's own grain")
+            .segmentedPicker()
+            .labelsHidden()
+            switch shown {
+            case .simulations:
+                PhoneFilmStrip(library: library, renderer: renderer)
+                if library.selectedEdit?.recipe.film?.takesFilters == true {
+                    FilmFilterPicker(library: library)
+                }
+            case .luts:
+                LookSection(library: library, isCard: false)
             }
+        }
+        // Chosen once the photo's edit is read, so choosing a LUT or a stock doesn't switch halves.
+        .onChange(of: openedEdit, initial: true) {
+            source = library.selectedEdit.map { LookSource.opening(for: $0.recipe) }
         }
     }
 
-    private var film: Film? { library.selectedEdit?.recipe.film }
+    /// The photo in Edit, once its edit has been read.
+    private var openedEdit: PhotoReference? {
+        library.selectedEdit == nil ? nil : library.browse.selectedPhoto
+    }
 }
 
 /// None and each stock as a small preview of the photo, in a row that scrolls sideways. The
@@ -106,7 +117,7 @@ private struct PhoneFilmStrip: View {
     private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }
 
     /// The sheet has no card switches, so choosing a stock turns Film on, as the Mac's card does.
-    /// The first stock chosen meters the photo, as on the Mac (decision 0068).
+    /// Choosing a stock meters the photo and removes a LUT, as on the Mac (decisions 0068 and 0076).
     private func choose(_ stock: FilmStock?) {
         library.chooseFilm(stock, with: renderer)
     }

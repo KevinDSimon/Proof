@@ -34,19 +34,24 @@ struct FilmPreviewTests {
         #expect(FilmPreviewTarget(url: url, recipe: other) != target)
     }
 
-    @Test("The inspector opens on Film for a photo with no edits or with a film, and on Fine-tune for one edited without a film")
+    @Test("iPhone editing opens on Looks for a photo with no edits, a film or a LUT, and on Fine-tune for one edited without either")
     func openingSegment() {
-        #expect(InspectorSegment.opening(for: EditRecipe()) == .film)
+        #expect(InspectorSegment.opening(for: EditRecipe()) == .looks)
         var edited = EditRecipe()
         edited.basic.contrast = 20
         #expect(InspectorSegment.opening(for: edited) == .fineTune)
         var filmed = edited
         filmed.film = Film(.kodakPortra400)
-        #expect(InspectorSegment.opening(for: filmed) == .film)
+        #expect(InspectorSegment.opening(for: filmed) == .looks)
+        var graded = edited
+        graded.look = Look(lut: "Teal.cube")
+        #expect(InspectorSegment.opening(for: graded) == .looks)
+        #expect(PhoneTool.opening(for: graded) == .looks)
+        #expect(PhoneTool.opening(for: edited) == .light)
         // The crop a camera saved in the file isn't an edit.
         var camera = EditRecipe()
         camera.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        #expect(InspectorSegment.opening(for: camera, unedited: camera) == .film)
+        #expect(InspectorSegment.opening(for: camera, unedited: camera) == .looks)
         #expect(InspectorSegment.opening(for: camera) == .fineTune)
     }
 

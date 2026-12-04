@@ -2,9 +2,9 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// Edit on iPhone (decisions 0054 and 0067): the photo with Film, Fine-tune and Crop in the bottom
-/// toolbar. It opens on the Film sheet, where most photos are done. Fine-tune is a menu of Light,
-/// Color, Finish and Looks. Each sheet has a compact and a medium height, and the photo resizes to
+/// Edit on iPhone (decisions 0054 and 0067): the photo with Looks, Fine-tune and Crop in the bottom
+/// toolbar. It opens on the Looks sheet, where most photos are done. Fine-tune is a menu of Light,
+/// Color and Finish (#454). Each sheet has a compact and a medium height, and the photo resizes to
 /// stay whole above it. Crop turns the canvas into a crop mode (`PhoneCropToolbar`).
 /// Undo, History, Copy and Paste, Compare, the histogram and Reset are in the More menu. It is
 /// pushed from the Edit button of the photo selected in the grid (#292), and Back returns there.
@@ -80,7 +80,7 @@ struct PhoneEditor: View {
                 // Opaque rather than glass. The tool sheets are a step lighter than the canvas; the
                 // touch tools' panels keep the iPad inspector's colors, cards on the canvas gray.
                 .presentationBackground(isInTool ? Color.interfaceBackground : Color.toolPanel)
-                .presentationDetents(tool == .film ? [.filmCompact, .medium] : sheetHeights, selection: $sheetHeight)
+                .presentationDetents(tool == .looks ? [.looksCompact, .medium] : sheetHeights, selection: $sheetHeight)
                 .presentationBackgroundInteraction(.enabled)
                 .presentationContentInteraction(.scrolls)
                 // The touch tools' controls are only here, so their sheet stays up until Done.
@@ -130,8 +130,8 @@ struct PhoneEditor: View {
             isPerspective = false
         }
         .toolbar { toolbar }
-        // Editing starts on the film and exposure, or on Light for a photo edited without a film
-        // (decision 0067). Chosen once the photo's edit is read, as the Mac inspector's segment is.
+        // Editing starts on the look, or on Light for a photo edited without a film
+        // without a LUT (decision 0067). Chosen once the photo's edit is read, as the Mac inspector's segment is.
         .onChange(of: openedEdit, initial: true) {
             guard tool == nil, isEditable, !library.isCropping, let edit = library.selectedEdit else { return }
             open(PhoneTool.opening(for: edit.recipe, unedited: edit.cameraEdit))
@@ -249,7 +249,7 @@ struct PhoneEditor: View {
             }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
             // Three buttons of their own, each on its own glass, rather than one grouped control.
-            ToolbarItem(placement: .bottomBar) { toolButton(.film) }
+            ToolbarItem(placement: .bottomBar) { toolButton(.looks) }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
                 Menu {
@@ -317,7 +317,7 @@ struct PhoneEditor: View {
         if tool.hasSheet {
             // Color and Finish open taller, since their segments and top rows leave no room for
             // a slider at the compact height.
-            sheetHeight = tool == .film ? .filmCompact : tool.opensAtMediumHeight ? .medium : .toolCompact
+            sheetHeight = tool == .looks ? .looksCompact : tool.opensAtMediumHeight ? .medium : .toolCompact
             // Each tool starts at its first segment.
             section = tool.sections.first
             range = .red
@@ -332,8 +332,7 @@ struct PhoneEditor: View {
     private var isEditable: Bool { photo?.isEditable != false }
 }
 
-/// One tool's sheet: its sliders, the stocks above them for Film, or the LUT library for Looks,
-/// under the tool's name with Reset and Close, on the tool panel's gray. Light, Color and Finish
+/// One tool's sheet: its sliders, or for Looks the film simulations and the LUT library, under the tool's name with Reset and Close, on the tool panel's gray. Light, Color and Finish
 /// have segments, named for the Mac's cards or, for Light, the Basic card's Tone heading and the
 /// Curve card, above their controls, and Reset then resets the segment shown.
 private struct ToolSheet: View {
@@ -351,9 +350,7 @@ private struct ToolSheet: View {
             ScrollView {
                 Group {
                     if tool == .looks {
-                        LookSection(library: library, isCard: false)
-                    } else if tool == .film {
-                        PhoneFilmControls(library: library, renderer: renderer)
+                        PhoneLookControls(library: library, renderer: renderer)
                     } else if let section {
                         VStack(alignment: .leading, spacing: 14) {
                             Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
@@ -365,7 +362,7 @@ private struct ToolSheet: View {
                             sectionContent(section)
                         }
                     } else {
-                        PhoneToolSliders(library: library, tool: tool)
+                        PhoneToolSliders(library: library, tool: tool, renderer: renderer)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -429,7 +426,7 @@ private struct ToolSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(group.controls, id: \.self) { control($0) }
                     if !group.sliders.isEmpty {
-                        PhoneToolSliders(library: library, adjustments: group.sliders)
+                        PhoneToolSliders(library: library, adjustments: group.sliders, renderer: renderer)
                     }
                 }
             }
@@ -454,15 +451,12 @@ private struct ToolSheet: View {
 
     private var canReset: Bool {
         guard let recipe = library.selectedEdit?.recipe else { return false }
-        if tool == .looks { return recipe.look != nil }
         return section?.isChanged(in: recipe) ?? tool.isChanged(in: recipe)
     }
 
     private func reset() {
         library.changeEdit(label: "Reset \(section?.title ?? tool.title)") { recipe in
-            if tool == .looks {
-                recipe.look = nil
-            } else if let section {
+            if let section {
                 section.reset(in: &recipe)
             } else {
                 tool.reset(in: &recipe)
@@ -491,12 +485,12 @@ private struct ToolCompactDetent: CustomPresentationDetent {
 }
 
 private extension PresentationDetent {
-    /// The Film sheet's compact height: its title, the stocks and Exposure, so a film and its
-    /// exposure are set without raising the sheet.
-    static let filmCompact = PresentationDetent.custom(FilmCompactDetent.self)
+    /// The Looks sheet's compact height: its title, Simulations or LUTs, and the row of stocks, so
+    /// a film is chosen without raising the sheet.
+    static let looksCompact = PresentationDetent.custom(LooksCompactDetent.self)
 }
 
-private struct FilmCompactDetent: CustomPresentationDetent {
+private struct LooksCompactDetent: CustomPresentationDetent {
     static func height(in context: Context) -> CGFloat? {
         PresentationDetent.scaledHeight(300, in: context)
     }

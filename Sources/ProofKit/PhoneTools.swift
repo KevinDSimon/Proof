@@ -1,19 +1,18 @@
-/// The tools of the iPhone editor (decision 0054). Film opens first, and with Crop it has its own
-/// button in the bottom toolbar; Looks, Light, Color and Finish are under Fine-tune between them
-/// (decision 0067). Each but Crop opens a sheet over the same recipe the Mac edits; Crop opens
+/// The tools of the iPhone editor (decision 0054). Looks opens first, and with Crop it has its own
+/// button in the bottom toolbar; Light, Color and Finish are under Fine-tune between them
+/// (decision 0067, #454). Each but Crop opens a sheet over the same recipe the Mac edits; Crop opens
 /// the crop tool. Adjustments without a control here, such as Guided Upright or masks, are kept as they are.
 public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
-    case film, looks, light, color, finish, crop
+    case looks, light, color, finish, crop
 
     /// The tools in the Fine-tune menu, in its order.
-    public static let fineTune: [PhoneTool] = [.light, .color, .finish, .looks]
+    public static let fineTune: [PhoneTool] = [.light, .color, .finish]
 
-    /// The tool the editor opens on, as the Mac inspector chooses its segment (decision 0067):
-    /// Film for a photo with no edits or with a film, and the first of Fine-tune, Light, for one
-    /// edited without a film (#390).
+    /// The tool the editor opens on (decision 0067): Looks for a photo with no edits, a film or a
+    /// LUT, and the first of Fine-tune, Light, for one edited without either (#390).
     public static func opening(for recipe: EditRecipe, unedited: EditRecipe = EditRecipe()) -> PhoneTool {
         switch InspectorSegment.opening(for: recipe, unedited: unedited) {
-        case .film: .film
+        case .looks: .looks
         case .fineTune: fineTune[0]
         }
     }
@@ -22,7 +21,6 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .film: "Film"
         case .looks: "Looks"
         case .light: "Light"
         case .color: "Color"
@@ -34,7 +32,6 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     /// The SF Symbol for the toolbar button.
     public var systemImage: String {
         switch self {
-        case .film: "film"
         case .looks: "camera.filters"
         case .light: "sun.max"
         case .color: "drop.halffull"
@@ -55,14 +52,12 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Every slider the tool's sheet can show, in order. A tool with segments shows them one
-    /// segment at a time. Film shows its stocks above its sliders, and Looks the LUT library
-    /// instead. Crop has no sheet: its sliders are the Transform ones Perspective shows below the
-    /// photo in place of Straighten.
+    /// segment at a time. Looks has none: it shows the film simulations or the LUT library, as the
+    /// Mac's Looks card does, and Exposure, Temperature and the film's grain each stay in one place
+    /// under Fine-tune (#454). Crop has no sheet: its sliders are the Transform ones Perspective
+    /// shows below the photo in place of Straighten.
     public var adjustments: [PhoneAdjustment] {
         switch self {
-        // Exposure moves the photo along the film's toe and shoulder; Temperature is the fix most
-        // photos still need once a film is chosen.
-        case .film: [.exposure, .temperature]
         case .looks: []
         case .crop:
             [.transformVertical, .transformHorizontal, .transformRotate, .transformAspect, .transformScale,
@@ -527,15 +522,19 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
 }
 
 extension PhoneTool {
-    /// Resets each of the tool's sliders, leaving the rest of the recipe as it was. Film also
-    /// goes back to None, with its grain and halation.
+    /// Resets each of the tool's sliders, leaving the rest of the recipe as it was. Looks removes
+    /// the film and the LUT, as the Mac's Looks card's Reset does, with its rule for Exposure.
     public func reset(in recipe: inout EditRecipe) {
         for adjustment in adjustments { adjustment.reset(in: &recipe) }
-        if self == .film { recipe.film = nil }
+        if self == .looks {
+            recipe.chooseFilm(nil)
+            recipe.look = nil
+        }
     }
 
     public func isChanged(in recipe: EditRecipe) -> Bool {
-        adjustments.contains { $0.isChanged(in: recipe) } || (self == .film && recipe.film != nil)
+        adjustments.contains { $0.isChanged(in: recipe) }
+            || (self == .looks && (recipe.film != nil || recipe.look != nil))
     }
 }
 

@@ -3,36 +3,43 @@ import Testing
 @testable import ProofKit
 
 struct PhoneToolTests {
-    @Test("The toolbar has Film, Fine-tune and Crop, and Fine-tune lists Light, Color, Finish and Looks")
+    @Test("The toolbar has Looks, Fine-tune and Crop, and Fine-tune lists Light, Color and Finish")
     func toolOrder() {
-        #expect(PhoneTool.allCases.map(\.title) == ["Film", "Looks", "Light", "Color", "Finish", "Crop"])
-        #expect(PhoneTool.allCases.filter(\.hasSheet) == [.film, .looks, .light, .color, .finish])
-        #expect(PhoneTool.fineTune == [.light, .color, .finish, .looks])
+        #expect(PhoneTool.allCases.map(\.title) == ["Looks", "Light", "Color", "Finish", "Crop"])
+        #expect(PhoneTool.allCases.filter(\.hasSheet) == [.looks, .light, .color, .finish])
+        #expect(PhoneTool.fineTune == [.light, .color, .finish])
     }
 
-    @Test("Film shows Exposure and Temperature, and its Reset goes back to None")
-    func filmSheet() {
-        #expect(PhoneTool.film.adjustments == [.exposure, .temperature])
+    @Test("Looks has no sliders, and its Reset removes the film and the LUT, as the Mac's Looks card does")
+    func looksSheet() {
+        #expect(PhoneTool.looks.adjustments.isEmpty)
         var recipe = EditRecipe()
-        #expect(!PhoneTool.film.isChanged(in: recipe))
-        recipe.film = Film(.kodakGold200)
-        #expect(PhoneTool.film.isChanged(in: recipe))
-        recipe.basic.exposure = 1
-        PhoneTool.film.reset(in: &recipe)
-        #expect(recipe.film == nil)
-        #expect(recipe.basic.exposure == 0)
+        #expect(!PhoneTool.looks.isChanged(in: recipe))
+        recipe.look = Look(lut: "Teal.cube")
+        #expect(PhoneTool.looks.isChanged(in: recipe))
+        PhoneTool.looks.reset(in: &recipe)
+        #expect(recipe.look == nil)
+        // A film's metered Exposure goes with it; an Exposure set by hand stays (decision 0076).
+        recipe.chooseFilm(.kodakGold200)
+        recipe.basic.setMetered(1, by: .default)
+        #expect(PhoneTool.looks.isChanged(in: recipe))
+        PhoneTool.looks.reset(in: &recipe)
+        #expect(recipe.film == nil && recipe.basic.exposure == 0 && recipe.basic.metering == nil)
+        recipe.chooseFilm(.kodakGold200)
+        recipe.basic.exposure = 0.7
+        PhoneTool.looks.reset(in: &recipe)
+        #expect(recipe.basic.exposure == 0.7)
     }
 
     @Test("Each tool sheet shows the sliders the issue lists, and Finish has no fade")
     func sheetSliders() {
-        #expect(PhoneTool.looks.adjustments.isEmpty)
         #expect(PhoneTool.light.adjustments == [.exposure, .contrast, .highlights, .shadows, .whites, .blacks])
         #expect(PhoneTool.color.adjustments == PhoneToolSection.basic.adjustments + PhoneToolSection.selectiveColor.adjustments)
         #expect(PhoneTool.finish.adjustments == PhoneToolSection.detail.adjustments + PhoneToolSection.effects.adjustments)
         #expect(PhoneTool.crop.adjustments.map(\.title)
                 == ["Vertical", "Horizontal", "Rotate", "Aspect", "Scale", "X Offset", "Y Offset"])
-        // Every slider belongs to exactly one tool under Fine-tune or to Crop; Film repeats two of them.
-        let all = PhoneTool.allCases.filter { $0 != .film }.flatMap(\.adjustments)
+        // Every slider belongs to exactly one tool, so each control is in one place, as on the Mac.
+        let all = PhoneTool.allCases.flatMap(\.adjustments)
         #expect(all.count == PhoneAdjustment.allCases.count)
         #expect(Set(all) == Set(PhoneAdjustment.allCases))
     }
@@ -44,7 +51,7 @@ struct PhoneToolTests {
         recipe.curve.rgb = [CurvePoint(0, 0.1), CurvePoint(1, 0.9)]
         recipe.blackAndWhite.isOn = true
         recipe.look = Look(lut: "Film/Warm.cube", strength: 0.6)
-        // The stock is chosen in the Film sheet, whose Reset is tested on its own.
+        // The film and LUT are chosen in the Looks sheet, whose Reset is tested on its own.
         recipe.film = Film(.kodakGold200)
         recipe.lens.profile = false
         recipe.lens.distortion = 10
@@ -65,7 +72,7 @@ struct PhoneToolTests {
         for adjustment in PhoneAdjustment.allCases {
             adjustment.set(adjustment.range.upperBound, in: &recipe)
         }
-        for tool in PhoneTool.allCases where tool != .film { tool.reset(in: &recipe) }
+        for tool in PhoneTool.allCases where tool != .looks { tool.reset(in: &recipe) }
         #expect(recipe.profile == .apple)
         #expect(recipe.curve == original.curve)
         #expect(recipe.blackAndWhite == original.blackAndWhite)
@@ -415,19 +422,19 @@ struct PhoneToolTests {
         #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).first == .grain)
     }
 
-    @Test("Editing opens on Film for a photo with no edits or with a film, and on Light for one edited without a film")
+    @Test("Editing opens on Looks for a photo with no edits or with a film, and on Light for one edited without a film")
     func openingTool() {
-        #expect(PhoneTool.opening(for: EditRecipe()) == .film)
+        #expect(PhoneTool.opening(for: EditRecipe()) == .looks)
         var edited = EditRecipe()
         edited.basic.exposure = 0.5
         #expect(PhoneTool.opening(for: edited) == .light)
-        // Choosing a film later keeps the adjustments already made, and reopens on Film.
+        // Choosing a film later keeps the adjustments already made, and reopens on Looks.
         var filmed = edited
         filmed.film = Film.choosing(.kodakPortra400, after: edited.film)
         #expect(filmed.basic == edited.basic)
-        #expect(PhoneTool.opening(for: filmed) == .film)
+        #expect(PhoneTool.opening(for: filmed) == .looks)
         var camera = EditRecipe()
         camera.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        #expect(PhoneTool.opening(for: camera, unedited: camera) == .film)
+        #expect(PhoneTool.opening(for: camera, unedited: camera) == .looks)
     }
 }

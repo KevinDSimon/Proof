@@ -6,20 +6,27 @@ import SwiftUI
 public struct PhoneToolSliders: View {
     let library: Library
     let adjustments: [PhoneAdjustment]
+    /// For the Metering menu under Exposure, which meters the photo again.
+    let renderer: RAWRenderer?
 
-    public init(library: Library, tool: PhoneTool) {
-        self.init(library: library, adjustments: tool.adjustments)
+    public init(library: Library, tool: PhoneTool, renderer: RAWRenderer? = nil) {
+        self.init(library: library, adjustments: tool.adjustments, renderer: renderer)
     }
 
-    public init(library: Library, adjustments: [PhoneAdjustment]) {
+    public init(library: Library, adjustments: [PhoneAdjustment], renderer: RAWRenderer? = nil) {
         self.library = library
         self.adjustments = adjustments
+        self.renderer = renderer
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(adjustments) { adjustment in
                 slider(adjustment)
+                // While Auto's metered Exposure stands, as under Exposure in the Mac's Basic card (#454).
+                if adjustment == .exposure {
+                    MeteringMenu(library: library, renderer: renderer)
+                }
             }
         }
     }
