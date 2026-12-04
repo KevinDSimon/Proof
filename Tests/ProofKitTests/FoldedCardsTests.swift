@@ -27,4 +27,13 @@ struct FoldedCardsTests {
         #expect(folded.isExpanded("Curve"))
         #expect(folded.titles == ["Histogram"])
     }
+
+    @Test("The finishing cards start folded, and the look, white balance, tone and curve open")
+    func initialFolds() {
+        let folded = FoldedCards.initial
+        #expect(!folded.isExpanded("Effects") && !folded.isExpanded("Detail"))
+        #expect(!folded.isExpanded("Lens & Transform") && !folded.isExpanded("Selective Color"))
+        #expect(folded.isExpanded("Looks") && folded.isExpanded("Basic") && folded.isExpanded("Curve"))
+        #expect(folded.isExpanded("White Balance"))
+    }
 }

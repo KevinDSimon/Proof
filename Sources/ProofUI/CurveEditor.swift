@@ -2,7 +2,8 @@ import ProofKit
 import SwiftUI
 
 /// The tone curve: a channel picker, a square graph of the chosen channel's curve with the
-/// photo's histogram behind it, and black, midtone and white handles under the graph.
+/// photo's histogram behind it, and for an edit that already sets them, black, midtone and white
+/// handles under the graph (#445).
 ///
 /// Clicking or touching the graph adds a point on the curve and dragging moves it. A point is
 /// removed by dragging it off the graph, by double-clicking or double-tapping it, or by selecting
@@ -123,16 +124,11 @@ public struct CurveEditor: View {
                     // Over the graph, not the photo: a small, temporary control for one point.
                     .overlay { removeButton }
                     .onChange(of: points) { removalOffer = nil }
-                // The handles belong to the RGB curve, as in Lightroom, where the color channels
-                // show their color field instead. The space stays so the graph doesn't jump. The
-                // iPhone leaves them out (#380): its quick edits use points, and handles set on the
-                // Mac still render and reset with the curve.
-                if isPhoneSheet {
-                    EmptyView()
-                } else if channel == .rgb {
+                // The handles belong to the RGB curve, as in Lightroom. They show only for an edit
+                // that already sets them (#445): points do the same job, and handles set before
+                // still render and reset with the curve. The iPhone leaves them out (#380).
+                if !isPhoneSheet, channel == .rgb, library.selectedEdit?.recipe.offersLevels == true {
                     LevelsTrack(library: library, channel: .rgb, color: Self.color(of: .rgb))
-                } else {
-                    Color.clear.frame(height: LevelsTrack.height)
                 }
             }
             // The plot's edges line up with the other rows' content, like the slider tracks;

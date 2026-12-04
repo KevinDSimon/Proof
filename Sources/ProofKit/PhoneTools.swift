@@ -113,8 +113,11 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         case .basic: [.temperature, .tint, .saturation, .vibrance, .mixRed, .mixGreen, .mixBlue]
         case .selectiveColor:
             ColorRange.allCases.flatMap { [.selectiveHue($0), .selectiveSaturation($0), .selectiveBrightness($0)] }
-        case .detail: groups(in: EditRecipe(), range: .red).flatMap(\.sliders)
-        case .effects: groups(in: EditRecipe(), range: .red).flatMap(\.sliders) + [.filmGrain, .filmHalation]
+        // Every slider, those shown only for an edit that already sets them included (#445).
+        case .detail: [.texture, .clarity, .dehaze, .sharpness, .noiseReduction, .noiseReductionDetail, .colorNoiseReduction]
+        case .effects:
+            [.grain, .grainSize, .grainRoughness, .halation, .halationSize, .bloom, .bloomSize,
+             .vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather, .filmGrain, .filmHalation]
         }
     }
 
@@ -134,7 +137,8 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         case .tone: [PhoneSheetGroup(sliders: PhoneToolSection.tone.adjustments)]
         case .curve: [PhoneSheetGroup(controls: [.curve])]
         case .basic:
-            [PhoneSheetGroup(controls: [.blackAndWhite]),
+            (recipe.offersBlackAndWhite ? [PhoneSheetGroup(controls: [.blackAndWhite])] : [])
+            + [
              PhoneSheetGroup("Profile", controls: [.profile]),
              PhoneSheetGroup("White Balance", controls: [.whiteBalance], sliders: [.temperature, .tint]),
              recipe.blackAndWhite.isOn
@@ -146,7 +150,9 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         case .detail:
             [PhoneSheetGroup("Presence", sliders: [.texture, .clarity, .dehaze]),
              PhoneSheetGroup("Sharpening", sliders: [.sharpness]),
-             PhoneSheetGroup("Noise Reduction", sliders: [.noiseReduction, .noiseReductionDetail, .colorNoiseReduction]),
+             PhoneSheetGroup("Noise Reduction", sliders: [.noiseReduction]
+                                 + (recipe.offersNoiseReductionDetail ? [.noiseReductionDetail] : [])
+                                 + [.colorNoiseReduction]),
              // Two switches, as in Lightroom on iPhone. The manual distortion and lens vignetting
              // sliders stay on the Mac; the vignette is in Effects.
              PhoneSheetGroup("Lens Corrections", controls: [.lensSwitches])]
@@ -155,13 +161,16 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
             // A diffusion filter replaces Bloom, as on the Mac (decision 0073).
             [filmForms(\.formsGrain, in: recipe)
                  ? PhoneSheetGroup("Grain", sliders: [.filmGrain])
-                 : PhoneSheetGroup("Grain", sliders: [.grain, .grainSize, .grainRoughness]),
+                 : PhoneSheetGroup("Grain", sliders: [.grain, .grainSize] + (recipe.offersGrainRoughness ? [.grainRoughness] : [])),
              filmForms(\.formsHalation, in: recipe)
                  ? PhoneSheetGroup("Halation", sliders: [.filmHalation])
-                 : PhoneSheetGroup("Halation", sliders: [.halation, .halationSize]),
+                 : PhoneSheetGroup("Halation", sliders: [.halation] + (recipe.offersHalationSize ? [.halationSize] : [])),
              PhoneSheetGroup("Diffusion", controls: [.diffusion])]
-                + (recipe.rendersBloom ? [PhoneSheetGroup("Bloom", sliders: [.bloom, .bloomSize])] : [])
-                + [PhoneSheetGroup("Vignette", sliders: [.vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather])]
+                + (recipe.offersBloom ? [PhoneSheetGroup("Bloom", sliders: [.bloom, .bloomSize])] : [])
+                + [PhoneSheetGroup("Vignette", sliders: [.vignette]
+                                   + (recipe.offersVignetteMidpoint ? [.vignetteMidpoint] : [])
+                                   + (recipe.offersVignetteRoundness ? [.vignetteRoundness] : [])
+                                   + [.vignetteFeather])]
         }
     }
 
