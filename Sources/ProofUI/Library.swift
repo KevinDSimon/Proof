@@ -243,17 +243,26 @@ public final class Library {
     /// Switching a card off leaves its adjustments out of the edit's render, on the canvas, in
     /// thumbnails and in export, as one undo step that is saved like any other change.
     public func setOn(_ group: AdjustmentGroup, _ isOn: Bool) {
+        setOn([group], isOn)
+    }
+
+    /// Switches several groups at once, as one undo step: the Lens & Transform card's switch (#445).
+    public func setOn(_ groups: [AdjustmentGroup], _ isOn: Bool) {
         showEdited()
-        if isOn { closedGroups.remove(group) }
+        if isOn { closedGroups.subtract(groups) }
         guard let photo = browse.selectedPhoto, let recipe = edits[photo]?.recipe else { return }
-        if isOn, !recipe.switchedOff.contains(group) { return }
-        if !isOn, !recipe.rendersDifferently(without: group) {
-            closedGroups.insert(group)
-            return
+        let changed = groups.filter { group in
+            if isOn { return recipe.switchedOff.contains(group) }
+            guard recipe.rendersDifferently(without: group) else {
+                closedGroups.insert(group)
+                return false
+            }
+            return true
         }
+        guard !changed.isEmpty else { return }
         stepCommitter.cancel()
         commitEdit(of: photo)
-        if isOn { edits[photo]!.recipe.switchedOff.remove(group) } else { edits[photo]!.recipe.switchedOff.insert(group) }
+        if isOn { edits[photo]!.recipe.switchedOff.subtract(changed) } else { edits[photo]!.recipe.switchedOff.formUnion(changed) }
         commitEdit(of: photo)
     }
     /// A control is being dragged. The change becomes one undo step, and is saved, when it ends.
@@ -300,10 +309,12 @@ public final class Library {
     /// The Info card below the histogram in Edit, collapsed until opened.
     public var isInfoCardExpanded = false
     /// The inspector cards folded with their arrows, remembered across photos and launches.
-    public var foldedCards = FoldedCards(Set(UserDefaults.standard.stringArray(forKey: Library.foldedCardsKey) ?? [])) {
+    public var foldedCards = UserDefaults.standard.stringArray(forKey: Library.foldedCardsKey).map { FoldedCards(Set($0)) }
+        ?? .initial {
         didSet { UserDefaults.standard.set(foldedCards.titles.sorted(), forKey: Self.foldedCardsKey) }
     }
-    private static let foldedCardsKey = "foldedInspectorCards"
+    // A new key with #445, so the folds start over once from `FoldedCards.initial`.
+    private static let foldedCardsKey = "foldedInspectorCards2"
     /// How far the photo in Edit is zoomed and where; back to Fit for each photo and for the crop tool.
     public let zoom = CanvasZoom()
     /// The LUT library and its previews of the photo in Edit, for the Look section.

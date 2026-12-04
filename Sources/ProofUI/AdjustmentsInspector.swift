@@ -235,17 +235,20 @@ public struct AdjustmentsInspector: View {
                 reset: { library.changeEdit { $0.basic.dehaze = 0 } },
                 isAdjusting: { library.isAdjusting = $0 })
             // Each treatment shows only the sliders that change it; the other's keep their values.
-            Picker("Treatment", selection: Binding(get: { blackAndWhite.isOn },
-                                                   set: { isOn in library.changeEdit { $0.blackAndWhite.isOn = isOn } })) {
-                Text("Color").tag(false)
-                Text("Black & White").tag(true)
+            // Hidden while a film is chosen (#445): Vibrance and Saturation stay.
+            if library.selectedEdit?.recipe.offersBlackAndWhite ?? true {
+                Picker("Treatment", selection: Binding(get: { blackAndWhite.isOn },
+                                                       set: { isOn in library.changeEdit { $0.blackAndWhite.isOn = isOn } })) {
+                    Text("Color").tag(false)
+                    Text("Black & White").tag(true)
+                }
+                .segmentedPicker()
+                .labelsHidden()
+                // Flexible segments span the row, as the Curve card's channel picker does.
+                .buttonSizing(.flexible)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
             }
-            .segmentedPicker()
-            .labelsHidden()
-            // Flexible segments span the row, as the Curve card's channel picker does.
-            .buttonSizing(.flexible)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 6)
             if blackAndWhite.isOn {
                 // Custom is listed only while it is chosen, as in the White Balance menu.
                 PopUpMenu(title: blackAndWhite.filter?.title ?? "Custom",
@@ -288,8 +291,7 @@ public struct AdjustmentsInspector: View {
         SelectiveColorCard(library: library)
         // A JPEG or HEIC has no sharpening or noise reduction to set (#239).
         if library.selectedEdit?.isRAW != false { detailCard }
-        lensCard
-        transformCard
+        lensAndTransformCard
         effectsCard
     }
 
@@ -351,10 +353,13 @@ public struct AdjustmentsInspector: View {
                 .padding(.top, 6)
             detailSlider("Luminance", spoken: "Luminance Noise Reduction", \.noiseReduction,
                          help: "Smooths brightness noise. The camera's amount follows the photo's ISO")
-            detailSlider("Detail", spoken: "Noise Reduction Detail", \.noiseReductionDetail,
-                         help: "How much fine detail luminance noise reduction keeps. No effect while Luminance is 0")
-                // `CIRAWFilter` ignores it without luminance noise reduction to temper.
-                .disabled((shown?.noiseReduction ?? 0) == 0)
+            // Only for an edit that already sets it; the camera's amount suits most photos (#445).
+            if library.selectedEdit?.recipe.offersNoiseReductionDetail == true {
+                detailSlider("Detail", spoken: "Noise Reduction Detail", \.noiseReductionDetail,
+                             help: "How much fine detail luminance noise reduction keeps. No effect while Luminance is 0")
+                    // `CIRAWFilter` ignores it without luminance noise reduction to temper.
+                    .disabled((shown?.noiseReduction ?? 0) == 0)
+            }
             detailSlider("Color", spoken: "Color Noise Reduction", \.colorNoiseReduction,
                          help: "Smooths colored speckles")
         }
@@ -369,8 +374,7 @@ public struct AdjustmentsInspector: View {
         let edit = library.selectedEdit
         let lens = edit?.cameraLens
         let corrections = edit?.recipe.lens ?? LensCorrections()
-        return InspectorCard(title: "Lens Corrections", isOn: library.isOnBinding(.lens), canReset: !corrections.isNeutral,
-                             reset: { library.changeEdit { $0.lens = LensCorrections() } }) {
+        return Group {
             if let lens {
                 lensRow("Lens", value: lens.name ?? "Not recorded")
             }
@@ -425,16 +429,35 @@ public struct AdjustmentsInspector: View {
         .disabled(edit == nil)
     }
 
+    /// Lens Corrections, then Transform, in one card (#445). Its switch turns both groups on or
+    /// off: an edit saved with only one off shows the card off, and switching it on turns on both.
+    /// Reset resets both.
+    private var lensAndTransformCard: some View {
+        let recipe = library.selectedEdit?.recipe ?? EditRecipe()
+        let isOn = Binding(get: { library.isOn(.lens) && library.isOn(.transform) },
+                           set: { library.setOn([.lens, .transform], $0) })
+        return InspectorCard(title: "Lens & Transform", isOn: isOn,
+                             canReset: !recipe.lens.isNeutral || !recipe.transform.isNeutral || !recipe.transform.guides.isEmpty,
+                             reset: {
+                                 library.isDrawingGuides = false
+                                 library.changeEdit(label: "Reset Lens & Transform") {
+                                     $0.lens = LensCorrections()
+                                     $0.transform = PerspectiveTransform()
+                                 }
+                             }) {
+            lensCard
+            sectionHeading("Transform")
+                .padding(.top, 6)
+            transformCard
+        }
+    }
+
     /// Perspective correction, as in Lightroom's Transform panel: Upright sets the sliders from
     /// lines in the photo, or from guides drawn on it, and the sliders stay editable.
     private var transformCard: some View {
         let edit = library.selectedEdit
         let transform = edit?.recipe.transform ?? PerspectiveTransform()
-        return InspectorCard(title: "Transform", isOn: library.isOnBinding(.transform), canReset: !transform.isNeutral || !transform.guides.isEmpty,
-                             reset: {
-                                 library.isDrawingGuides = false
-                                 library.changeEdit { $0.transform = PerspectiveTransform() }
-                             }) {
+        return Group {
             // A pop-up, as Lightroom's Geometry panel has it, with its name above, as the sliders
             // have theirs. What Upright is doing shows on the name's line, so nothing below moves.
             InspectorField("Upright") {
@@ -674,11 +697,16 @@ public struct AdjustmentsInspector: View {
                          showsSign: true, track: AdjustmentSlider.vignetteAmountTrack,
                          help: "Darkens the edges of the photo, or lightens them")
             // Each effect's other sliders do nothing without an amount, as in Lightroom.
+            // Midpoint and Roundness only for an edit that already sets them (#445).
             Group {
-                effectSlider("Midpoint", spoken: "Vignette Midpoint", \.vignette.midpoint, range: VignetteAdjustments.midpointRange,
-                             help: "How far toward the center the vignette reaches")
-                effectSlider("Roundness", spoken: "Vignette Roundness", \.vignette.roundness, range: VignetteAdjustments.roundnessRange,
-                             showsSign: true, help: "From the frame's rectangle to a circle")
+                if recipe.offersVignetteMidpoint {
+                    effectSlider("Midpoint", spoken: "Vignette Midpoint", \.vignette.midpoint, range: VignetteAdjustments.midpointRange,
+                                 help: "How far toward the center the vignette reaches")
+                }
+                if recipe.offersVignetteRoundness {
+                    effectSlider("Roundness", spoken: "Vignette Roundness", \.vignette.roundness, range: VignetteAdjustments.roundnessRange,
+                                 showsSign: true, help: "From the frame's rectangle to a circle")
+                }
                 effectSlider("Feather", spoken: "Vignette Feather", \.vignette.feather, range: VignetteAdjustments.featherRange,
                              help: "How gradually the vignette fades in. At 0 it has a hard edge")
             }
@@ -696,8 +724,10 @@ public struct AdjustmentsInspector: View {
                 Group {
                     effectSlider("Size", spoken: "Grain Size", \.grain.size, range: GrainAdjustments.sizeRange,
                                  help: "How large the grains are, relative to the photo")
-                    effectSlider("Roughness", spoken: "Grain Roughness", \.grain.roughness, range: GrainAdjustments.roughnessRange,
-                                 help: "From soft, even grain to a mix of finer, sharper grains")
+                    if recipe.offersGrainRoughness {
+                        effectSlider("Roughness", spoken: "Grain Roughness", \.grain.roughness, range: GrainAdjustments.roughnessRange,
+                                     help: "From soft, even grain to a mix of finer, sharper grains")
+                    }
                 }
                 .disabled(recipe.grain.amount == 0)
             }
@@ -709,13 +739,16 @@ public struct AdjustmentsInspector: View {
                 sectionHeading("Halation")
                 effectSlider("Amount", spoken: "Halation Amount", \.halation.amount, range: GlowAdjustments.amountRange,
                              help: "A red glow around bright lights, as film shows where light reflects off its base")
-                effectSlider("Size", spoken: "Halation Size", \.halation.size, range: GlowAdjustments.sizeRange,
-                             help: "How far the glow spreads from the lights")
-                    .disabled(recipe.halation.amount == 0)
+                if recipe.offersHalationSize {
+                    effectSlider("Size", spoken: "Halation Size", \.halation.size, range: GlowAdjustments.sizeRange,
+                                 help: "How far the glow spreads from the lights")
+                        .disabled(recipe.halation.amount == 0)
+                }
             }
             diffusionSection(recipe.diffusion)
-            // A diffusion filter replaces Bloom (decision 0073).
-            if recipe.rendersBloom {
+            // A diffusion filter replaces Bloom and covers it (decision 0073), so Bloom shows only
+            // for an edit that already uses it (#445).
+            if recipe.offersBloom {
                 sectionHeading("Bloom")
                 effectSlider("Amount", spoken: "Bloom Amount", \.bloom.amount, range: GlowAdjustments.amountRange,
                              help: "A soft glow around highlights, as a diffusion filter gives")

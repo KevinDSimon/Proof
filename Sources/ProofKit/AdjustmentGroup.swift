@@ -103,6 +103,23 @@ extension EditRecipe {
     public var rendersBloom: Bool { diffusion == nil }
 }
 
+/// The fine-tuning controls the inspector and the iPhone's sheets offer only for an edit that
+/// already sets them, so that edit can still change or reset them (#445). Their defaults work for
+/// most photos; a new edit renders with them as before.
+extension EditRecipe {
+    public var offersGrainRoughness: Bool { grain.roughness != GrainAdjustments().roughness }
+    public var offersHalationSize: Bool { halation.size != GlowAdjustments().size }
+    public var offersVignetteMidpoint: Bool { vignette.midpoint != VignetteAdjustments().midpoint }
+    public var offersVignetteRoundness: Bool { vignette.roundness != VignetteAdjustments().roundness }
+    /// Bloom, which a diffusion filter replaces and covers (decision 0073).
+    public var offersBloom: Bool { rendersBloom && !bloom.isNeutral }
+    /// Noise reduction's Detail; without a saved value it follows the camera's.
+    public var offersNoiseReductionDetail: Bool { detail.noiseReductionDetail != nil }
+    /// Color or Black & White: a black-and-white stock has its own filters, and a color film
+    /// turned black and white grades twice, so it's offered without a film, or when already on.
+    public var offersBlackAndWhite: Bool { film == nil || blackAndWhite.isOn }
+}
+
 /// The inspector cards folded with their disclosure arrows, by title. Folding is apart from a
 /// card's switch: a card that is on can be folded out of the way and keep its adjustments, and it
 /// stays folded from photo to photo (decision 0034). A card that is off is closed either way.
@@ -117,6 +134,10 @@ public struct FoldedCards: Hashable, Sendable {
     public func isExpanded(_ title: String, isOn: Bool = true) -> Bool {
         isOn && !titles.contains(title)
     }
+
+    /// The cards folded until the person unfolds them: the ones for finishing touches, so the
+    /// inspector opens on the look, white balance, tone and curve (#445).
+    public static let initial = FoldedCards(["Selective Color", "Detail", "Lens & Transform", "Effects"])
 
     public mutating func setFolded(_ title: String, _ isFolded: Bool) {
         if isFolded { titles.insert(title) } else { titles.remove(title) }

@@ -146,4 +146,36 @@ struct AdjustmentGroupTests {
         recipe.switchedOff = [.transform, .lens, .basic, .look]
         #expect(recipe.original.switchedOff == [.transform, .lens])
     }
+
+    @Test("Fine-tuning sliders are offered only for an edit that already sets them")
+    func offeredFineTuning() {
+        let recipe = EditRecipe()
+        #expect(!recipe.offersGrainRoughness && !recipe.offersHalationSize && !recipe.offersBloom)
+        #expect(!recipe.offersVignetteMidpoint && !recipe.offersVignetteRoundness && !recipe.offersNoiseReductionDetail)
+        var tuned = recipe
+        tuned.grain.roughness = 70
+        tuned.halation.size = 30
+        tuned.bloom.amount = 15
+        tuned.vignette.midpoint = 40
+        tuned.vignette.roundness = -20
+        tuned.detail.noiseReductionDetail = 50
+        #expect(tuned.offersGrainRoughness && tuned.offersHalationSize && tuned.offersBloom)
+        #expect(tuned.offersVignetteMidpoint && tuned.offersVignetteRoundness && tuned.offersNoiseReductionDetail)
+        // A diffusion filter replaces Bloom, so it isn't offered even when set.
+        tuned.diffusion = DiffusionFilter(.proMist)
+        #expect(!tuned.offersBloom)
+    }
+
+    @Test("Color or Black & White is offered without a film, or with one when already black and white")
+    func offeredBlackAndWhite() {
+        var recipe = EditRecipe()
+        #expect(recipe.offersBlackAndWhite)
+        recipe.film = Film(.kodakPortra400)
+        #expect(!recipe.offersBlackAndWhite)
+        recipe.blackAndWhite.isOn = true
+        #expect(recipe.offersBlackAndWhite)
+        recipe.look = Look(lut: "Teal.cube")
+        recipe.film = nil
+        #expect(recipe.offersBlackAndWhite)
+    }
 }
