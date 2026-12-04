@@ -5,8 +5,9 @@ import SwiftUI
 /// The iPhone editor's tools (#475), laid out as Find My's sheet is: Looks, Light, Color and Finish
 /// in a tab bar, and the chosen tool's controls above it. It is part of the editor's layout rather
 /// than a presented sheet, so nothing modal sits over the photo, which stays whole above it. It has
-/// one height, half the space, so it is either there or away: dragging the grabber down or tapping
-/// it hides the panel, leaving the photo the screen and Show Tools in the bottom toolbar.
+/// two heights, half the space and three quarters, and can be put away: a tap on the grabber steps
+/// from half to three quarters to hidden, and dragging moves between the heights or, from half,
+/// hides it, leaving the photo the screen and Show Tools in the bottom toolbar.
 struct PhoneToolPanel: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -20,69 +21,94 @@ struct PhoneToolPanel: View {
     /// Hides the panel and its tab bar.
     let hide: () -> Void
 
-    /// How far the panel has been dragged down.
+    /// Three quarters of the space rather than half. Shown again, the panel starts at half.
+    @State private var isTall = false
+    /// How far the panel has been dragged, upward positive.
     @GestureState private var dragDistance: CGFloat = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            grabber
-            TabView(selection: $tool) {
-                ForEach(PhoneTool.allCases.filter(\.hasSheet)) { tool in
-                    Tab(tool.title, systemImage: tool.systemImage, value: tool) {
-                        PhoneToolContent(library: library, renderer: renderer, tool: tool,
-                                         section: section(of: tool), range: $range,
-                                         openEyedropper: openEyedropper)
-                    }
+        TabView(selection: $tool) {
+            ForEach(PhoneTool.allCases.filter(\.hasSheet)) { tool in
+                Tab(tool.title, systemImage: tool.systemImage, value: tool) {
+                    PhoneToolContent(library: library, renderer: renderer, tool: tool,
+                                     section: section(of: tool), range: $range,
+                                     openEyedropper: openEyedropper)
                 }
             }
-            // iOS draws the selected tab in the accent color, the highlight, which marks only
-            // switches and selection (decision 0041).
-            .tint(.white)
         }
-        .frame(height: availableHeight * Self.share, alignment: .top)
+        // iOS draws the selected tab in the accent color, the highlight, which marks only
+        // switches and selection (decision 0041).
+        .tint(.white)
+        // Shrinks out of the way as the controls scroll down and back as they scroll up, as in
+        // Music, so more of them show.
+        .tabBarMinimizeBehavior(.onScrollDown)
+        // Over the controls rather than above them, so they scroll up to the panel's top edge
+        // under the soft fade, as under a sheet's grabber.
+        .overlay(alignment: .top) { grabber }
+        .frame(height: shownHeight, alignment: .top)
         .background(Color.toolPanel)
         // Floats inset from the screen's edges, its corners following the screen's, as a sheet
         // below its full height does in iOS 27.
         .clipShape(ConcentricRectangle(corners: .concentric(minimum: 28), isUniform: true))
         .padding([.horizontal, .bottom], Self.inset)
-        // Follows the finger down, so hiding it is felt coming.
-        .offset(y: dragDistance)
         .ignoresSafeArea(edges: .bottom)
+        .animation(.snappy(duration: 0.3), value: isTall)
     }
 
     private func section(of tool: PhoneTool) -> Binding<PhoneToolSection?> {
         Binding(get: { sections[tool] ?? tool.sections.first }, set: { sections[tool] = $0 })
     }
 
-    /// Drags down, or a tap, to hide the panel. A taller strip than the capsule, so it is easy to hit.
+    /// A tap steps through the heights and then hides the panel; a drag moves it. A taller strip
+    /// than the capsule, so it is easy to hit.
     private var grabber: some View {
         Capsule()
             .fill(.secondary)
             .frame(width: 36, height: 5)
             .frame(maxWidth: .infinity)
-            .frame(height: Self.grabberHeight)
+            .frame(height: PhoneToolPanel.grabberHeight)
             .contentShape(.rect)
-            .onTapGesture(perform: hide)
+            .onTapGesture { if isTall { hide() } else { isTall = true } }
             .gesture(drag)
             .accessibilityElement()
-            .accessibilityLabel("Hide Tools")
+            .accessibilityLabel("Tools")
+            .accessibilityValue(isTall ? "Three quarters" : "Half")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default, hide)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: isTall = true
+                case .decrement: if isTall { isTall = false } else { hide() }
+                @unknown default: break
+                }
+            }
     }
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .global)
-            .updating($dragDistance) { value, distance, _ in distance = max(0, value.translation.height) }
+            .updating($dragDistance) { value, distance, _ in distance = -value.translation.height }
             .onEnded { value in
-                // Away once dragged or flicked past the hiding distance, otherwise back up.
-                if value.predictedEndTranslation.height > Self.hidingDistance { hide() }
+                // The height nearest where a flick would carry the panel, or away once carried
+                // well below half.
+                let target = height(isTall: isTall) - value.predictedEndTranslation.height
+                if target < height(isTall: false) - Self.hidingDistance {
+                    hide()
+                } else {
+                    isTall = abs(target - height(isTall: true)) < abs(target - height(isTall: false))
+                }
             }
     }
 
-    /// The panel's share of the space, with the photo above it.
-    private static let share: CGFloat = 0.5
-    private static let grabberHeight: CGFloat = 22
-    /// How far a drag or flick has to carry the panel down to hide it.
+    /// Follows the finger between the heights, and below half so hiding it is felt coming.
+    private var shownHeight: CGFloat {
+        min(max(height(isTall: isTall) + dragDistance, Self.grabberHeight), height(isTall: true))
+    }
+
+    private func height(isTall: Bool) -> CGFloat {
+        availableHeight * (isTall ? 0.75 : 0.5)
+    }
+
+    static let grabberHeight: CGFloat = 22
+    /// How far below half a drag or flick has to carry the panel to hide it.
     private static let hidingDistance: CGFloat = 100
     /// The space between the panel and the screen's edges.
     private static let inset: CGFloat = 8
@@ -172,6 +198,8 @@ private struct PhoneToolContent: View {
             .controlSize(.large)
         }
         .padding(.horizontal, GroupedStyle.sheetMargin)
+        // Below the grabber, which sits over the bar.
+        .padding(.top, PhoneToolPanel.grabberHeight)
         .padding(.bottom, 4)
     }
 

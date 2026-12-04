@@ -2,7 +2,7 @@ import ProofKit
 import SwiftUI
 
 /// The Black & White filters (decision 0079) as tiles in a grid (#468): None and each filter, the
-/// glass's own color as a small circle above its name, as Negs shows them. The same grid sets a
+/// glass's own color as a small circle centered above its name, as Negs shows them. The same grid sets a
 /// black-and-white stock's glass (decision 0074) or, without one, the black-and-white mix. The
 /// chosen tile is a step lighter with the selection outline; none is marked for a mix of the
 /// person's own. The Basic card's Color section shows it on the Mac and the Color sheet on iPhone,
@@ -31,7 +31,7 @@ public struct BlackAndWhiteFilterPicker: View {
     private func tile(_ filter: FilmFilter?) -> some View {
         let isSelected = !isCustom && filter == chosen
         return Button { library.chooseBlackAndWhiteFilter(filter) } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(spacing: 6) {
                 Circle()
                     .fill(filter?.swatch.map { Color(.sRGB, red: $0.x, green: $0.y, blue: $0.z) }
                           ?? Color.gray)
@@ -42,7 +42,7 @@ public struct BlackAndWhiteFilterPicker: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .padding(10)
         }
         .buttonStyle(FilterTileStyle(isSelected: isSelected))
