@@ -417,7 +417,7 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .texture: recipe.basic.texture
         case .clarity: recipe.basic.clarity
         case .dehaze: recipe.basic.dehaze
-        case .sharpness: camera.map { recipe.detail.shown(camera: $0).sharpening ?? 0 }
+        case .sharpness: camera.map { recipe.shownSharpening(camera: $0) }
         case .noiseReduction: camera.map { recipe.detail.shown(camera: $0).noiseReduction ?? 0 }
         case .noiseReductionDetail: camera.map { recipe.detail.shown(camera: $0).noiseReductionDetail ?? 0 }
         case .colorNoiseReduction: camera.map { recipe.detail.shown(camera: $0).colorNoiseReduction ?? 0 }

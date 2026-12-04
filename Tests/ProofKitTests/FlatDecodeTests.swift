@@ -8,7 +8,7 @@ struct FlatDecodeTests {
     @Test("A film decodes without the tone curve from process version 7, and a photo without one keeps it")
     func decodesFlat() {
         var recipe = EditRecipe(film: Film(.kodakPortra400))
-        #expect(recipe.processVersion == 7 && recipe.decodesFlat)
+        #expect(recipe.processVersion >= 7 && recipe.decodesFlat)
         recipe.processVersion = 6
         #expect(!recipe.decodesFlat)
         #expect(!EditRecipe().decodesFlat)

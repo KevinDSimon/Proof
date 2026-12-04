@@ -998,7 +998,8 @@ public actor RAWRenderer {
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
         // vignetting, distortion, perspective and spot removal. White
         // balance is in Kelvin and tint; exposure in stops.
-        // Sharpening and noise reduction are the decoder's own; it sharpens only above half size.
+        // Noise reduction is the decoder's own. So is sharpening before process version 8, which
+        // it applies only above half size; from 8 Proof sharpens after the film (decision 0075).
         let whiteBalance = recipe.basic.whiteBalance(asShot: asShot)
         filter.neutralTemperature = Float(whiteBalance.temperature)
         filter.neutralTint = Float(whiteBalance.tint)
@@ -1006,6 +1007,7 @@ public actor RAWRenderer {
         // With a film, without the decoder's tone curve, so the film's own shapes the tones (#435).
         var detail = recipe.detail.decoded(camera: cameraDetail)
         if decodesFlat ?? recipe.decodesFlat, detail.tone != nil { detail.tone = .flat }
+        if recipe.sharpensItself { detail.sharpness = Sharpening.decoderAmount(for: filter.decoderVersion) }
         detail.apply(to: filter)
         // The lens profile corrects distortion and vignetting as the decoder reads the file.
         // A photo without one is left alone.
@@ -1038,7 +1040,15 @@ public actor RAWRenderer {
                                  bloom: recipe.rendersBloom ? recipe.bloom : GlowAdjustments(), to: diffused)
         // Then the film, which sees the light as exposed, halation included, and prints it to
         // the paper's range (decision 0065), with its own halation and grain.
-        let filmed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: glowing)
+        let printed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: glowing)
+        // Then Proof's own sharpening, where Negs' scanner sharpens, so the film's grain and
+        // halation are sharpened too, sized on the photo so every render size matches. Only for
+        // a photo the decoder could sharpen: a JPEG or HEIC was sharpened by its camera.
+        let filmed = filter.isSharpnessSupported
+            ? Sharpening.of(recipe, camera: cameraDetail, decodeScale: filter.scaleFactor,
+                            photoLongEdge: Float(max(printed.extent.width, printed.extent.height)))?
+                .apply(to: printed) ?? printed
+            : printed
         // 2. Tone: highlights and shadows first, then texture and clarity, then dehaze, then
         // contrast, whites, blacks and the tone curve as one lookup.
         let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows)
@@ -1081,6 +1091,8 @@ public actor RAWRenderer {
         // Any film stands for the film's decode without the tone curve (`decodesFlat`), which the
         // spread is made from.
         input.film = recipe.decodesFlat ? Film(.kodakPortra400) : defaults.film
+        // From process version 8 sharpening comes after the film, so it doesn't change the spread.
+        if recipe.sharpensItself { input.detail.sharpening = defaults.detail.sharpening }
         input.basic.highlights = defaults.basic.highlights
         input.basic.shadows = defaults.basic.shadows
         input.basic.texture = defaults.basic.texture
