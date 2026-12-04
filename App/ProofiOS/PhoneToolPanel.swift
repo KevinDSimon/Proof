@@ -147,7 +147,8 @@ private struct PhoneToolContent: View {
                     }
                 }
                 .padding(.horizontal, GroupedStyle.sheetMargin)
-                .padding(.top, 8)
+                // Space between the bar and the first control.
+                .padding(.top, 16)
                 .padding(.bottom, GroupedStyle.sheetMargin)
                 .disabled(library.selectedEdit == nil)
             }
@@ -169,17 +170,14 @@ private struct PhoneToolContent: View {
         .tint(.white)
     }
 
-    /// Reset on the left, the tool's name in the middle and Auto on the right, as an inline
-    /// navigation bar has them.
+    /// The tool's name in the middle, and Auto and Reset on the right, as an inline navigation bar
+    /// has its buttons.
     private var header: some View {
         ZStack {
             Text(tool.title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             HStack {
-                // Icons rather than words in the bar, as the tool sheets had them (#383).
-                Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
-                    .disabled(!canReset)
                 Spacer()
                 if tool.hasAuto {
                     // With a film, a menu of the metering patterns, as on the Mac (#458).
@@ -191,6 +189,9 @@ private struct PhoneToolContent: View {
                                        ? "Sets Exposure for the film"
                                        : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                 }
+                // Icons rather than words in the bar, as the tool sheets had them (#383).
+                Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
+                    .disabled(!canReset)
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.glass)
