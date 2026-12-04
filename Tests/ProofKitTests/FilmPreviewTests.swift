@@ -50,7 +50,47 @@ struct FilmPreviewTests {
         #expect(InspectorSegment.opening(for: camera) == .fineTune)
     }
 
-    @Test("Exposure in the Film and Fine-tune segments is one value, Basic's")
+    @Test("A photo has a film or a LUT: choosing one removes the other")
+    func filmOrLook() {
+        var recipe = EditRecipe()
+        recipe.look = Look(lut: "Teal.cube", strength: 0.6)
+        recipe.chooseFilm(.kodakPortra400)
+        #expect(recipe.film?.stock == .kodakPortra400)
+        #expect(recipe.look == nil)
+        recipe.chooseLook("Warm/Amber.cube")
+        #expect(recipe.film == nil)
+        #expect(recipe.look == Look(lut: "Warm/Amber.cube", strength: 1))
+        // Another LUT keeps the strength set for the last one.
+        recipe.look?.strength = 0.4
+        recipe.chooseLook("Teal.cube")
+        #expect(recipe.look == Look(lut: "Teal.cube", strength: 0.4))
+        // None removes the film and leaves the look.
+        recipe.chooseFilm(nil)
+        #expect(recipe.look?.lut == "Teal.cube")
+    }
+
+    @Test("An edit saved with both a film and a LUT keeps both until one is chosen")
+    func savedFilmAndLook() throws {
+        var recipe = EditRecipe()
+        recipe.film = Film(.kodakGold200)
+        recipe.look = Look(lut: "Teal.cube")
+        let decoded = try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(recipe))
+        #expect(decoded.film == recipe.film)
+        #expect(decoded.look == recipe.look)
+    }
+
+    @Test("The Look card opens on LUTs for a photo with a look, and on Simulations otherwise")
+    func openingLookSource() {
+        #expect(LookSource.opening(for: EditRecipe()) == .simulations)
+        var filmed = EditRecipe()
+        filmed.film = Film(.kodakPortra400)
+        #expect(LookSource.opening(for: filmed) == .simulations)
+        var looked = EditRecipe()
+        looked.look = Look(lut: "Teal.cube")
+        #expect(LookSource.opening(for: looked) == .luts)
+    }
+
+    @Test("Exposure on the iPhone Film sheet and under Light is one value, Basic's")
     func exposureInBothSegments() {
         var recipe = EditRecipe()
         recipe[keyPath: InspectorSegment.exposure] = 0.7

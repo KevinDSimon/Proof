@@ -27,10 +27,19 @@ extension EditRecipe {
         film == nil && stock != nil ? Self.currentProcessVersion : processVersion
     }
 
-    /// Chooses `stock` in place of the film, `nil` for none (`Film.choosing`).
+    /// Chooses `stock` in place of the film, `nil` for none (`Film.choosing`). A stock removes the
+    /// look: a film and a LUT are both starting looks, and one on the other grades the photo twice (#443).
     public mutating func chooseFilm(_ stock: FilmStock?) {
         processVersion = processVersion(choosing: stock)
         film = stock.map { Film.choosing($0, after: film) }
+        if stock != nil { look = nil }
+    }
+
+    /// Chooses the LUT at `path` in the LUT library as the look, keeping the strength set for the
+    /// last one, and removes the film (#443).
+    public mutating func chooseLook(_ path: String) {
+        look = Look(lut: path, strength: look?.strength ?? 1)
+        film = nil
     }
 }
 
@@ -93,8 +102,8 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     }
 }
 
-/// The two parts of the Mac and iPad inspector (decision 0067): Film, with the stock picker,
-/// Exposure and the film's own grain and halation, and Fine-tune, with every other card.
+/// Where editing opens on iPhone (decision 0067): the Film sheet, or Fine-tune's first tool. The Mac
+/// and iPad inspector has no segments since #443; its Look card has `LookSource`.
 public enum InspectorSegment: String, CaseIterable, Sendable {
     case film, fineTune
 
@@ -112,8 +121,27 @@ public enum InspectorSegment: String, CaseIterable, Sendable {
         recipe.film != nil || recipe == unedited || recipe.isNeutral ? .film : .fineTune
     }
 
-    /// The setting Exposure changes, in either segment: one value, shown in both.
+    /// The setting Exposure changes: one value, on the Film sheet and under Light on iPhone.
     public static var exposure: WritableKeyPath<EditRecipe, Double> & Sendable { \.basic.exposure }
+}
+
+/// The two halves of the Look card on the Mac and iPad (#443): the film simulations, or the
+/// person's own LUTs. A photo has one or the other.
+public enum LookSource: String, CaseIterable, Sendable {
+    case simulations, luts
+
+    public var title: String {
+        switch self {
+        case .simulations: "Simulations"
+        case .luts: "LUTs"
+        }
+    }
+
+    /// The half the card opens on for a photo whose edit is `recipe`: LUTs when it has a look,
+    /// Simulations otherwise.
+    public static func opening(for recipe: EditRecipe) -> LookSource {
+        recipe.look != nil ? .luts : .simulations
+    }
 }
 
 public typealias FilmPreviewRecord = PreviewRecord<FilmPreviewTarget>

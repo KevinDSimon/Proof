@@ -58,8 +58,6 @@ public struct AdjustmentsInspector: View {
     /// Whether Transform's Aspect, Scale and Offset are shown; `nil` follows whether the photo
     /// uses them. Back to `nil` for each photo.
     @State private var showsMoreTransform: Bool?
-    /// Film or Fine-tune, chosen for each photo when its edit is read; `nil` until then.
-    @State private var segment: InspectorSegment?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -79,51 +77,17 @@ public struct AdjustmentsInspector: View {
                 ProfileRow(library: library)
             }
             InfoCard(library: library)
-            // Below the Histogram, which both segments show (decision 0067).
-            Picker("Inspector", selection: Binding(get: { shownSegment }, set: { segment = $0 })) {
-                ForEach(InspectorSegment.allCases, id: \.self) { segment in
-                    Text(segment.title).tag(segment)
-                }
-            }
-            .segmentedPicker()
-            .labelsHidden()
-            .buttonSizing(.flexible)
-            .frame(maxWidth: .infinity)
-            .disabled(library.selectedEdit == nil)
-            if shownSegment == .film {
-                FilmCard(library: library, renderer: renderer)
-                    // The segment's one card doesn't fold, as the crop tool's doesn't: folded, the
-                    // segment would be empty.
-                    .environment(\.foldedCards, nil)
-            } else {
-                fineTuneCards
-            }
+            // First, as the photo's starting look; the cards below adjust on top of it (#443).
+            LookCard(library: library, renderer: renderer)
+            adjustmentCards
             unsavedCard
         }
         // Every titled card here can fold; the crop tool's single card can't.
         .environment(\.foldedCards, Binding(get: { library.foldedCards }, set: { library.foldedCards = $0 }))
-        // Chosen once the photo's edit is read, so editing in Film doesn't switch to Fine-tune.
-        .onChange(of: openedEdit, initial: true) {
-            segment = library.selectedEdit.map { InspectorSegment.opening(for: $0.recipe, unedited: $0.cameraEdit) }
-        }
-        // The eyedropper and the guides belong to cards Film hides.
-        .onChange(of: shownSegment) {
-            guard shownSegment == .film else { return }
-            if library.isPickingWhiteBalance { library.toggleWhiteBalancePicker() }
-            library.isDrawingGuides = false
-        }
     }
 
-    /// The photo in Edit, once its edit has been read.
-    private var openedEdit: PhotoReference? {
-        library.selectedEdit == nil ? nil : library.browse.selectedPhoto
-    }
-
-    /// The segment shown: Film until a photo's edit has been read.
-    private var shownSegment: InspectorSegment { segment ?? .film }
-
-    /// Every card but Film, as before the segments (decision 0067).
-    @ViewBuilder private var fineTuneCards: some View {
+    /// Every card below the Look card.
+    @ViewBuilder private var adjustmentCards: some View {
         InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance),
                       canReset: basic.whiteBalance != .asShot,
                       reset: { library.changeEdit { $0.basic.resetWhiteBalance() } }) {
@@ -202,8 +166,8 @@ public struct AdjustmentsInspector: View {
                 .help("Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                 .accessibilityLabel("Auto Tone")
             }
-            // The Film card's Exposure too: one value, in both segments (decision 0067).
             ExposureSlider(library: library)
+            AutoExposureControls(library: library, renderer: renderer)
             AdjustmentSlider(
                 title: "Contrast",
                 value: Binding(get: { basic.contrast },
@@ -322,9 +286,6 @@ public struct AdjustmentsInspector: View {
         }
         .disabled(library.selectedEdit == nil)
         SelectiveColorCard(library: library)
-        // Below the color cards: the films are the built-in starting points, and Looks holds
-        // the person's own LUTs (decision 0067).
-        LookSection(library: library)
         // A JPEG or HEIC has no sharpening or noise reduction to set (#239).
         if library.selectedEdit?.isRAW != false { detailCard }
         lensCard
@@ -694,8 +655,20 @@ public struct AdjustmentsInspector: View {
     /// vignette is Lightroom's post-crop one: it centers on the cropped frame and follows any crop.
     private var effectsCard: some View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
-        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects), canReset: !recipe.hasNoEffects,
-                             reset: { library.changeEdit { $0.removeEffects() } }) {
+        // The film's grain and halation amounts reset with the card that shows them (#443).
+        let film = recipe.film
+        let filmAmountsChanged = film.map { ($0.grain ?? 100) != 100 || ($0.halation ?? 100) != 100 } ?? false
+        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects),
+                             canReset: !recipe.hasNoEffects || filmAmountsChanged,
+                             reset: {
+                                 library.changeEdit(label: "Reset Effects") {
+                                     $0.removeEffects()
+                                     if $0.film != nil {
+                                         $0.film?.grain = 100
+                                         $0.film?.halation = 100
+                                     }
+                                 }
+                             }) {
             sectionHeading("Vignette")
             effectSlider("Amount", spoken: "Vignette Amount", \.vignette.amount, range: VignetteAdjustments.amountRange,
                          showsSign: true, track: AdjustmentSlider.vignetteAmountTrack,
@@ -710,8 +683,13 @@ public struct AdjustmentsInspector: View {
                              help: "How gradually the vignette fades in. At 0 it has a hard edge")
             }
             .disabled(recipe.vignette.amount == 0)
-            // A film that forms its own grain or halation replaces these; the Film card sets it.
-            if !filmForms(\.formsGrain, in: recipe) {
+            // A film that forms its own grain or halation replaces these sliders with how much of
+            // the stock's own it forms (#443).
+            if filmForms(\.formsGrain, in: recipe) {
+                sectionHeading("Grain")
+                FilmAmountSlider(library: library, title: "Amount", keyPath: \.grain,
+                                 help: "How much of the stock's own grain the film forms")
+            } else {
                 sectionHeading("Grain")
                 effectSlider("Amount", spoken: "Grain Amount", \.grain.amount, range: GrainAdjustments.amountRange,
                              help: "Adds film grain. Judge it at 100%; smaller views show it as a shrunk export would")
@@ -723,7 +701,11 @@ public struct AdjustmentsInspector: View {
                 }
                 .disabled(recipe.grain.amount == 0)
             }
-            if !filmForms(\.formsHalation, in: recipe) {
+            if filmForms(\.formsHalation, in: recipe) {
+                sectionHeading("Halation")
+                FilmAmountSlider(library: library, title: "Amount", keyPath: \.halation,
+                                 help: "How much light the film spreads around bright areas: the stock's own halation and scatter")
+            } else {
                 sectionHeading("Halation")
                 effectSlider("Amount", spoken: "Halation Amount", \.halation.amount, range: GlowAdjustments.amountRange,
                              help: "A red glow around bright lights, as film shows where light reflects off its base")
