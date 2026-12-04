@@ -62,7 +62,7 @@ public struct SectionTile: View {
                 }
                 .clipShape(.rect(cornerRadius: SelectionOutline.photoCornerRadius))
             Text(title)
-                .font(.caption)
+                .font(.tileName)
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 // Two lines for a stock's name, which reads whole; space for both is kept, so a
                 // short name doesn't make its tile shorter than its neighbors.

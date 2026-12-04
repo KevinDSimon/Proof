@@ -18,10 +18,9 @@ struct LookCard: View {
         let recipe = library.selectedEdit?.recipe
         // An edit saved with both, from before #443, switches its film; its LUT has Remove.
         let group: AdjustmentGroup? = recipe?.film != nil ? .film : recipe?.look != nil ? .look : nil
-        // With nothing chosen the switch is hidden but keeps its place, so it doesn't move Reset
-        // when a look is chosen (#450).
+        // With nothing chosen the switch is dimmed, as every card's is with nothing to turn off (#473).
         InspectorCard(title: "Looks", isOn: group.map { library.isOnBinding($0) } ?? .constant(true),
-                      showsSwitch: group != nil,
+                      canSwitch: group != nil,
                       canReset: recipe?.film != nil || recipe?.look != nil,
                       reset: {
                           library.changeEdit(label: "Reset Looks") {

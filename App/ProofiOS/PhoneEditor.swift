@@ -206,8 +206,8 @@ struct PhoneEditor: View {
                     }
                 }
         }
-        // The panel's color, as History has beside the photo on the Mac.
-        .presentationBackground(Color.interfaceBackground)
+        // The other tool sheets' gray.
+        .presentationBackground(Color.sheetBackground)
         .presentationDetents([.medium, .large])
     }
 

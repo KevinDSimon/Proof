@@ -115,7 +115,6 @@ public struct AdjustmentSlider: View {
                 }
             }
                 .labelsHidden()
-                .controlSize(.small)
                 .tint(track.isEmpty ? .sliderFill : .clear)
                 .background(alignment: .center) { trackBackground }
                 // One element in place of the system slider's, so a swipe up or down moves it by

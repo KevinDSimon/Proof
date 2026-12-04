@@ -34,7 +34,6 @@ public struct MasksInspector: View {
                 if !layers.isEmpty {
                     Toggle("Show Overlay", isOn: Binding(get: { library.showsMaskOverlay }, set: { library.showsMaskOverlay = $0 }))
                         .toggleStyle(.switch)
-                        .controlSize(.small)
                         .tint(.highlight)
                         .help("Tint the selected mask red on the photo (O). Moving a slider turns it off.")
                 }

@@ -18,9 +18,6 @@ struct ProofApp: App {
         Window("Proof", id: "main") {
             ContentView(library: library)
                 .macInspectorControls()
-                // SF Mono throughout (decision 0080). Menus and alerts AppKit draws keep the
-                // system font.
-                .fontDesign(.monospaced)
         }
         .commands {
             SidebarCommands()
@@ -282,9 +279,14 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             Group {
-                // In Edit the leading column holds the History panel instead of the folders.
+                // In Edit the leading column holds the Info or History panel instead of the
+                // folders, one at a time (#473).
                 if library.isEditing {
-                    HistorySidebar(library: library)
+                    if library.isInfoCardExpanded {
+                        InfoInspector(library: library)
+                    } else {
+                        HistorySidebar(library: library)
+                    }
                 } else {
                     FolderSidebar(library: library)
                 }
@@ -387,18 +389,32 @@ struct ContentView: View {
         .onChange(of: library.isEditing) { _, isEditing in
             if isEditing {
                 browseColumnVisibility = columnVisibility
-                columnVisibility = library.isHistoryShown ? .all : .detailOnly
+                columnVisibility = isEditPanelShown ? .all : .detailOnly
             } else {
                 columnVisibility = browseColumnVisibility
             }
         }
+        // Info and History share the leading column, so showing one hides the other.
         .onChange(of: library.isHistoryShown) { _, isShown in
-            if library.isEditing { columnVisibility = isShown ? .all : .detailOnly }
+            if isShown { library.isInfoCardExpanded = false }
+            if library.isEditing { columnVisibility = isEditPanelShown ? .all : .detailOnly }
         }
-        // Dragging the History panel closed hides it as its button does.
+        .onChange(of: library.isInfoCardExpanded) { _, isShown in
+            if isShown { library.isHistoryShown = false }
+            if library.isEditing { columnVisibility = isEditPanelShown ? .all : .detailOnly }
+        }
+        // Dragging the panel closed hides it as its button does.
         .onChange(of: columnVisibility) { _, visibility in
-            if library.isEditing { library.isHistoryShown = visibility != .detailOnly }
+            if library.isEditing, visibility == .detailOnly {
+                library.isHistoryShown = false
+                library.isInfoCardExpanded = false
+            }
         }
+    }
+
+    /// Whether Edit's leading column shows a panel: Info or History.
+    private var isEditPanelShown: Bool {
+        library.isHistoryShown || library.isInfoCardExpanded
     }
 
     @ToolbarContentBuilder private var browseToolbar: some ToolbarContent {
@@ -440,6 +456,10 @@ struct ContentView: View {
                 library.isHistoryShown.toggle()
             }
             .help(library.isHistoryShown ? "Hide the photo's history (⌘Y)" : "Show the photo's history (⌘Y)")
+            Button(library.isShowingInfo ? "Hide Info" : "Show Info", systemImage: "info.circle") {
+                library.toggleInfo()
+            }
+            .help(library.isShowingInfo ? "Hide the photo's info (⌘I)" : "Show the photo's info (⌘I)")
         }
     }
 

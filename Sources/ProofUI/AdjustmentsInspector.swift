@@ -76,7 +76,10 @@ public struct AdjustmentsInspector: View {
                 // the capture settings, in a card without a switch, since it isn't compared on and off.
                 ProfileRow(library: library)
             }
+            #if !os(macOS)
+            // On the Mac, Info is a panel of its own beside the photo (#473).
             InfoCard(library: library)
+            #endif
             // First, as the photo's starting look; the cards below adjust on top of it (#443).
             LookCard(library: library, renderer: renderer)
             adjustmentCards
@@ -88,7 +91,7 @@ public struct AdjustmentsInspector: View {
 
     /// Every card below the Looks card.
     @ViewBuilder private var adjustmentCards: some View {
-        InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance), showsSwitch: library.showsSwitch(.whiteBalance),
+        InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance), canSwitch: library.showsSwitch(.whiteBalance),
                       canReset: basic.whiteBalance != .asShot,
                       reset: { library.changeEdit { $0.basic.resetWhiteBalance() } }) {
             // The eyedropper after the pop-up; Custom is listed only while it is chosen.
@@ -134,7 +137,7 @@ public struct AdjustmentsInspector: View {
         }
         // White balance can't be shown until the camera's has been read from the photo.
         .disabled(library.selectedEdit?.asShot == nil)
-        InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic), showsSwitch: library.showsSwitch(.basic),
+        InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic), canSwitch: library.showsSwitch(.basic),
                       canReset: basic.exposure != 0 || basic.contrast != 0 || basic.texture != 0
                           || basic.clarity != 0 || basic.dehaze != 0 || basic.highlights != 0 || basic.shadows != 0
                           || basic.whites != 0 || basic.blacks != 0,
@@ -163,7 +166,6 @@ public struct AdjustmentsInspector: View {
                 AutoMenu(library: library, renderer: renderer) { Text("Auto") }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
-                    .controlSize(.small)
                     .fixedSize()
                     .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
                           ? "Meter Exposure for the film, so the middle tones reach it at middle gray, and set the other Tone sliders for the photo at that Exposure"
@@ -285,7 +287,7 @@ public struct AdjustmentsInspector: View {
             }
         }
         .disabled(library.selectedEdit == nil)
-        InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve), showsSwitch: library.showsSwitch(.curve),
+        InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve), canSwitch: library.showsSwitch(.curve),
                       canReset: !(library.selectedEdit?.recipe.curve.isIdentity ?? true),
                       reset: { library.changeEdit { $0.curve = ToneCurve() } }) {
             CurveEditor(library: library)
@@ -344,7 +346,7 @@ public struct AdjustmentsInspector: View {
         let detail = library.selectedEdit?.recipe.detail ?? DetailAdjustments()
         let shown = shownDetail
         let sharpensItself = library.selectedEdit?.recipe.sharpensItself ?? true
-        return InspectorCard(title: "Detail", isOn: library.isOnBinding(.detail), showsSwitch: library.showsSwitch(.detail), canReset: !detail.isNeutral,
+        return InspectorCard(title: "Detail", isOn: library.isOnBinding(.detail), canSwitch: library.showsSwitch(.detail), canReset: !detail.isNeutral,
                              reset: { library.changeEdit { $0.detail = DetailAdjustments() } }) {
             // Grouped as in Lightroom's Detail panel, so Detail reads as part of noise reduction
             // rather than as the card's own control.
@@ -371,17 +373,15 @@ public struct AdjustmentsInspector: View {
         .disabled(shown == nil)
     }
 
-    /// The lens the photo was taken with, its correction profile, which `CIRAWFilter` applies as
-    /// it decodes, and Remove Chromatic Aberration, which Proof measures. Many RAW files carry no
-    /// profile, such as Leica M files; the card then says so in place of the profile's switch.
+    /// Remove Chromatic Aberration, which Proof measures, and the lens's correction profile, which
+    /// `CIRAWFilter` applies as it decodes. Many RAW files carry no profile, such as Leica M files;
+    /// the card then leaves its switch out. The lens's name is in Info, not here, since it can't
+    /// be changed (#473).
     private var lensCard: some View {
         let edit = library.selectedEdit
         let lens = edit?.cameraLens
         let corrections = edit?.recipe.lens ?? LensCorrections()
         return Group {
-            if let lens {
-                lensRow("Lens", value: lens.name ?? "Not recorded")
-            }
             lensSwitch("Remove Chromatic Aberration", isOn: Binding(
                 get: { corrections.chromaticAberration != nil || library.isMeasuringChromaticAberration },
                 set: { value in
@@ -391,8 +391,7 @@ public struct AdjustmentsInspector: View {
                 isBusy: library.isMeasuringChromaticAberration,
                 help: "Lines up the red and blue fringes along edges, measured from this photo")
                 .disabled(renderer == nil || library.isAutoAdjusting)
-            // A photo without a profile says so instead of showing a switch that can't turn on.
-            // A JPEG or HEIC never has one, so it isn't mentioned.
+            // Only a RAW file with a profile has the switch; nothing is said in its place.
             let isRAW = edit?.isRAW != false
             if let lens, lens.hasProfile, isRAW {
                 lensSwitch("Profile Corrections", isOn: Binding(
@@ -403,10 +402,6 @@ public struct AdjustmentsInspector: View {
                         library.changeEdit { $0.lens.profile = value == lens.profileIsOnByDefault ? nil : value }
                     }),
                     help: "Corrects the lens's distortion and darkened corners with the profile in the photo")
-            } else if let lens, isRAW {
-                lensRow("Profile", value: "None for this photo")
-                    .help(lens.name == nil ? "The photo carries no lens correction data"
-                                           : "The photo carries no correction data for this lens")
             }
             // Manual corrections, for lenses without a profile, grouped as in Lightroom's Manual tab.
             sectionHeading("Distortion")
@@ -440,7 +435,7 @@ public struct AdjustmentsInspector: View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
         let isOn = Binding(get: { library.isOn(.lens) && library.isOn(.transform) },
                            set: { library.setOn([.lens, .transform], $0) })
-        return InspectorCard(title: "Lens & Transform", isOn: isOn, showsSwitch: library.showsSwitch(.lens, .transform),
+        return InspectorCard(title: "Lens & Transform", isOn: isOn, canSwitch: library.showsSwitch(.lens, .transform),
                              canReset: !recipe.lens.isNeutral || !recipe.transform.isNeutral || !recipe.transform.guides.isEmpty,
                              reset: {
                                  library.isDrawingGuides = false
@@ -496,22 +491,17 @@ public struct AdjustmentsInspector: View {
                             help: "Tilts the photo side to side, to face a wall square on")
             transformSlider("Rotate", \.rotate, range: PerspectiveTransform.rotateRange, step: 0.1, fractionDigits: 1,
                             unit: "degrees", help: "Turns the photo, in degrees clockwise")
+            #if os(macOS)
+            // Nothing folds on the Mac (#473): all of Transform's sliders show.
+            moreTransformSliders
+            #else
             // Rarely needed, so closed unless the photo uses them.
             let usesMore = transform.aspect != 0 || transform.scale != 100 || transform.xOffset != 0 || transform.yOffset != 0
             let showsMore = Binding(get: { showsMoreTransform ?? usesMore },
                                     set: { showsMoreTransform = $0 })
             DisclosureGroup(isExpanded: showsMore) {
-                VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
-                    transformSlider("Aspect", \.aspect, range: PerspectiveTransform.aspectRange,
-                                    help: "Stretches the photo across, or upward with negative values, to undo the stretch a correction leaves")
-                    transformSlider("Scale", \.scale, range: PerspectiveTransform.scaleRange, defaultValue: 100, showsSign: false,
-                                    unit: "percent", help: "Enlarges or shrinks the photo about its center")
-                    transformSlider("X Offset", \.xOffset, range: PerspectiveTransform.offsetRange,
-                                    help: "Moves the photo right, or left with negative values")
-                    transformSlider("Y Offset", \.yOffset, range: PerspectiveTransform.offsetRange,
-                                    help: "Moves the photo up, or down with negative values")
-                }
-                .padding(.top, 6)
+                moreTransformSliders
+                    .padding(.top, 6)
             } label: {
                 // The whole row opens it, as the cards' headers do, not just the arrow.
                 Text("Aspect, Scale and Offset")
@@ -522,9 +512,24 @@ public struct AdjustmentsInspector: View {
                     }
             }
             .inspectorLabelStyle()
+            #endif
         }
         .disabled(edit == nil)
         .onChange(of: library.browse.selectedPhoto) { showsMoreTransform = nil }
+    }
+
+    /// Transform's less used sliders, under a disclosure on iPad and always shown on the Mac.
+    private var moreTransformSliders: some View {
+        VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
+            transformSlider("Aspect", \.aspect, range: PerspectiveTransform.aspectRange,
+                            help: "Stretches the photo across, or upward with negative values, to undo the stretch a correction leaves")
+            transformSlider("Scale", \.scale, range: PerspectiveTransform.scaleRange, defaultValue: 100, showsSign: false,
+                            unit: "percent", help: "Enlarges or shrinks the photo about its center")
+            transformSlider("X Offset", \.xOffset, range: PerspectiveTransform.offsetRange,
+                            help: "Moves the photo right, or left with negative values")
+            transformSlider("Y Offset", \.yOffset, range: PerspectiveTransform.offsetRange,
+                            help: "Moves the photo up, or down with negative values")
+        }
     }
 
     /// Upright's menu, grouped as in Lightroom: Off, then Auto and Guided, then the fixed
@@ -653,29 +658,11 @@ public struct AdjustmentsInspector: View {
             }
             Toggle(title, isOn: isOn)
                 .toggleStyle(.switch)
-                .controlSize(.mini)
                 // The highlight, as the cards' own switches are.
                 .tint(.highlight)
                 .labelsHidden()
         }
         .help(help)
-    }
-
-    /// A name and its value, the value on the card's trailing edge like the switches.
-    private func lensRow(_ title: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .inspectorLabelStyle()
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-            Spacer(minLength: 12)
-            // Wraps rather than truncates: a lens name is often longer than the space beside its label.
-            Text(value)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     /// Vignette, then the film effects, under one switch as in Lightroom's Effects panel. The
@@ -685,7 +672,7 @@ public struct AdjustmentsInspector: View {
         // The film's grain and halation amounts reset with the card that shows them (#443).
         let film = recipe.film
         let filmAmountsChanged = film.map { ($0.grain ?? 100) != 100 || ($0.halation ?? 100) != 100 } ?? false
-        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects), showsSwitch: library.showsSwitch(.effects),
+        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects), canSwitch: library.showsSwitch(.effects),
                              canReset: !recipe.hasNoEffects || filmAmountsChanged,
                              reset: {
                                  library.changeEdit(label: "Reset Effects") {

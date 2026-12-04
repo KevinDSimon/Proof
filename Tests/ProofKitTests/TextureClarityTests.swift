@@ -44,7 +44,9 @@ struct TextureClarityTests {
         let renderer = try RAWRenderer()
         try await renderer.open(url)
         let canvas = try await renderer.render(fitting: CGSize(width: 400, height: 400), recipe: recipe)
-        let canvasImage = try #require(CIImage(mtlTexture: canvas.texture, options: [.colorSpace: RAWRenderer.colorSpace]))
+        let rendered = try #require(CIImage(mtlTexture: canvas.texture, options: [.colorSpace: RAWRenderer.colorSpace]))
+        // Trimmed as a thumbnail is to its opaque pixels (#473), so the two cover the same ones.
+        let canvasImage = rendered.cropped(to: RAWRenderer.opaqueRect(of: rendered.extent))
         let thumbnail = CIImage(cgImage: try await renderer.thumbnail(of: url, recipe: recipe, maxPixelSize: 400))
         #expect(canvasImage.extent.size == thumbnail.extent.size)
         // The canvas texture is stored bottom row first, which doesn't change these measures.

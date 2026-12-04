@@ -206,7 +206,8 @@ public final class ThumbnailCache: Sendable {
               let size = attributes[.size] as? Int, let modified = attributes[.modificationDate] as? Date
         else { return nil }
         let folder = directory.appendingPathComponent(Self.hash(url.standardizedFileURL.path), isDirectory: true)
-        var version = "\(size) \(modified.timeIntervalSinceReferenceDate)"
+        // "opaque": thumbnails made before #473 had a partly transparent rim, so they're made again.
+        var version = "\(size) \(modified.timeIntervalSinceReferenceDate) opaque"
         switch shown {
         case .asShot: break
         case .original: version += " original"

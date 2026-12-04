@@ -25,7 +25,7 @@ public struct BlackAndWhiteFilterPicker: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Filter")
             Text(summary)
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -48,7 +48,7 @@ public struct BlackAndWhiteFilterPicker: View {
                 }
                 .frame(width: 20, height: 20)
                 Text(name)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     // "Yellow-green" takes two lines where the row is narrow; every swatch keeps the
                     // space, so the row stays even.

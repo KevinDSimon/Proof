@@ -12,10 +12,6 @@ struct ProofApp: App {
         // UIUserInterfaceStyle in the Info.plist, so launch, sheets and alerts follow too.
         WindowGroup {
             ContentView(library: library)
-                // SF Mono throughout (decision 0080), sheets included, since they take the
-                // environment of the view that shows them. Alerts and menus the system draws keep
-                // the system font.
-                .fontDesign(.monospaced)
         }
         .commands { ProofCommands(library: library) }
     }

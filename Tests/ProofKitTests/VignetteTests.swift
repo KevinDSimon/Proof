@@ -119,8 +119,10 @@ struct VignetteTests {
         #expect(abs(left - right) < 0.05)
 
         let thumbnail = CIImage(cgImage: try await renderer.thumbnail(of: url, recipe: recipe, maxPixelSize: 400))
-        #expect(thumbnail.extent.size == canvas.extent.size)
-        #expect(abs(try mean(canvas) - mean(thumbnail)) < 0.01)
+        // Trimmed as a thumbnail is to its opaque pixels (#473), so the two cover the same ones.
+        let trimmed = canvas.cropped(to: RAWRenderer.opaqueRect(of: canvas.extent))
+        #expect(thumbnail.extent.size == trimmed.extent.size)
+        #expect(abs(try mean(trimmed) - mean(thumbnail)) < 0.01)
     }
 
     /// Renders comparison strips for issue #105: the original, then Amount -50, -100, +50 and +100,

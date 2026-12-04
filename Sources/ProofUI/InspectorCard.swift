@@ -27,9 +27,9 @@ public struct InspectorCard<Content: View>: View {
 
     var title: String?
     var isOn: Binding<Bool>?
-    /// Whether the switch shows. A hidden switch keeps its place, so Reset and the title don't
-    /// move when it comes and goes (#450).
-    var showsSwitch = true
+    /// Whether the switch can be used. It always shows, so the cards' switches stay in one column,
+    /// and is dimmed while the card has nothing to turn off (#473).
+    var canSwitch = true
     var canReset = false
     var reset: (() -> Void)?
     /// Folds the card by this binding rather than by the panel's `foldedCards`.
@@ -42,12 +42,12 @@ public struct InspectorCard<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    public init(title: String? = nil, isOn: Binding<Bool>? = nil, showsSwitch: Bool = true, canReset: Bool = false,
+    public init(title: String? = nil, isOn: Binding<Bool>? = nil, canSwitch: Bool = true, canReset: Bool = false,
                 reset: (() -> Void)? = nil, isExpanded: Binding<Bool>? = nil,
                 @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.isOn = isOn
-        self.showsSwitch = showsSwitch
+        self.canSwitch = canSwitch
         self.canReset = canReset
         self.reset = reset
         self.isExpanded = isExpanded
@@ -78,6 +78,10 @@ public struct InspectorCard<Content: View>: View {
 
     /// Whether the card is open, for a titled card that folds; `nil` for one that doesn't.
     private var expandedBinding: Binding<Bool>? {
+        #if os(macOS)
+        // On the Mac every card stays open; the inspector scrolls instead (#473).
+        return nil
+        #else
         if let isExpanded { return isExpanded }
         guard let title, let foldedCards else { return nil }
         // It folds the card apart from the switch; unfolding a card that is off turns it on,
@@ -88,6 +92,7 @@ public struct InspectorCard<Content: View>: View {
                 foldedCards.wrappedValue.setFolded(title, !expanded)
                 if expanded { isOn?.wrappedValue = true }
             })
+        #endif
     }
 
     /// A click anywhere in the row but Reset and the switch folds a card that folds, so the title
@@ -130,7 +135,7 @@ public struct InspectorCard<Content: View>: View {
                 // The disclosure arrow, after the title as in the Finder's sidebar sections.
                 Button(action: fold) {
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
                         .minimumTouchTarget()
@@ -147,11 +152,10 @@ public struct InspectorCard<Content: View>: View {
         if let reset {
             Group {
             #if os(macOS)
-            // A small bordered button, so it reads as a control beside the title and the switch.
+            // A bordered button, so it reads as a control beside the title and the switch.
             Button("Reset", action: reset)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-                .controlSize(.small)
             #else
             // An icon, so the title keeps the room in the iPad's narrow inspector, whose width
             // iPadOS sets (#335).
@@ -164,11 +168,8 @@ public struct InspectorCard<Content: View>: View {
             #endif
             }
                 .fixedSize()
-                // Shown only while the card has changes, so unchanged cards don't repeat a gray
-                // Reset beside the photo. It keeps its place, so the switch doesn't move (#432).
-                .opacity(canReset ? 1 : 0)
+                // Always shown, dimmed while the card has no changes, as its switch is (#473).
                 .disabled(!canReset)
-                .accessibilityHidden(!canReset)
                 .accessibilityLabel("Reset \(title)")
         }
         if let isOn {
@@ -181,16 +182,14 @@ public struct InspectorCard<Content: View>: View {
                                             }
                                         }))
                 .toggleStyle(.switch)
-                .controlSize(.mini)
                 // Without a tint the switch is white either way, and on and off are hard
                 // to tell apart.
                 .tint(.highlight)
                 .labelsHidden()
-                .help(isOn.wrappedValue ? "Turn off to see the photo without these adjustments" : "Turn on")
+                .help(!canSwitch ? "Nothing to turn off until these settings change"
+                      : isOn.wrappedValue ? "Turn off to see the photo without these adjustments" : "Turn on")
                 .accessibilityLabel(title)
-                .opacity(showsSwitch ? 1 : 0)
-                .disabled(!showsSwitch)
-                .accessibilityHidden(!showsSwitch)
+                .disabled(!canSwitch)
         }
     }
 
@@ -247,7 +246,7 @@ public extension Library {
         Binding(get: { self.isOn(group) }, set: { self.setOn(group, $0) })
     }
 
-    /// Whether the card of `groups` shows its switch: while any of them has changes or is off.
+    /// Whether the card of `groups` can use its switch: while any of them has changes or is off.
     func showsSwitch(_ groups: AdjustmentGroup...) -> Bool {
         guard let recipe = selectedEdit?.recipe else { return false }
         return groups.contains { recipe.showsSwitch(for: $0) }
@@ -297,10 +296,13 @@ public struct InspectorPanel<Content: View>: View {
 #if !os(macOS)
 /// The cards' Reset icon on iOS.
 private struct ResetButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium))
-            .foregroundStyle(.primary)
+            // Dimmed while the card has no changes, as a system button is when disabled.
+            .foregroundStyle(isEnabled ? .primary : .tertiary)
             .opacity(configuration.isPressed ? 0.5 : 1)
             .minimumTouchTarget()
     }

@@ -704,10 +704,28 @@ public actor RAWRenderer {
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: CameraDetail(of: filter),
                                        cameraLens: CameraLens(of: filter), lut: lut),
-              let thumbnail = thumbnailContext.createCGImage(image, from: image.extent.integral, format: .RGBA8,
+              let thumbnail = thumbnailContext.createCGImage(Self.opaque(image), from: Self.opaqueRect(of: image.extent), format: .RGBA8,
                                                              colorSpace: Self.colorSpace)
         else { throw RAWRendererError.renderFailed }
         return thumbnail
+    }
+
+    /// The whole pixels of `extent` past its outer partial ones. Scaling a photo to a size in part
+    /// pixels leaves its outer two rows partly transparent or lighter, and a thumbnail saved as JPEG,
+    /// which has no alpha, showed them as a light rim, most of all on the canvas while the
+    /// thumbnail stands in for the render (#473). A thumbnail can lose those rows unseen.
+    /// `image` with every pixel made opaque at its own color, for the few near the edge that
+    /// `opaqueRect(of:)` keeps but blending left a little transparent, as a film's are.
+    static func opaque(_ image: CIImage) -> CIImage {
+        image.unpremultiplyingAlpha().settingAlphaOne(in: image.extent)
+    }
+
+    static func opaqueRect(of extent: CGRect) -> CGRect {
+        let minX = extent.minX.rounded(.up), minY = extent.minY.rounded(.up)
+        let inner = CGRect(x: minX, y: minY,
+                           width: extent.maxX.rounded(.down) - minX, height: extent.maxY.rounded(.down) - minY)
+        let trimmed = inner.insetBy(dx: 2, dy: 2)
+        return trimmed.width >= 1 && trimmed.height >= 1 ? trimmed : extent.integral
     }
 
     /// Thumbnails of `url` with each of `recipes`, decoding the file once for all of them, for
@@ -750,7 +768,7 @@ public actor RAWRenderer {
             let decodedImage = try decode(recipe)
             guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail,
                                          cameraLens: cameraLens, lut: lut, decoded: decodedImage),
-                  let thumbnail = thumbnailContext.createCGImage(image, from: image.extent.integral, format: .RGBA8,
+                  let thumbnail = thumbnailContext.createCGImage(Self.opaque(image), from: Self.opaqueRect(of: image.extent), format: .RGBA8,
                                                                  colorSpace: Self.colorSpace)
             else { throw RAWRendererError.renderFailed }
             return thumbnail
@@ -980,8 +998,14 @@ public actor RAWRenderer {
             && image.extent.width >= photo.region.width * photo.photoSize.width * 0.99
         let sampled = scaleX > 1.01 && isFullResolution && photo.region != CGRect(x: 0, y: 0, width: 1, height: 1)
             ? image.samplingNearest() : image
-        return sampled.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY)
-            .concatenating(CGAffineTransform(translationX: target.minX, y: bounds.height - target.maxY)))
+        let placed = CGRect(x: target.minX, y: bounds.height - target.maxY, width: target.width, height: target.height)
+        // The edge pixels are repeated outward before scaling and cut back to the photo's frame
+        // after, so smooth sampling doesn't blend the edge with the clear space around it. An
+        // enlarged thumbnail would otherwise show a soft light rim on the canvas (#473).
+        return sampled.clampedToExtent()
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY)
+                .concatenating(CGAffineTransform(translationX: placed.minX, y: placed.minY)))
+            .cropped(to: placed)
     }
 
     /// Builds the Core Image graph for `recipe` in the order set out in docs/architecture.md. The
