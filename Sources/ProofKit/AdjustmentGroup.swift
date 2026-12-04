@@ -125,9 +125,6 @@ extension EditRecipe {
     public var offersBloom: Bool { rendersBloom && !bloom.isNeutral }
     /// Noise reduction's Detail; without a saved value it follows the camera's.
     public var offersNoiseReductionDetail: Bool { detail.noiseReductionDetail != nil }
-    /// Color or Black & White: a black-and-white stock has its own filters, and a color film
-    /// turned black and white grades twice, so it's offered without a film, or when already on.
-    public var offersBlackAndWhite: Bool { film == nil || blackAndWhite.isOn }
     /// The black, midtone and white handles under the Curve's graph; points do the same job.
     public var offersLevels: Bool { curve[levels: .rgb] != Levels() }
     /// A LUT's name, Strength and Remove: LUTs can't be chosen since #467 (decision 0078), so

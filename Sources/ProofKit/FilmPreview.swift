@@ -2,11 +2,14 @@ import Foundation
 
 extension Film {
     /// The film after choosing `stock` in place of `current` (#388). The grain and halation
-    /// amounts set for the last stock stay, and so does a color filter while the stock takes one
-    /// (decision 0074).
+    /// amounts set for the last stock stay, and so do a color filter and the color stock to return
+    /// to while the stock takes them (decisions 0074 and 0079).
     public static func choosing(_ stock: FilmStock, after current: Film?) -> Film {
         var film = Film(stock, grain: current?.grain ?? 100, halation: current?.halation ?? 100)
-        if film.takesFilters { film.filter = current?.filter }
+        if film.takesFilters {
+            film.filter = current?.filter
+            film.colorStock = current?.colorStock
+        }
         return film
     }
 }

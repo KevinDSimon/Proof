@@ -1,7 +1,7 @@
 # 0074. Color filters for black-and-white film
 
 Date: 2026-12-03
-Status: Accepted
+Status: Accepted; the filters' place in the Looks card is superseded by [0079](0079-one-black-and-white-control.md)
 
 ## Context
 Photographers put a colored filter on the lens to change how black-and-white film renders colors as grays: a red filter turns a blue sky near black and brings out clouds, a green one lightens foliage. Issue #398 asks for Green, Yellow-green, Yellow, Orange and Red for the black-and-white stocks (decision 0070), hidden for color and slide film.

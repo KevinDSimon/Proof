@@ -2045,6 +2045,29 @@ public final class Library {
         Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
 
+    /// Sets the Color | Black & White switch (`EditRecipe.setBlackAndWhite`), switching on what
+    /// renders it: the film, or Basic without one. A stock it switches to is metered as choosing
+    /// it in the Look card would be.
+    public func setBlackAndWhite(_ isOn: Bool, with renderer: RAWRenderer?) {
+        guard let recipe = selectedEdit?.recipe, recipe.isBlackAndWhite != isOn else { return }
+        var changed = recipe
+        changed.setBlackAndWhite(isOn)
+        let label = isOn ? "Black & White" : "Color"
+        changeEdit(label: label) { $0.setBlackAndWhite(isOn) }
+        let group: AdjustmentGroup = changed.film != nil ? .film : .basic
+        if !self.isOn(group) { setOn(group, true) }
+        guard let stock = changed.film?.stock, let metering = recipe.metering(onChoosing: stock),
+              let renderer else { return }
+        Task { await stepCommitter.holding { await meter(metering, with: renderer, label: label) } }
+    }
+
+    /// Chooses the filter for the Black & White swatches (`EditRecipe.chooseBlackAndWhiteFilter`).
+    public func chooseBlackAndWhiteFilter(_ filter: FilmFilter?) {
+        guard let recipe = selectedEdit?.recipe,
+              filter != recipe.blackAndWhiteFilter || recipe.hasCustomBlackAndWhiteMix else { return }
+        changeEdit(label: "Filter") { $0.chooseBlackAndWhiteFilter(filter) }
+    }
+
     /// Auto with `metering`, from the Auto menu: meters the selected photo and sets Exposure to the
     /// result, with Auto on, and the other Tone sliders for the photo at that Exposure (#464).
     public func chooseMetering(_ metering: Metering, with renderer: RAWRenderer) {

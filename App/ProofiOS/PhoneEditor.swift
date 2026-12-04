@@ -439,7 +439,7 @@ private struct ToolSheet: View {
 
     @ViewBuilder private func control(_ control: PhoneSheetControl) -> some View {
         switch control {
-        case .blackAndWhite: PhoneBlackAndWhiteRow(library: library)
+        case .blackAndWhite: PhoneBlackAndWhiteRow(library: library, renderer: renderer)
         case .profile: PhoneProfileRow(library: library)
         // The presets and eyedropper above Temperature and Tint (#298).
         case .whiteBalance: PhoneWhiteBalanceRow(library: library, renderer: renderer, openEyedropper: openEyedropper)

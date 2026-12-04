@@ -238,34 +238,33 @@ public struct AdjustmentsInspector: View {
                 showsSign: true, track: AdjustmentSlider.dehazeTrack,
                 reset: { library.changeEdit { $0.basic.dehaze = 0 } },
                 isAdjusting: { library.isAdjusting = $0 })
-            // Each treatment shows only the sliders that change it; the other's keep their values.
-            // Hidden while a film is chosen (#445): Vibrance and Saturation stay.
-            if library.selectedEdit?.recipe.offersBlackAndWhite ?? true {
-                Picker("Treatment", selection: Binding(get: { blackAndWhite.isOn },
-                                                       set: { isOn in library.changeEdit { $0.blackAndWhite.isOn = isOn } })) {
-                    Text("Color").tag(false)
-                    Text("Black & White").tag(true)
-                }
-                .segmentedPicker()
-                .labelsHidden()
-                // Flexible segments span the row, as the Curve card's channel picker does.
-                .buttonSizing(.flexible)
-                .frame(maxWidth: .infinity)
+            // Color or Black & White heads the Color section, with or without a film (decision
+            // 0079). Each treatment shows only the controls that change it; the other's keep their
+            // values. A black-and-white stock keeps Vibrance and Saturation, which change its grays.
+            sectionHeading("Color")
                 .padding(.top, 6)
+            Picker("Treatment", selection: Binding(get: { selectedRecipe?.isBlackAndWhite ?? false },
+                                                   set: { isOn in library.setBlackAndWhite(isOn, with: renderer) })) {
+                Text("Color").tag(false)
+                Text("Black & White").tag(true)
             }
-            if blackAndWhite.isOn {
-                // Custom is listed only while it is chosen, as in the White Balance menu.
-                PopUpMenu(title: blackAndWhite.filter?.title ?? "Custom",
-                          items: BlackAndWhite.Filter.allCases.map { filter in
-                              .action(filter.title, isChecked: filter == blackAndWhite.filter) {
-                                  library.changeEdit { $0.blackAndWhite.choose(filter) }
-                              }
-                          } + (blackAndWhite.filter == nil ? [.action("Custom", isChecked: true) {}] : []))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Filter")
-                mixSlider("Red", \.red, hue: 0, help: "Lightens or darkens reds, oranges and skin, as a red filter does on film")
-                mixSlider("Green", \.green, hue: 120, help: "Lightens or darkens greens and foliage, as a green filter does on film")
-                mixSlider("Blue", \.blue, hue: 240, help: "Lightens or darkens blue skies and water, as a blue filter does on film")
+            .segmentedPicker()
+            .labelsHidden()
+            // Flexible segments span the row, as the Curve card's channel picker does.
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity)
+            if selectedRecipe?.isBlackAndWhite == true {
+                BlackAndWhiteFilterPicker(library: library)
+                    .padding(.top, 4)
+            }
+            if blackAndWhite.isOn && selectedRecipe?.film?.takesFilters != true {
+                // Only a mix of the person's own, from before the swatches, shows its sliders, so
+                // it can be changed or reset (#468).
+                if selectedRecipe?.hasCustomBlackAndWhiteMix == true {
+                    mixSlider("Red", \.red, hue: 0, help: "Lightens or darkens reds, oranges and skin, as a red filter does on film")
+                    mixSlider("Green", \.green, hue: 120, help: "Lightens or darkens greens and foliage, as a green filter does on film")
+                    mixSlider("Blue", \.blue, hue: 240, help: "Lightens or darkens blue skies and water, as a blue filter does on film")
+                }
             } else {
                 AdjustmentSlider(
                     title: "Vibrance",
@@ -319,6 +318,7 @@ public struct AdjustmentsInspector: View {
     }
 
     private var basic: BasicAdjustments { library.selectedEdit?.recipe.basic ?? BasicAdjustments() }
+    private var selectedRecipe: EditRecipe? { library.selectedEdit?.recipe }
     private var blackAndWhite: BlackAndWhite { library.selectedEdit?.recipe.blackAndWhite ?? BlackAndWhite() }
 
     /// One channel of the black-and-white mix. Its track runs from that channel's color in shadow

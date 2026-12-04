@@ -114,8 +114,9 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// The segment's controls in groups, top to bottom, each under its heading and set apart
-    /// from the next by a line. With Black & White on, the red, green and blue mix takes the
-    /// place of Saturation and Vibrance. Selective Color shows the chosen range. A fine-tuning
+    /// from the next by a line. The Black & White switch and its filter swatches come first
+    /// (decision 0079). Black & White without a black-and-white stock hides Saturation and
+    /// Vibrance; only a mix of the person's own shows its red, green and blue sliders. Selective Color shows the chosen range. A fine-tuning
     /// slider is in its amount's group, under the amount. A JPEG or HEIC, without `isRAW`, has no
     /// profile, sharpening or noise reduction to show.
     public func groups(in recipe: EditRecipe, range: ColorRange, isRAW: Bool = true) -> [PhoneSheetGroup] {
@@ -129,13 +130,13 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         case .tone: [PhoneSheetGroup(sliders: PhoneToolSection.tone.adjustments)]
         case .curve: [PhoneSheetGroup(controls: [.curve])]
         case .basic:
-            (recipe.offersBlackAndWhite ? [PhoneSheetGroup(controls: [.blackAndWhite])] : [])
-            + [
+            [PhoneSheetGroup(controls: [.blackAndWhite]),
              PhoneSheetGroup("Profile", controls: [.profile]),
-             PhoneSheetGroup("White Balance", controls: [.whiteBalance], sliders: [.temperature, .tint]),
-             recipe.blackAndWhite.isOn
-                 ? PhoneSheetGroup("Black & White Mix", sliders: [.mixRed, .mixGreen, .mixBlue])
-                 : PhoneSheetGroup("Color", sliders: [.saturation, .vibrance])]
+             PhoneSheetGroup("White Balance", controls: [.whiteBalance], sliders: [.temperature, .tint])]
+            + (recipe.blackAndWhite.isOn && recipe.film?.takesFilters != true
+                ? (recipe.hasCustomBlackAndWhiteMix
+                    ? [PhoneSheetGroup("Black & White Mix", sliders: [.mixRed, .mixGreen, .mixBlue])] : [])
+                : [PhoneSheetGroup("Color", sliders: [.saturation, .vibrance])])
         case .selectiveColor:
             [PhoneSheetGroup(controls: [.colorRanges]),
              PhoneSheetGroup(range.title, sliders: [.selectiveHue(range), .selectiveSaturation(range), .selectiveBrightness(range)])]
