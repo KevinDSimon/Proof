@@ -140,12 +140,13 @@ extension BasicAdjustments {
 }
 
 extension EditRecipe {
-    /// Whether choosing a film turns Auto exposure on: whenever Auto is off, whatever the
-    /// Exposure, with or without a film already, as Negs meters before every film (#437). A film
-    /// decodes without the decoder's tone curve (#435), so an Exposure set for the photo without
-    /// one leaves it a stop or two dark (#447).
+    /// Whether choosing a film turns Auto exposure on, with Auto off: for a photo without a film,
+    /// whatever its Exposure, since a film decodes without the decoder's tone curve (#435) and an
+    /// Exposure set for the photo without one leaves it a stop or two dark (#447); and for one
+    /// whose film is still at Exposure 0, as Negs meters before every film (#437). An Exposure the
+    /// person set for a film already fits the next one, so it stays.
     public var metersOnChoosingFilm: Bool {
-        basic.metering == nil
+        basic.metering == nil && (film == nil || basic.exposure == 0)
     }
 
     /// How choosing `stock` meters the photo, `nil` when it doesn't: the default pattern when
