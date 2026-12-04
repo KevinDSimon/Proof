@@ -34,7 +34,7 @@ public final class FilmPreviews {
             // While a slider is dragged, wait for it to rest.
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             guard let renderer else { return }
-            let lut: PreparedLUT? = if let look = target.recipe.look { await LUTLibrary.shared.lut(named: look.lut) } else { nil }
+            let lut: PreparedLUT? = if let look = target.look { await LUTLibrary.shared.lut(named: look.lut) } else { nil }
             let stocks = [nil] + target.stocks.map(Optional.some)
             // A small render of its own, as choosing the stock would meter.
             var metered: Double?

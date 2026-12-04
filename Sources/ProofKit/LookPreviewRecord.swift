@@ -2,7 +2,8 @@ import Foundation
 
 /// A photo and edit the Looks previews show, and whether the photo is still downloading. The
 /// previews are made without the edit's look, so a recipe that differs only in its look is the
-/// same target.
+/// same target, and without its film or an Exposure metered for the film, as choosing a LUT
+/// removes them (#456).
 public struct LookPreviewTarget: Equatable, Sendable {
     public var url: URL
     public private(set) var recipe: EditRecipe
@@ -12,9 +13,8 @@ public struct LookPreviewTarget: Equatable, Sendable {
 
     public init(url: URL, recipe: EditRecipe, isDownloading: Bool = false) {
         self.url = url
-        var recipe = recipe
-        recipe.look = nil
-        self.recipe = recipe
+        // As choosing a LUT leaves the photo: without the film or an Exposure metered for it (#456).
+        self.recipe = recipe.withoutFilmForLook
         self.isDownloading = isDownloading
     }
 }

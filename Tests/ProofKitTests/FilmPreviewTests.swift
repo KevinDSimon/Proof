@@ -219,4 +219,34 @@ struct FilmPreviewTests {
             #expect(zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 2 })
         }
     }
+
+    @Test("A stock's preview leaves out the photo's LUT and None's keeps it, as choosing them would (#456)")
+    func filmPreviewsFollowChoosing() {
+        var recipe = EditRecipe()
+        recipe.look = Look(lut: "Teal.cube", strength: 0.6)
+        let target = FilmPreviewTarget(url: URL(fileURLWithPath: "/photo.dng"), recipe: recipe)
+        var chosen = recipe
+        chosen.chooseFilm(.kodakPortra400)
+        #expect(target.recipe(for: .kodakPortra400).look == chosen.look)
+        #expect(target.recipe(for: .kodakPortra400).look == nil)
+        #expect(target.recipe(for: nil).look == recipe.look)
+        #expect(target.look == recipe.look)
+    }
+
+    @Test("The LUT previews show the photo without its film or the Exposure metered for it, as choosing a LUT leaves it (#456)")
+    func lookPreviewsFollowChoosing() {
+        var recipe = EditRecipe()
+        recipe.chooseFilm(.kodakPortra400)
+        recipe.basic.setMetered(0.8, by: .default)
+        recipe.basic.contrast = 15
+        let target = LookPreviewTarget(url: URL(fileURLWithPath: "/photo.dng"), recipe: recipe)
+        var chosen = recipe
+        chosen.chooseLook("Teal.cube")
+        chosen.look = nil
+        #expect(target.recipe == chosen)
+        #expect(target.recipe.film == nil && target.recipe.basic.exposure == 0 && target.recipe.basic.contrast == 15)
+        // An Exposure set by hand stays, as it does when a LUT is chosen.
+        recipe.basic.exposure = 0.5
+        #expect(LookPreviewTarget(url: URL(fileURLWithPath: "/photo.dng"), recipe: recipe).recipe.basic.exposure == 0.5)
+    }
 }

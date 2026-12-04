@@ -14,6 +14,7 @@ Decision 0067 split the Mac and iPad inspector into Film and Fine-tune segments 
 - Exposure and Auto exposure are in Basic only. The film's Grain and Halation are in the Effects card only: while the film forms its own, Effects shows the film's Amount, 0–100% of the stock's own, where it shows its own sliders. The Effects card's Reset puts these back to 100%. The film's amounts belong to the film, so the Effects card's switch doesn't turn them off; the Looks card's does.
 - The recipe and rendering don't change, so `processVersion` stays the same.
 - The iPhone keeps its Film sheet and Fine-tune menu (decision 0067). `InspectorSegment` stays for where iPhone editing opens.
+- Amended 2026-12-04 (#456): each preview shows the photo as choosing it would leave it. A stock's preview leaves out the LUT and None's keeps it; the LUT previews leave out the film and an Exposure Auto metered for it.
 - Amended 2026-12-04 (#454): the iPhone follows the Mac. The bottom toolbar's Film button is Looks, and its sheet has the same Simulations and LUTs, opening on LUTs for a photo with a LUT. Looks leaves Fine-tune, which holds Light, Color and Finish. The sheet has no sliders: Exposure is under Light, Temperature under Color and the film's grain under Finish, each in one place. Its Reset removes the film and the LUT, as the card's does. Editing opens on Looks for a photo with a film or a LUT, as well as one with no edits. Light's Tone shows the Metering menu under Exposure, as Basic does.
 
 ## Consequences

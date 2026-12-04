@@ -44,6 +44,16 @@ extension EditRecipe {
         film = nil
     }
 
+    /// The photo as choosing a LUT leaves it, before the LUT: without the film, and without an
+    /// Exposure Auto metered for the film. The LUT previews show this (#456).
+    public var withoutFilmForLook: EditRecipe {
+        var recipe = self
+        recipe.dropFilmExposure()
+        recipe.film = nil
+        recipe.look = nil
+        return recipe
+    }
+
     /// Before the film is removed: an Exposure Auto metered for it puts the photo's middle tones
     /// at the film's middle gray, from the decode without the tone curve (#435), and without the
     /// film it would brighten or darken the photo instead. So Auto goes off and Exposure back to
@@ -64,6 +74,9 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     private var grain: Double?
     private var halation: Double?
     private var filter: FilmFilter?
+    /// The photo's LUT, which None's preview keeps and the stocks' leave out, as choosing a stock
+    /// removes it (#456).
+    public private(set) var look: Look?
     /// The process version a stock's preview renders with, as choosing it would set it.
     private var filmProcessVersion: Int
     /// A photo still downloading usually can't be read yet, so the end of its download is a new
@@ -84,6 +97,8 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         grain = recipe.film?.grain
         halation = recipe.film?.halation
         filter = recipe.film?.filter
+        look = recipe.look
+        recipe.look = nil
         filmProcessVersion = recipe.processVersion(choosing: stocks.first ?? .kodakPortra400)
         recipe.film = nil
         // The previews show each stock, so the film's switch doesn't hide them.
@@ -99,9 +114,11 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     }
 
     /// The recipe of `stock`'s preview, or of None's for `nil`. `metered` is the Exposure Auto
-    /// meters for the photo, which a stock's preview takes when `metersStocks`.
+    /// meters for the photo, which a stock's preview takes when `metersStocks`. None keeps the
+    /// photo's LUT; a stock doesn't, as choosing it removes the LUT.
     public func recipe(for stock: FilmStock?, metered: Double? = nil) -> EditRecipe {
         var recipe = recipe
+        if stock == nil { recipe.look = look }
         recipe.film = stock.map { stock in
             var film = Film(stock, grain: grain ?? 100, halation: halation ?? 100)
             if film.takesFilters { film.filter = filter }
