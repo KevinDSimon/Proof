@@ -319,7 +319,7 @@ public struct ThumbnailGrid: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .aspectRatio(1, contentMode: .fit)
             Text(library.displayName(of: photo.id))
-                .font(.caption)
+                .font(.tileName)
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 // Two lines at the accessibility text sizes, up to the second of them, where a
                 // name still fits beside its neighbors.

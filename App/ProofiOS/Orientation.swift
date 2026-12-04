@@ -9,31 +9,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private static var allowsLandscape = false
 
     func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        Self.useMonospacedSystemText()
-        return true
-    }
-
-    /// SF Mono in the text UIKit draws itself, which SwiftUI's `fontDesign` doesn't reach: bar
-    /// titles and segmented controls (decision 0080). Each is sized for its text style at the text
-    /// size Proof opened with.
-    private static func useMonospacedSystemText() {
-        func mono(_ style: UIFont.TextStyle, weight: UIFont.Weight) -> UIFont {
-            // The style's default size, scaled to the person's text size.
-            let size = UIFont.preferredFont(forTextStyle: style,
-                                            compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
-            let font = UIFont.monospacedSystemFont(ofSize: size, weight: weight)
-            return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
-        }
-        let bar = UINavigationBar.appearance()
-        bar.titleTextAttributes = [.font: mono(.headline, weight: .semibold)]
-        bar.largeTitleTextAttributes = [.font: mono(.largeTitle, weight: .bold)]
-        let segments = UISegmentedControl.appearance()
-        segments.setTitleTextAttributes([.font: mono(.subheadline, weight: .regular)], for: .normal)
-        segments.setTitleTextAttributes([.font: mono(.subheadline, weight: .semibold)], for: .selected)
-    }
-
-    func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return .all }
         return Self.allowsLandscape ? .allButUpsideDown : .portrait

@@ -3,7 +3,8 @@ import SwiftUI
 /// The spacing and heading style of every inspector card on the Mac and iPad and every tool sheet
 /// on iPhone, after Apple's grouped lists such as Settings (#470): a small secondary heading just
 /// above its group, controls in the body size under it, and space rather than lines between groups.
-/// Sizes are text styles, so Dynamic Type scales them.
+/// Text and controls keep the system's default fonts and sizes (#473). Sizes are text styles, so
+/// Dynamic Type scales them.
 public enum GroupedStyle {
     /// Between one group and the next heading.
     public static var groupSpacing: CGFloat { 28 }
@@ -17,11 +18,23 @@ public enum GroupedStyle {
     public static var sheetTopMargin: CGFloat { 20 }
 }
 
+public extension Font {
+    /// The name under a photo, folder or look tile: the size of the Finder's icon names on the Mac,
+    /// a step above caption on iPad and iPhone (#473).
+    static var tileName: Font {
+        #if os(macOS)
+        .callout
+        #else
+        .footnote
+        #endif
+    }
+}
+
 public extension View {
-    /// A group's heading: footnote size in the secondary color, marked as a heading for VoiceOver.
+    /// A group's heading: the headline style, as the system's section headers, marked as a heading
+    /// for VoiceOver.
     func groupHeading() -> some View {
-        font(.footnote)
-            .foregroundStyle(.secondary)
+        font(.headline)
             .accessibilityAddTraits(.isHeader)
     }
 }

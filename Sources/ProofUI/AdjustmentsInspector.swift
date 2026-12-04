@@ -163,7 +163,6 @@ public struct AdjustmentsInspector: View {
                 AutoMenu(library: library, renderer: renderer) { Text("Auto") }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
-                    .controlSize(.small)
                     .fixedSize()
                     .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
                           ? "Meter Exposure for the film, so the middle tones reach it at middle gray, and set the other Tone sliders for the photo at that Exposure"
@@ -653,7 +652,6 @@ public struct AdjustmentsInspector: View {
             }
             Toggle(title, isOn: isOn)
                 .toggleStyle(.switch)
-                .controlSize(.mini)
                 // The highlight, as the cards' own switches are.
                 .tint(.highlight)
                 .labelsHidden()

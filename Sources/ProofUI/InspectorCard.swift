@@ -130,7 +130,7 @@ public struct InspectorCard<Content: View>: View {
                 // The disclosure arrow, after the title as in the Finder's sidebar sections.
                 Button(action: fold) {
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
                         .minimumTouchTarget()
@@ -147,11 +147,10 @@ public struct InspectorCard<Content: View>: View {
         if let reset {
             Group {
             #if os(macOS)
-            // A small bordered button, so it reads as a control beside the title and the switch.
+            // A bordered button, so it reads as a control beside the title and the switch.
             Button("Reset", action: reset)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-                .controlSize(.small)
             #else
             // An icon, so the title keeps the room in the iPad's narrow inspector, whose width
             // iPadOS sets (#335).
@@ -181,7 +180,6 @@ public struct InspectorCard<Content: View>: View {
                                             }
                                         }))
                 .toggleStyle(.switch)
-                .controlSize(.mini)
                 // Without a tint the switch is white either way, and on and off are hard
                 // to tell apart.
                 .tint(.highlight)

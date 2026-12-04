@@ -60,7 +60,7 @@ struct FolderTile: View {
             .aspectRatio(1, contentMode: .fit)
             // Styled as a photo's name, so the two read as one row.
             Text(library.name(of: folder))
-                .font(.caption)
+                .font(.tileName)
                 .foregroundStyle(.secondary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .truncationMode(.middle)

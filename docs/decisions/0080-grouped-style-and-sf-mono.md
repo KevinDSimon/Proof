@@ -1,7 +1,7 @@
 # 0080. Grouped style and SF Mono
 
 Date: 2026-12-04
-Status: Accepted. Supersedes the title inside the card and the headline titles in 0015, the headline headings and lines between groups in 0054, and the dimmed Reset in 0015 and #335.
+Status: Accepted; SF Mono and the footnote headings superseded by 0081. Supersedes the title inside the card and the headline titles in 0015, the headline headings and lines between groups in 0054, and the dimmed Reset in 0015 and #335.
 
 ## Context
 The iPhone and iPad sheets and the Mac inspector were dense. Group headings were `.headline` in the primary color, as heavy as the controls under them, groups were 14 points apart with a line between them, and every card showed a Reset button, dimmed when there was nothing to reset, so a column of folded cards repeated nine gray buttons beside the photo. The owner wants Apple's default grouped style, as in Settings, and SF Mono across the whole app (#470, with #408 and #432 folded in). #397 had planned SF Mono for the film screens, but nothing in the code set it.

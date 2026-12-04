@@ -18,9 +18,6 @@ struct ProofApp: App {
         Window("Proof", id: "main") {
             ContentView(library: library)
                 .macInspectorControls()
-                // SF Mono throughout (decision 0080). Menus and alerts AppKit draws keep the
-                // system font.
-                .fontDesign(.monospaced)
         }
         .commands {
             SidebarCommands()

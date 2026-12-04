@@ -22,7 +22,7 @@ struct PreviewTile: View {
         VStack(spacing: 4) {
             preview
             Text(title)
-                .font(.caption)
+                .font(.tileName)
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 // Styled as the photo grid's names. Space for every line is kept, so a short name
                 // doesn't make its tile shorter than its neighbors.
