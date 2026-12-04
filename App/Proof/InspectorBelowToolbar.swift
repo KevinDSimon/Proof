@@ -42,7 +42,8 @@ struct InspectorBelowToolbar: NSViewRepresentable {
         func keepInspectorBelowToolbar() {
             guard let content = window?.contentView else { return }
             for item in Self.splitViews(in: content).compactMap({ $0.delegate as? NSSplitViewController }).flatMap(\.splitViewItems)
-            where item.behavior == .inspector && item.allowsFullHeightLayout {
+            // Only while shown: set on a collapsed item, AppKit lays it out full height when it opens.
+            where item.behavior == .inspector && !item.isCollapsed && item.allowsFullHeightLayout {
                 item.allowsFullHeightLayout = false
             }
         }
