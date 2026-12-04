@@ -2,30 +2,29 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// Edit on iPhone (decisions 0054 and 0067): the photo with Looks, Light, Color, Finish and Crop in
-/// the bottom toolbar (#462). It opens on the Looks sheet, where most photos are done. Each sheet has a compact and a medium height, and the photo resizes to
-/// stay whole above it. Crop turns the canvas into a crop mode (`PhoneCropToolbar`).
-/// Undo, History, Copy and Paste, Compare, the histogram and Reset are in the More menu. It is
-/// pushed from the Edit button of the photo selected in the grid (#292), and Back returns there.
-/// Turned to landscape, it shows only the photo, and turning back brings the tool and its sheet
-/// back as they were (#321). iPad keeps `PhotoView`.
+/// Edit on iPhone (decisions 0054, 0067 and 0082): the photo above a panel with Looks, Light, Color
+/// and Finish in a tab bar, as Find My's sheet has its tabs (#475). It opens on Looks, where most
+/// photos are done. The panel is part of the layout rather than a sheet, so it stays up; it has
+/// three heights, and the photo resizes to stay whole above it. Crop, in the navigation bar, turns
+/// the canvas into a crop mode (`PhoneCropToolbar`). Share, Undo, History, Copy and Paste, Compare,
+/// the histogram and Reset are in the More menu. It is pushed from the Edit button of the photo
+/// selected in the grid (#292), and Back returns there. Turned to landscape, it shows only the
+/// photo, and turning back brings the panel back as it was (#321). iPad keeps `PhotoView`.
 struct PhoneEditor: View {
     @Bindable var library: Library
     let renderer: RAWRenderer?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    /// The tool whose sheet is open.
-    @State private var tool: PhoneTool?
-    @State private var sheetHeight = PresentationDetent.toolCompact
-    /// The open tool's segment and Selective Color range, kept here so they come back after
-    /// landscape, which closes the sheet.
-    @State private var section: PhoneToolSection?
+    /// The tool the panel shows.
+    @State private var tool = PhoneTool.looks
+    @State private var panelHeight = PhonePanelHeight.compact
+    /// Whether the photo's opening tool has been chosen, once its edit was read.
+    @State private var hasOpened = false
+    /// Each tool's segment, and Selective Color's range, kept as the tabs change.
+    @State private var sections: [PhoneTool: PhoneToolSection] = [:]
     @State private var range = ColorRange.red
-    /// The phone turned to landscape while a sheet was up, which holds it in portrait, so the
-    /// sheet lowers before the editor turns.
-    @State private var isTurning = false
-    /// The tool whose sheet landscape closed, to open again in portrait.
-    @State private var landscapeTool: PhoneTool?
-    /// The top of the sheet, in global coordinates, while one is up.
+    /// The height the photo and the panel share.
+    @State private var availableHeight: CGFloat = 0
+    /// The top of the touch tools' sheet, in global coordinates, while it is up.
     @State private var sheetTop: CGFloat?
     /// The bottom of the space the photo is laid out in, in global coordinates.
     @State private var photoAreaBottom: CGFloat = 0
@@ -60,12 +59,21 @@ struct PhoneEditor: View {
                 } else {
                     PhoneStraightenSlider(library: library)
                 }
+            } else if isPanelShown {
+                PhoneToolPanel(library: library, renderer: renderer, tool: $tool, height: $panelHeight,
+                               sections: $sections, range: $range, availableHeight: availableHeight) {
+                    // The panel lowers while the eyedropper is on the photo, and comes back after.
+                    library.startSamplingWhiteBalance()
+                }
+                .transition(.move(edge: .bottom))
             }
         }
-        // The photo fits above the sheet, so it never covers it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
+        // The photo fits above the touch tools' sheet, so it never covers it.
         .padding(.bottom, sheetInset)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { photoAreaBottom = $0 }
         .animation(.snappy(duration: 0.25), value: isHistogramShown)
+        .animation(.snappy(duration: 0.3), value: isPanelShown)
         .background(Color.interfaceBackground.ignoresSafeArea())
         .navigationTitle(library.isCropping ? "Crop" : library.isSamplingWhiteBalance ? "White Balance" : library.windowTitle)
         .navigationSubtitle(library.browse.isShowingOriginal && !isInCanvasMode ? "Original" : "")
@@ -75,15 +83,14 @@ struct PhoneEditor: View {
         .statusBarHidden(isFullScreen)
         .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
         .sheet(isPresented: isSheetUp) {
-            sheet
-                // Opaque rather than glass. The tool sheets are a step lighter than the canvas; the
-                // touch tools' panels keep the iPad inspector's colors, cards on the canvas gray.
-                .presentationBackground(isInTool ? Color.interfaceBackground : Color.toolPanel)
-                .presentationDetents(sheetHeights, selection: $sheetHeight)
+            touchToolSheet
+                // The touch tools' panels keep the iPad inspector's colors, cards on the canvas gray.
+                .presentationBackground(Color.interfaceBackground)
+                .presentationDetents([.toolCompact, .medium])
                 .presentationBackgroundInteraction(.enabled)
                 .presentationContentInteraction(.scrolls)
-                // The touch tools' controls are only here, so their sheet stays up until Done.
-                .interactiveDismissDisabled(isInTool)
+                // Their controls are only here, so the sheet stays up until Done.
+                .interactiveDismissDisabled()
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { sheetTop = $0 }
                 .onDisappear { sheetTop = nil }
                 // Presented from the sheet, which is the top presentation while it is up.
@@ -98,33 +105,7 @@ struct PhoneEditor: View {
         // so they keep the phone in portrait.
         .onChange(of: allowsLandscape, initial: true) { AppDelegate.allowLandscape(allowsLandscape) }
         .onDisappear { AppDelegate.allowLandscape(false) }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            let orientation = UIDevice.current.orientation
-            if orientation.isLandscape && allowsLandscape && !isFullScreen && sheetTop != nil {
-                landscapeTool = tool
-                isTurning = true
-            } else if orientation.isPortrait && isTurning {
-                isTurning = false
-                reopenTool()
-            }
-        }
-        .onChange(of: sheetTop == nil) {
-            if isTurning && sheetTop == nil { AppDelegate.turnToLandscape(UIDevice.current.orientation) }
-        }
-        .onChange(of: isFullScreen) {
-            if isFullScreen {
-                if !isTurning { landscapeTool = tool }
-                isTurning = false
-            } else {
-                reopenTool()
-            }
-        }
-        // The curve's graph has no room at the compact height.
-        .onChange(of: section) {
-            if section?.needsMediumHeight == true && sheetHeight == .toolCompact { sheetHeight = .medium }
-        }
         .onChange(of: library.isCropping) {
-            if library.isCropping { tool = nil }
             // Crop opens on Straighten each time.
             isPerspective = false
         }
@@ -132,34 +113,26 @@ struct PhoneEditor: View {
         // Editing starts on the look, or on Light for a photo edited without a film
         // without a LUT (decision 0067). Chosen once the photo's edit is read, as the Mac inspector's segment is.
         .onChange(of: openedEdit, initial: true) {
-            guard tool == nil, isEditable, !library.isCropping, let edit = library.selectedEdit else { return }
-            open(PhoneTool.opening(for: edit.recipe, unedited: edit.cameraEdit))
+            guard !hasOpened, let edit = library.selectedEdit else { return }
+            hasOpened = true
+            tool = PhoneTool.opening(for: edit.recipe, unedited: edit.cameraEdit)
+            // Looks opens taller for its rows.
+            panelHeight = tool == .looks ? .medium : .compact
         }
     }
 
-    /// The photo in Edit, once its edit has been read.
     private var openedEdit: PhotoReference? {
         library.selectedEdit == nil ? nil : photo
     }
 
     // MARK: Sheets
 
-    @ViewBuilder private var sheet: some View {
-        if isInTool {
-            // Spot removal and masks keep the controls they had in the iPhone inspector sheet (#228).
-            if library.isRemovingSpots {
-                SpotRemovalInspector(library: library)
-            } else {
-                MasksInspector(library: library, renderer: renderer)
-            }
-        } else if let tool {
-            ToolSheet(library: library, renderer: renderer, tool: tool, section: $section, range: $range,
-                      close: { self.tool = nil }) {
-                // The sheet lowers while the eyedropper is on the photo, and comes back after.
-                self.tool = nil
-                library.startSamplingWhiteBalance()
-            }
-            .id(tool)
+    /// Spot removal and masks keep the controls they had in the iPhone inspector sheet (#228).
+    @ViewBuilder private var touchToolSheet: some View {
+        if library.isRemovingSpots {
+            SpotRemovalInspector(library: library)
+        } else {
+            MasksInspector(library: library, renderer: renderer)
         }
     }
 
@@ -172,23 +145,19 @@ struct PhoneEditor: View {
     /// A phone in landscape, which shows only the photo.
     private var isFullScreen: Bool { verticalSizeClass == .compact }
 
+    /// The tool panel, for a photo that can be edited, outside the canvas's modes and landscape.
+    private var isPanelShown: Bool {
+        isEditable && !isInCanvasMode && !isInTool && !isFullScreen
+    }
+
     private var allowsLandscape: Bool {
         !isInTool && !isInCanvasMode && !library.isHistoryShown
             && library.photosToExport.isEmpty && !library.exports.isVisible
     }
 
     private var isSheetUp: Binding<Bool> {
-        Binding(get: { ((tool != nil && !isInCanvasMode) || isInTool) && !isFullScreen && !isTurning },
-                set: { if !$0 { tool = nil } })
+        Binding(get: { isInTool && !isFullScreen }, set: { _ in })
     }
-
-    /// Opens the tool landscape closed, at the height and segment it had.
-    private func reopenTool() {
-        if let landscapeTool { tool = landscapeTool }
-        landscapeTool = nil
-    }
-
-    private let sheetHeights: Set<PresentationDetent> = [.toolCompact, .medium]
 
     private var sheetInset: CGFloat {
         guard let sheetTop else { return 0 }
@@ -228,7 +197,7 @@ struct PhoneEditor: View {
         if library.isCropping {
             PhoneCropToolbar(library: library, isPerspective: $isPerspective)
         } else if library.isSamplingWhiteBalance {
-            PhoneWhiteBalanceToolbar(library: library) { open(.color) }
+            PhoneWhiteBalanceToolbar(library: library) { tool = .color }
         } else if library.isRemovingSpots || library.isMasking {
             // Not reachable from the iPhone's interface until #288, but a keyboard's shortcuts
             // still open them, so they can be left.
@@ -240,38 +209,24 @@ struct PhoneEditor: View {
                 .tint(.highlight)
             }
         } else {
+            // Crop and More as separate buttons, each on its own glass, rather than one group.
             ToolbarItem(placement: .topBarTrailing) {
+                Button("Crop", systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
+                    .disabled(!isEditable || library.selectedEdit == nil)
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Section {
                 Button("Share", systemImage: "square.and.arrow.up") {
                     if let photo { library.requestExport(of: [photo]) }
                 }
                 .disabled(!isEditable || library.exports.isVisible)
             }
-            ToolbarItem(placement: .topBarTrailing) { moreMenu }
-            toolButtons
-        }
-    }
-
-    /// Buttons of their own, each on its own glass, rather than one grouped control, and each one
-    /// tap from its sheet (#462).
-    @ToolbarContentBuilder private var toolButtons: some ToolbarContent {
-        ToolbarItem(placement: .bottomBar) { toolButton(.looks) }
-        ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) { toolButton(.light) }
-        ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) { toolButton(.color) }
-        ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) { toolButton(.finish) }
-        ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) { toolButton(.crop) }
-    }
-
-    private func toolButton(_ tool: PhoneTool) -> some View {
-        Button(tool.title, systemImage: tool.systemImage) { open(tool) }
-            .disabled(!isEditable || library.selectedEdit == nil)
-    }
-
-    private var moreMenu: some View {
-        Menu {
             Section {
                 Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }
                     .disabled(!library.canUndoEdit)
@@ -312,164 +267,9 @@ struct PhoneEditor: View {
         }
     }
 
-    private func open(_ tool: PhoneTool) {
-        if tool.hasSheet {
-            // Looks, Color and Finish open taller: Looks for its rows, the others since their
-            // segments and top rows leave no room for a slider at the compact height.
-            sheetHeight = tool.opensAtMediumHeight ? .medium : .toolCompact
-            // Each tool starts at its first segment.
-            section = tool.sections.first
-            range = .red
-            self.tool = tool
-        } else {
-            library.startCropping()
-        }
-    }
-
     private var photo: PhotoReference? { library.browse.selectedPhoto }
 
     private var isEditable: Bool { photo?.isEditable != false }
-}
-
-/// One tool's sheet: its sliders, or for Looks the film simulations, under the tool's name with Reset and Close, on the tool panel's gray. Light, Color and Finish
-/// have segments, named for the Mac's cards or, for Light, the Basic card's Tone heading and the
-/// Curve card, above their controls, and Reset then resets the segment shown.
-private struct ToolSheet: View {
-    let library: Library
-    let renderer: RAWRenderer?
-    let tool: PhoneTool
-    @Binding var section: PhoneToolSection?
-    /// The color range Selective Color shows.
-    @Binding var range: ColorRange
-    let close: () -> Void
-    let openEyedropper: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    Group {
-                        if tool == .looks {
-                            PhoneLookControls(library: library, renderer: renderer)
-                        } else if let section {
-                            VStack(alignment: .leading, spacing: GroupedStyle.groupSpacing) {
-                                Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
-                                    ForEach(tool.sections) { Text($0.title).tag($0) }
-                                }
-                                .segmentedPicker()
-                                .labelsHidden()
-                                sectionContent(section)
-                            }
-                        } else {
-                            PhoneToolSliders(library: library, tool: tool, renderer: renderer)
-                        }
-                    }
-                    .padding(.horizontal, GroupedStyle.sheetMargin)
-                    .padding(.top, GroupedStyle.sheetTopMargin)
-                    .padding(.bottom, GroupedStyle.sheetMargin)
-                    .disabled(library.selectedEdit == nil)
-                }
-                .softTopScrollEdge()
-                // A chosen stock in a lower group would start below the sheet's height.
-                .onAppear {
-                    if tool == .looks, let stock = library.selectedEdit?.recipe.film?.stock {
-                        proxy.scrollTo(Optional(stock), anchor: .center)
-                    }
-                }
-                .background(Color.toolPanel.ignoresSafeArea())
-                .navigationTitle(tool.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        // Icons rather than words in the bar, as the close button is (#383).
-                        Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
-                            .disabled(!canReset)
-                    }
-                    if tool.hasAuto {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            // With a film, a menu of the metering patterns, as on the Mac (#458).
-                            AutoMenu(library: library, renderer: renderer) {
-                                Label("Auto", systemImage: "wand.and.sparkles")
-                            }
-                            .accessibilityLabel("Auto Tone")
-                            .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                                               ? "Sets Exposure for the film"
-                                               : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
-                        }
-                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(role: .close, action: close)
-                    }
-                }
-            }
-        }
-        // iOS draws buttons and menus in the accent color, the highlight, which is for small
-        // marks of state only (decision 0041).
-        .tint(.white)
-    }
-
-    /// The segment's groups in the grouped style (#470): a small heading over its controls and
-    /// sliders, and space rather than lines between groups, so what belongs together shows without
-    /// indenting sliders. The parent stack sets the space between groups.
-    @ViewBuilder private func sectionContent(_ section: PhoneToolSection) -> some View {
-        let recipe = library.selectedEdit?.recipe ?? EditRecipe()
-        let groups = section.groups(in: recipe, range: range, isRAW: library.selectedEdit?.isRAW ?? true)
-        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-            VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
-                if let title = group.title {
-                    Text(title)
-                        .groupHeading()
-                }
-                // Switches and menus keep the sliders' spacing, so a group of rows reads as evenly
-                // as a group of sliders.
-                VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) {
-                    ForEach(group.controls, id: \.self) { control($0) }
-                    if !group.sliders.isEmpty {
-                        PhoneToolSliders(library: library, adjustments: group.sliders, renderer: renderer)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func control(_ control: PhoneSheetControl) -> some View {
-        switch control {
-        case .blackAndWhite: PhoneBlackAndWhiteRow(library: library, renderer: renderer)
-        case .profile: PhoneProfileRow(library: library)
-        // The presets and eyedropper above Temperature and Tint (#298).
-        case .whiteBalance: PhoneWhiteBalanceRow(library: library, renderer: renderer, openEyedropper: openEyedropper)
-        case .colorRanges: PhoneColorRangePicker(library: library, selected: $range)
-        case .lensSwitches: PhoneLensSwitches(library: library, renderer: renderer)
-        case .diffusion: PhoneDiffusionRow(library: library)
-        // The iPad's curve editor, as wide as the sheet and short enough to show whole at the
-        // medium height (#380). Moving it
-        // switches the Curve card on, as a slider switches its card on.
-        case .curve: CurveEditor(library: library, isPhoneSheet: true)
-        }
-    }
-
-    private var canReset: Bool {
-        guard let recipe = library.selectedEdit?.recipe else { return false }
-        return section?.isChanged(in: recipe) ?? tool.isChanged(in: recipe)
-    }
-
-    private func reset() {
-        library.changeEdit(label: "Reset \(section?.title ?? tool.title)") { recipe in
-            if let section {
-                section.reset(in: &recipe)
-            } else {
-                tool.reset(in: &recipe)
-            }
-        }
-    }
-}
-
-private extension Color {
-    /// The tool sheets' and histogram's gray: the system's tertiary background, which in the
-    /// app's dark interface is about 18% gray, a step lighter than the 13% canvas and close to
-    /// the inspector cards' gray on the Mac and iPad.
-    static let toolPanel = Color(uiColor: .tertiarySystemBackground)
 }
 
 private extension PresentationDetent {
