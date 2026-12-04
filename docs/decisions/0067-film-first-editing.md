@@ -1,7 +1,7 @@
 # 0067. Film-first editing
 
 Date: 2026-12-02
-Status: Accepted
+Status: Accepted. The Mac and iPad inspector rules are replaced by decision 0076.
 
 ## Context
 Issue #388 makes the film and the exposure where editing starts, with the other tools one step away, under Fine-tune. The film stage (decision 0065) printed every stock on Kodak Portra Endura, and on the Mac the film was a pop-up in the Film card. The issue left four questions to settle before building.

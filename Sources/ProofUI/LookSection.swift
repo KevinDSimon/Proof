@@ -233,7 +233,7 @@ public struct LookSection: View {
         guard path != look?.lut else { return }
         library.setOn(.look, true)
         library.changeEdit { recipe in
-            recipe.look = Look(lut: path, strength: recipe.look?.strength ?? 1)
+            recipe.chooseLook(path)
         }
     }
 

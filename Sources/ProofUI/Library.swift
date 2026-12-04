@@ -797,7 +797,7 @@ public final class Library {
         guard canStepLook, let next = looks.look(steppingBy: offset, from: selectedEdit?.recipe.look?.lut) else { return }
         setOn(.look, true)
         changeEdit { recipe in
-            recipe.look = Look(lut: next, strength: recipe.look?.strength ?? 1)
+            recipe.chooseLook(next)
         }
     }
 

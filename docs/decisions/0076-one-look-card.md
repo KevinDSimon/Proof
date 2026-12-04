@@ -1,0 +1,20 @@
+# 0076. One Look card
+
+Date: 2026-12-04
+Status: Accepted
+
+## Context
+Decision 0067 split the Mac and iPad inspector into Film and Fine-tune segments (#402). In use, the split put controls in the wrong places. Exposure was in both segments. The film's Grain and Halation were in Film, while the Effects card's Grain and Halation were in Fine-tune, and which one applied depended on whether a film was chosen. Auto exposure, a light control, sat with the film. The person's own LUTs were halfway down Fine-tune, although a film and a LUT are the same kind of choice: a starting look. A LUT on top of a film simulation grades the photo twice.
+
+## Decision
+- The inspector has no segments. Below the Histogram and Info, the Look card comes first, then White Balance, Basic, Curve, Color, Detail, Lens Corrections, Transform and Effects.
+- At the top of the Look card, a segmented control shows **Simulations** or **LUTs** (`LookSource`). Simulations is the film picker from decision 0067: the stock groups and the shown group's previews, None first, and the color filters for a black-and-white stock. LUTs is the Looks section without its card: the folder pop-up, the previews, and Strength. The card opens on LUTs for a photo with a look and on Simulations otherwise, chosen once the photo's edit is read, so a choice in the card doesn't switch halves.
+- A photo has a film or a look, not both. Choosing a stock removes the look, and choosing a LUT removes the film (`EditRecipe.chooseFilm(_:)`, `chooseLook(_:)`). None removes the film and leaves a look. Leaving a film for a LUT or None turns off an Auto exposure metered for it and puts Exposure back to 0, since that Exposure was set for the film's flat decode and would brighten or darken the photo without it; an Exposure the person set stays. This is a rule of the edit, so the iPhone's Film and Looks sheets follow it too. An edit saved with both renders as before and shows each in its half until one is chosen.
+- The card's switch shows once the shown half has a choice and switches that choice off. Reset removes the film and the look, with the same rule for Exposure.
+- Exposure and Auto exposure are in Basic only. The film's Grain and Halation are in the Effects card only: while the film forms its own, Effects shows the film's Amount, 0–100% of the stock's own, where it shows its own sliders. The Effects card's Reset puts these back to 100%. The film's amounts belong to the film, so the Effects card's switch doesn't turn them off; the Look card's does.
+- The recipe and rendering don't change, so `processVersion` stays the same.
+- The iPhone keeps its Film sheet and Fine-tune menu (decision 0067). `InspectorSegment` stays for where iPhone editing opens.
+
+## Consequences
+- Each control is in one place on the Mac and iPad, and the films and LUTs are side by side.
+- Decision 0067's rules for the Mac and iPad segments, the Film card and the place of Looks below the color cards no longer apply.

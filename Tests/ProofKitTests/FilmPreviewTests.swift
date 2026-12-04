@@ -50,7 +50,75 @@ struct FilmPreviewTests {
         #expect(InspectorSegment.opening(for: camera) == .fineTune)
     }
 
-    @Test("Exposure in the Film and Fine-tune segments is one value, Basic's")
+    @Test("A photo has a film or a LUT: choosing one removes the other")
+    func filmOrLook() {
+        var recipe = EditRecipe()
+        recipe.look = Look(lut: "Teal.cube", strength: 0.6)
+        recipe.chooseFilm(.kodakPortra400)
+        #expect(recipe.film?.stock == .kodakPortra400)
+        #expect(recipe.look == nil)
+        recipe.chooseLook("Warm/Amber.cube")
+        #expect(recipe.film == nil)
+        #expect(recipe.look == Look(lut: "Warm/Amber.cube", strength: 1))
+        // Another LUT keeps the strength set for the last one.
+        recipe.look?.strength = 0.4
+        recipe.chooseLook("Teal.cube")
+        #expect(recipe.look == Look(lut: "Teal.cube", strength: 0.4))
+        // None removes the film and leaves the look.
+        recipe.chooseFilm(nil)
+        #expect(recipe.look?.lut == "Teal.cube")
+    }
+
+    @Test("Leaving a film for a LUT or None turns off the Exposure Auto metered for it, and keeps one set by hand")
+    func leavingFilmExposure() {
+        var metered = EditRecipe()
+        metered.chooseFilm(.kodakPortra400)
+        metered.basic.setMetered(1.4, by: .default)
+        var toLook = metered
+        toLook.chooseLook("Portra 400.cube")
+        #expect(toLook.basic.exposure == 0 && toLook.basic.metering == nil)
+        var toNone = metered
+        toNone.chooseFilm(nil)
+        #expect(toNone.basic.exposure == 0 && toNone.basic.metering == nil)
+        // Another stock keeps Auto, which meters for it.
+        var toStock = metered
+        toStock.chooseFilm(.kodakGold200)
+        #expect(toStock.basic.metering == .default)
+
+        var byHand = EditRecipe()
+        byHand.chooseFilm(.kodakPortra400)
+        byHand.basic.exposure = 0.7
+        byHand.chooseLook("Portra 400.cube")
+        #expect(byHand.basic.exposure == 0.7)
+        // Without a film, Auto turned on by the person stays when a LUT is chosen.
+        var auto = EditRecipe()
+        auto.basic.setMetered(0.5, by: .default)
+        auto.chooseLook("Teal.cube")
+        #expect(auto.basic.metering == .default && auto.basic.exposure == 0.5)
+    }
+
+    @Test("An edit saved with both a film and a LUT keeps both until one is chosen")
+    func savedFilmAndLook() throws {
+        var recipe = EditRecipe()
+        recipe.film = Film(.kodakGold200)
+        recipe.look = Look(lut: "Teal.cube")
+        let decoded = try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(recipe))
+        #expect(decoded.film == recipe.film)
+        #expect(decoded.look == recipe.look)
+    }
+
+    @Test("The Look card opens on LUTs for a photo with a look, and on Simulations otherwise")
+    func openingLookSource() {
+        #expect(LookSource.opening(for: EditRecipe()) == .simulations)
+        var filmed = EditRecipe()
+        filmed.film = Film(.kodakPortra400)
+        #expect(LookSource.opening(for: filmed) == .simulations)
+        var looked = EditRecipe()
+        looked.look = Look(lut: "Teal.cube")
+        #expect(LookSource.opening(for: looked) == .luts)
+    }
+
+    @Test("Exposure on the iPhone Film sheet and under Light is one value, Basic's")
     func exposureInBothSegments() {
         var recipe = EditRecipe()
         recipe[keyPath: InspectorSegment.exposure] = 0.7
