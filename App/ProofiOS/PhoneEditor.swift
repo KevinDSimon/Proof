@@ -16,7 +16,6 @@ struct PhoneEditor: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The tool the panel shows.
     @State private var tool = PhoneTool.looks
-    @State private var panelHeight = PhonePanelHeight.compact
     /// Whether the tool panel was dragged away, leaving Show Tools in the bottom toolbar.
     @State private var isPanelHidden = false
     /// Whether the photo's opening tool has been chosen, once its edit was read.
@@ -62,7 +61,7 @@ struct PhoneEditor: View {
                     PhoneStraightenSlider(library: library)
                 }
             } else if isPanelShown {
-                PhoneToolPanel(library: library, renderer: renderer, tool: $tool, height: $panelHeight,
+                PhoneToolPanel(library: library, renderer: renderer, tool: $tool,
                                sections: $sections, range: $range, availableHeight: availableHeight) {
                     // The panel lowers while the eyedropper is on the photo, and comes back after.
                     library.startSamplingWhiteBalance()
@@ -120,8 +119,6 @@ struct PhoneEditor: View {
             guard !hasOpened, let edit = library.selectedEdit else { return }
             hasOpened = true
             tool = PhoneTool.opening(for: edit.recipe, unedited: edit.cameraEdit)
-            // Looks opens taller for its rows.
-            panelHeight = tool == .looks ? .medium : .compact
         }
     }
 
@@ -225,7 +222,6 @@ struct PhoneEditor: View {
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
                     Button("Show Tools", systemImage: "slider.horizontal.3") {
-                        panelHeight = .compact
                         isPanelHidden = false
                     }
                     .accessibilityHint("Shows \(tool.title) and the other tools below the photo")
