@@ -54,6 +54,8 @@ private struct PhoneFilmStrip: View {
     private func tile(_ stock: FilmStock?) -> some View {
         SectionTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
                     isSelected: stock == chosen) { choose(stock) }
+            // The sheet scrolls to the chosen stock when it opens.
+            .id(stock)
     }
 
     private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }

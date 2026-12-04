@@ -346,54 +346,62 @@ private struct ToolSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                Group {
-                    if tool == .looks {
-                        PhoneLookControls(library: library, renderer: renderer)
-                    } else if let section {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
-                                ForEach(tool.sections) { Text($0.title).tag($0) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        if tool == .looks {
+                            PhoneLookControls(library: library, renderer: renderer)
+                        } else if let section {
+                            VStack(alignment: .leading, spacing: 14) {
+                                Picker("Section", selection: Binding(get: { section }, set: { self.section = $0 })) {
+                                    ForEach(tool.sections) { Text($0.title).tag($0) }
+                                }
+                                .segmentedPicker()
+                                .labelsHidden()
+                                .padding(.bottom, 4)
+                                sectionContent(section)
                             }
-                            .segmentedPicker()
-                            .labelsHidden()
-                            .padding(.bottom, 4)
-                            sectionContent(section)
+                        } else {
+                            PhoneToolSliders(library: library, tool: tool, renderer: renderer)
                         }
-                    } else {
-                        PhoneToolSliders(library: library, tool: tool, renderer: renderer)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+                    .disabled(library.selectedEdit == nil)
+                }
+                .softTopScrollEdge()
+                // A chosen stock in a lower group would start below the sheet's height.
+                .onAppear {
+                    if tool == .looks, let stock = library.selectedEdit?.recipe.film?.stock {
+                        proxy.scrollTo(Optional(stock), anchor: .center)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
-                .disabled(library.selectedEdit == nil)
-            }
-            .softTopScrollEdge()
-            .background(Color.toolPanel.ignoresSafeArea())
-            .navigationTitle(tool.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    // Icons rather than words in the bar, as the close button is (#383).
-                    Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
-                        .disabled(!canReset)
-                }
-                if tool.hasAuto {
+                .background(Color.toolPanel.ignoresSafeArea())
+                .navigationTitle(tool.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        // Icons rather than words in the bar, as the close button is (#383).
+                        Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
+                            .disabled(!canReset)
+                    }
+                    if tool.hasAuto {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            // With a film, a menu of the metering patterns, as on the Mac (#458).
+                            AutoMenu(library: library, renderer: renderer) {
+                                Label("Auto", systemImage: "wand.and.sparkles")
+                            }
+                            .accessibilityLabel("Auto Tone")
+                            .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                                               ? "Sets Exposure for the film"
+                                               : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                        }
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
-                        // With a film, a menu of the metering patterns, as on the Mac (#458).
-                        AutoMenu(library: library, renderer: renderer) {
-                            Label("Auto", systemImage: "wand.and.sparkles")
-                        }
-                        .accessibilityLabel("Auto Tone")
-                        .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                                           ? "Sets Exposure for the film"
-                                           : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                        Button(role: .close, action: close)
                     }
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .close, action: close)
                 }
             }
         }
