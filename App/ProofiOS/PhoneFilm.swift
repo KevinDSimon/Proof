@@ -14,7 +14,7 @@ struct PhoneLookControls: View {
     var body: some View {
         let recipe = library.selectedEdit?.recipe
         VStack(alignment: .leading, spacing: 14) {
-            // Above the rows of stocks, which run past the sheet's height, so it shows.
+            // Above the groups of stocks, which run past the sheet's height, so it shows.
             if recipe?.offersLook == true {
                 SavedLUTControls(library: library)
             }
@@ -26,8 +26,8 @@ struct PhoneLookControls: View {
     }
 }
 
-/// A row of stocks for each group, Color, Cine, Slide and Black & White, under its heading and
-/// scrolling sideways (#457). None comes first in the first row.
+/// The stocks of each group, Color, Cine, Slide and Black & White, in a grid under its heading
+/// (#467). None comes first in the first group.
 private struct PhoneFilmStrip: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -35,7 +35,7 @@ private struct PhoneFilmStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(FilmStock.Group.shown, id: \.self) { group in
-                PreviewRow(group.title, selection: chosen) {
+                PreviewSection(group.title) {
                     if group == FilmStock.Group.shown.first {
                         tile(nil)
                     }
@@ -52,9 +52,8 @@ private struct PhoneFilmStrip: View {
     }
 
     private func tile(_ stock: FilmStock?) -> some View {
-        RowTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
-                isSelected: stock == chosen, titleLines: 2) { choose(stock) }
-            .id(stock)
+        SectionTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
+                    isSelected: stock == chosen) { choose(stock) }
     }
 
     private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }
