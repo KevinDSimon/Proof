@@ -155,21 +155,23 @@ public struct AdjustmentsInspector: View {
             HStack {
                 sectionHeading("Tone")
                 Spacer()
-                Button("Auto") {
-                    guard let renderer else { return }
-                    Task { await library.autoTone(with: renderer) }
+                if library.isMetering {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Metering")
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .disabled(renderer == nil || library.isAutoAdjusting)
-                .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                      ? "Set Exposure for the film, so the middle tones reach it at middle gray. The film shapes the rest of the tone"
-                      : "Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
-                .accessibilityLabel("Auto Tone")
+                AutoMenu(library: library, renderer: renderer) { Text("Auto") }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                          ? "Meter Exposure for the film, so the middle tones reach it at middle gray. The film shapes the rest of the tone"
+                          : "Set Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                    .accessibilityLabel("Auto Tone")
             }
             ExposureSlider(library: library)
-            MeteringMenu(library: library, renderer: renderer)
+            CameraMatchNote(library: library)
             AdjustmentSlider(
                 title: "Contrast",
                 value: Binding(get: { basic.contrast },
