@@ -661,9 +661,33 @@ public final class Library {
                 }
                 for await batch in FolderContents.embeddedMetadata(of: photos) {
                     contents[folder]?.setMetadata(batch)
+                    createSidecars(for: batch, in: folder)
                     if shown == selection { browse.keep(only: visiblePhotos) }
                 }
                 if Task.isCancelled { return }
+            }
+        }
+    }
+
+    /// Gives each photo whose embedded XMP holds a rating, flag or label a sidecar of its own, so
+    /// a rating set in the camera reaches apps and devices that read only the sidecar (#485).
+    /// Only where Proof can already write: browsing never asks for access. Linked photos are left
+    /// out, since their sidecar folder may not be known yet. The writes queue behind rating
+    /// changes one at a time, so a large import reaches iCloud gradually.
+    private func createSidecars(for batch: [String: PhotoMetadata], in folder: FileReference) {
+        for (name, metadata) in batch where metadata != .unrated {
+            // A rating set in Proof while the folder was read has its own write queued.
+            guard contents[folder]?.photos.first(where: { $0.name == name })?.metadata == metadata,
+                  let url = url(ofPhoto: name, in: folder),
+                  linkedPhotos?.sidecarPhotoURL(forOriginal: url) == nil,
+                  fileAccess?.canWrite(to: url) == true
+            else { continue }
+            let previous = metadataWrite
+            metadataWrite = Task {
+                await previous?.value
+                // Not reported: the person didn't ask for this write, and the rating still shows
+                // from inside the photo.
+                _ = await Task.detached { try? XMPSidecar.create(metadata, for: url) }.value
             }
         }
     }
