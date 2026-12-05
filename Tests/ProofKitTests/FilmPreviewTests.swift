@@ -230,7 +230,10 @@ struct FilmPreviewTests {
             let a = Array(try #require(preview.dataProvider?.data) as Data)
             let b = Array(try #require(single.dataProvider?.data) as Data)
             #expect(a.count == b.count)
-            #expect(zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 2 })
+            // The previews start from a decode kept as half floats, which the single thumbnail
+            // skips. The iPhone simulator's software GPU rounds that differently, leaving a few
+            // pixels up to 4 levels apart where a Mac matches exactly.
+            #expect(zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 4 })
         }
     }
 
