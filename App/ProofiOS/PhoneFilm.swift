@@ -73,18 +73,33 @@ private struct PhoneFilmStrip: View {
 
 /// The film's Character in the tab bar's accessory on the Looks tab (#488). When the tab bar
 /// shrinks as the stocks scroll and the accessory sits inline beside it, there is no room for a
-/// slider, so it shows the value, "Character 70%"; the slider returns as the bar grows back.
+/// slider, so it shows the value, "Character 70%", as a button that opens the slider in a popover
+/// above it, as Music's inline player opens the player. The slider returns as the bar grows back.
 struct PhoneFilmCharacterAccessory: View {
     let library: Library
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @State private var showsSlider = false
 
     var body: some View {
         if placement == .inline {
             let percent = Int((library.selectedEdit?.recipe.film?.renderedCharacter ?? 100).rounded())
-            Text("Character \(percent)%")
-                .monospacedDigit()
-                .accessibilityLabel("Film Character")
-                .accessibilityValue("\(percent) percent")
+            Button { showsSlider = true } label: {
+                Text("Character \(percent)%")
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Film Character")
+            .accessibilityValue("\(percent) percent")
+            .accessibilityHint("Shows the slider")
+            .popover(isPresented: $showsSlider, arrowEdge: .bottom) {
+                FilmCharacterSlider(library: library)
+                    .frame(width: 280)
+                    .padding()
+                    // A popover, not a sheet, so the photo stays in view while it changes.
+                    .presentationCompactAdaptation(.popover)
+            }
         } else {
             FilmCharacterSlider(library: library, isInline: true)
                 .padding(.horizontal, 16)
