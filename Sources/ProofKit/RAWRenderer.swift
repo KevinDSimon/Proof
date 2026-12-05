@@ -71,6 +71,13 @@ public actor RAWRenderer {
     /// target; it fails it, and the export renders again with this context, made the first time
     /// it's needed.
     private var tilingExportContext: CIContext?
+    /// The diffusion filter's input and spread for `export`, at any size. Without them Core Image
+    /// worked the RAW decode out again for each region of each of the spread's copies, about 40
+    /// times over for a 60 MP photo: the export took 34 s instead of 8, and on iPhone failed with
+    /// "CIContextRenderDestination error 5" (#413). It renders on a command queue of its own.
+    private lazy var exportDiffusionCache = DiffusionCache(context: exportContext,
+                                                           commandQueue: device.makeCommandQueue() ?? commandQueue,
+                                                           limit: .infinity)
     /// The megabytes of intermediates `exportContext` may hold for one render, `nil` for Core
     /// Image's default. Tests set it to compare the two.
     let exportMemoryTarget: Int?
@@ -815,7 +822,7 @@ public actor RAWRenderer {
         filter.scaleFactor = Float(scale)
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         guard var image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: CameraDetail(of: filter),
-                                     cameraLens: CameraLens(of: filter), lut: lut)
+                                     cameraLens: CameraLens(of: filter), lut: lut, diffusionCache: exportDiffusionCache)
         else { throw RAWRendererError.renderFailed }
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
         // The decoder's scale lands within a pixel or so of the size asked for; the last step makes it exact.
@@ -833,6 +840,7 @@ public actor RAWRenderer {
         defer {
             exportContext.clearCaches()
             tilingExportContext?.clearCaches()
+            exportDiffusionCache.clear()
         }
         let bounds = CGRect(origin: .zero, size: size)
         let is16Bit = settings.format.bitsPerChannel == 16
