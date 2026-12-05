@@ -11,7 +11,9 @@ enum Dehaze {
 
     /// Applies the slider to `image`, which is in linear light. Values outside -100…100, which only a
     /// hand-edited sidecar can hold, are clamped. At 0 the image is returned as is.
-    static func apply(to image: CIImage, amount: Double) -> CIImage {
+    /// `baker`, given for export, renders the haze map and the haze's color once before the
+    /// full-size render.
+    static func apply(to image: CIImage, amount: Double, baker: MapBaker? = nil) -> CIImage {
         let amount = clamped(amount)
         guard amount != 0, let kernels else { return image }
         let extent = image.extent
@@ -37,15 +39,15 @@ enum Dehaze {
         let highest = dark.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: mapRect)])
             .clampedToExtent()
         let weighted = kernels.hazeWeight.apply(extent: mapRect, arguments: [small, dark, highest])!
-        let airlight = weighted.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: mapRect)])
+        let airlight = baker.bake(weighted.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: mapRect)]))
             .clampedToExtent()
 
         // How much haze each area holds: the dark channel of the photo divided by the haze's color,
         // smoothed, and enlarged following the photo's edges so the change doesn't spill across them.
-        let haze = minimum(kernels.hazeDarkest.apply(extent: mapRect, arguments: [small, airlight])!, in: mapRect)
+        let haze = baker.bake(minimum(kernels.hazeDarkest.apply(extent: mapRect, arguments: [small, airlight])!, in: mapRect)
             .clampedToExtent()
             .applyingGaussianBlur(sigma: 1.5)
-            .cropped(to: mapRect)
+            .cropped(to: mapRect))
         let guide = kernels.guide.apply(extent: extent, arguments: [image])!
         let hazeMap = guide
             .transformed(by: origin)

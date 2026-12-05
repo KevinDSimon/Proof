@@ -17,7 +17,8 @@ enum TextureClarity {
 
     /// Applies both sliders to `image`, which is in linear light. Values outside -100…100, which
     /// only a hand-edited sidecar can hold, are clamped. With both at 0 the image is returned as is.
-    static func apply(to image: CIImage, texture: Double, clarity: Double) -> CIImage {
+    /// `baker`, given for export, renders Clarity's area map once before the full-size render.
+    static func apply(to image: CIImage, texture: Double, clarity: Double, baker: MapBaker? = nil) -> CIImage {
         let texture = clamped(texture), clarity = clamped(clarity)
         guard texture != 0 || clarity != 0, let kernels else { return image }
         let extent = image.extent
@@ -51,9 +52,9 @@ enum TextureClarity {
                 .transformed(by: origin, highQualityDownsample: true)
                 .transformed(by: CGAffineTransform(scaleX: shrink, y: shrink), highQualityDownsample: true)
                 .cropped(to: mapRect)
-            let smoothed = small.clampedToExtent()
+            let smoothed = baker.bake(small.clampedToExtent()
                 .applyingGaussianBlur(sigma: 2)
-                .cropped(to: small.extent)
+                .cropped(to: small.extent))
             area = brightness
                 .transformed(by: origin)
                 .applyingFilter("CIEdgePreserveUpsampleFilter", parameters: [
