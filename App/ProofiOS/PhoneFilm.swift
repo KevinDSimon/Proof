@@ -5,7 +5,8 @@ import SwiftUI
 /// The Looks sheet, where editing on iPhone starts (decision 0067, #454), as the Mac's Looks card:
 /// the stocks as previews of the photo. A black-and-white stock's color filters are in the Color
 /// sheet (decision 0079). LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
-/// Remove and Strength above the stocks. Exposure is under Light, Temperature under Color and the
+/// Remove and Strength above the stocks. The film's Strength is in the tab bar's accessory
+/// (`PhoneFilmStrengthAccessory`), so it stays in reach as the stocks scroll. Exposure is under Light, Temperature under Color and the
 /// film's grain under Finish, each in one place as on the Mac.
 struct PhoneLookControls: View {
     let library: Library
@@ -67,5 +68,26 @@ private struct PhoneFilmStrip: View {
         guard let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL,
               let recipe = library.selectedEdit?.recipe else { return nil }
         return FilmPreviewTarget(url: url, recipe: recipe, isDownloading: library.downloadingPhotos.contains(photo))
+    }
+}
+
+/// The film's Strength in the tab bar's accessory on the Looks tab (#488). When the tab bar
+/// shrinks as the stocks scroll and the accessory sits inline beside it, there is no room for a
+/// slider, so it shows the value, "Strength 70%"; the slider returns as the bar grows back.
+struct PhoneFilmStrengthAccessory: View {
+    let library: Library
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        if placement == .inline {
+            let percent = Int((library.selectedEdit?.recipe.film?.renderedStrength ?? 100).rounded())
+            Text("Strength \(percent)%")
+                .monospacedDigit()
+                .accessibilityLabel("Film Strength")
+                .accessibilityValue("\(percent) percent")
+        } else {
+            FilmStrengthSlider(library: library, isInline: true)
+                .padding(.horizontal, 16)
+        }
     }
 }

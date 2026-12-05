@@ -50,7 +50,7 @@ extension EditRecipe {
     /// Sets the Color | Black & White switch (decision 0079). Without a film it is the Treatment. A
     /// color, cine or slide stock switches to the black-and-white stock closest in speed, saving
     /// the stock to return to; Color returns to it, or removes the film when none was saved. The
-    /// filter, grain and halation carry over either way. A color film with the Treatment on, which
+    /// filter, grain, halation and Strength carry over either way. A color film with the Treatment on, which
     /// only older edits have, turns the Treatment off.
     public mutating func setBlackAndWhite(_ isOn: Bool) {
         guard isOn != isBlackAndWhite else { return }
@@ -59,6 +59,7 @@ extension EditRecipe {
                 var bw = Film(current.stock.nearestBlackAndWhite, grain: current.grain,
                               halation: current.halation, filter: current.filter)
                 bw.colorStock = current.stock
+                bw.strength = current.strength
                 film = bw
             } else {
                 blackAndWhite.isOn = true
@@ -70,6 +71,7 @@ extension EditRecipe {
         if let colorStock = current.colorStock {
             // The filter stays on the color stock, unrendered, so it carries over next time.
             film = Film(colorStock, grain: current.grain, halation: current.halation, filter: current.filter)
+            film?.strength = current.strength
         } else {
             chooseFilm(nil)
         }

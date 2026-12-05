@@ -136,6 +136,8 @@ public struct Film: Codable, Hashable, Sendable {
     public static let blackAndWhiteVersion = "28bf883"
     /// The film's own grain and halation, as a share of the stock's, in percent (decision 0066).
     public static let amountRange = 0.0...200.0
+    /// How much of the film's texture shows, in percent (#488).
+    public static let strengthRange = 0.0...100.0
 
     public var stock: FilmStock
     public var version: String
@@ -145,6 +147,10 @@ public struct Film: Codable, Hashable, Sendable {
     /// How much of the stock's own halation and scatter the film forms, in percent. `nil` in
     /// edits saved before process version 4, as `grain` is.
     public var halation: Double?
+    /// How much of its grain, halation and scatter the film forms, as a share of `grain` and
+    /// `halation`, in percent (#488). The film's color and tone don't change with it. `nil` for
+    /// 100, in edits saved before it and once reset, so those render and save as they did.
+    public var strength: Double?
     /// The color filter on the lens, for a black-and-white stock (decision 0074). `nil` for none, and
     /// in edits saved before filters, which render as they did. Kept but not rendered on a stock
     /// without the filter's table, such as a color stock.
@@ -162,6 +168,21 @@ public struct Film: Codable, Hashable, Sendable {
         self.grain = grain
         self.halation = halation
         self.filter = filter
+    }
+
+    /// `strength` as it renders: 100 for `nil`, and values outside the range at the nearer end.
+    public var renderedStrength: Double {
+        FilmStage.clamped(strength ?? 100, to: Self.strengthRange)
+    }
+
+    /// The film's own grain and halation as they render, as shares of the stock's: each amount
+    /// scaled by Strength, then held to `amountRange`. 0 for an amount the film doesn't have.
+    var renderedAmounts: (grain: Double, halation: Double) {
+        let scale = renderedStrength / 100
+        func rendered(_ amount: Double?) -> Double {
+            amount.map { FilmStage.clamped($0 * scale, to: Self.amountRange) / 100 } ?? 0
+        }
+        return (rendered(grain), rendered(halation))
     }
 
     /// The table's file name in `Films`, without its extension.
@@ -274,8 +295,7 @@ enum FilmStage {
     /// renders through the split tables even without grain or halation (decision 0074).
     static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
-        let grain = film.grain.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
-        let halation = film.halation.map { clamped($0, to: Film.amountRange) / 100 } ?? 0
+        let (grain, halation) = film.renderedAmounts
         if grain > 0 || halation > 0 || film.renderedFilter != nil, let split = FilmTables.split(for: film),
            let encoded = encode.apply(extent: image.extent, arguments: [image]) {
             let extent = image.extent

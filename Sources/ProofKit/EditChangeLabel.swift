@@ -52,6 +52,10 @@ extension EditRecipe {
             }
         }
 
+        if let film, let old = previous.film, film.stock == old.stock, film.strength != old.strength {
+            parts.append("Film Strength \(Self.format(film.renderedStrength, digits: 0, signed: false))%")
+        }
+
         let sections: [(String, Bool)] = [
             ("Curve", curve != previous.curve),
             ("Selective Color", selectiveColor != previous.selectiveColor),
