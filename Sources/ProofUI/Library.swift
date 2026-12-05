@@ -3013,7 +3013,7 @@ public final class Library {
     /// Proof isn't allowed to see, or in a format it doesn't edit, is left out and the person is told.
     public func linkPhotos(_ identifiers: [String]) async {
         guard !identifiers.isEmpty else { return }
-        await link { PhotosLink.photos(for: identifiers) }
+        await link(afterPicker: true) { PhotosLink.photos(for: identifiers) }
     }
 
     /// Whether linked photos' sidecar folder is known yet (`useCloudSidecarFolder`). Shared photos
@@ -3039,7 +3039,7 @@ public final class Library {
 
     /// Asks for access to the Photos library the first time, then links what `find` finds, shows
     /// Photos Library and says what was left out.
-    private func link(_ find: @escaping @Sendable () -> PhotosLink.Found) async {
+    private func link(afterPicker: Bool = false, _ find: @escaping @Sendable () -> PhotosLink.Found) async {
         guard let linkedPhotos else { return }
         let access = await PhotosLink.requestAccess()
         guard access == .authorized || access == .limited else {
@@ -3055,8 +3055,18 @@ public final class Library {
             return
         }
         await load(LinkedPhotoStore.folder, force: true)
+        if afterPicker { await waitForPickerToDismiss() }
         if !found.photos.isEmpty { selection = .folder(LinkedPhotoStore.folder) }
         linkNotice = Self.notice(for: found, limited: access == .limited)
+    }
+
+    /// The photo picker's sheet is still sliding away for a moment after it closes. A grid pushed or
+    /// an alert shown meanwhile leaves the grid's large title blank on iPhone (#487), so both wait.
+    private func waitForPickerToDismiss() async {
+        #if os(iOS)
+        while isPickingPhotos { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .milliseconds(700))
+        #endif
     }
 
     #if os(macOS)
