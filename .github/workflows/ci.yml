@@ -50,9 +50,8 @@ jobs:
         run: xcodebuild -project App/Proof.xcodeproj -scheme Proof -configuration Debug build
 
   # The simulator tests take 5 to 10 minutes, so they run only when what they
-  # test changes: ProofKit, the tests, the package or this workflow. They test
-  # only ProofKit; ProofUI and the apps are checked by the iOS builds. A new
-  # test target for ProofUI would need Sources/ProofUI added below.
+  # test changes: ProofKit, ProofUI, the tests, the package or this workflow.
+  # The apps are checked by the iOS builds.
   changes:
     name: Check what changed
     runs-on: ubuntu-latest
@@ -71,7 +70,7 @@ jobs:
         # such as a base it can't find, runs the tests to be safe.
         run: |
           set +e
-          git diff --quiet "$BASE" HEAD -- Sources/ProofKit Tests Package.swift .github/workflows/ci.yml
+          git diff --quiet "$BASE" HEAD -- Sources/ProofKit Sources/ProofUI Tests Package.swift .github/workflows/ci.yml
           status=$?
           if [ "$status" -eq 0 ]; then package=false; else package=true; fi
           echo "package=$package" >> "$GITHUB_OUTPUT"

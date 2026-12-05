@@ -16,5 +16,6 @@ let package = Package(
         .target(name: "ProofUI", dependencies: ["ProofKit"], resources: [.process("Resources")]),
         // Reference renders and sample metadata are read from source by path, not bundled.
         .testTarget(name: "ProofKitTests", dependencies: ["ProofKit"], exclude: ["References", "Samples"]),
+        .testTarget(name: "ProofUITests", dependencies: ["ProofUI"]),
     ]
 )
