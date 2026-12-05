@@ -786,7 +786,8 @@ public actor RAWRenderer {
     /// `url` with `recipe` applied at the size `settings` ask for, in their color space, for
     /// export: the only render of a whole photo at full sensor resolution. Like `thumbnail`, it
     /// decodes the file on its own, without caching, and leaves the open photo alone. The image
-    /// has no alpha channel, and 16 bits per channel for TIFF.
+    /// has no alpha channel, and 16 bits per channel for TIFF. A border, if the settings have one,
+    /// surrounds the photo at that size.
     public func export(_ url: URL, recipe: EditRecipe, lut: PreparedLUT? = nil, settings: ExportSettings) throws -> CGImage {
         try export(url, recipe: recipe, lut: lut, settings: settings, maxTextureSide: Self.maxTextureSide)
     }
@@ -848,11 +849,18 @@ public actor RAWRenderer {
         let is16Bit = settings.format.bitsPerChannel == 16
         let colorSpace = settings.colorSpace.cgColorSpace
         let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue | (is16Bit ? CGBitmapInfo.byteOrder16Little.rawValue : 0)
-        guard let bitmap = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+        // The border's canvas holds the photo at its export size, filled around it (#498).
+        let (canvas, origin) = settings.border.layout(for: size)
+        guard let bitmap = CGContext(data: nil, width: Int(canvas.width), height: Int(canvas.height),
                                      bitsPerComponent: is16Bit ? 16 : 8, bytesPerRow: 0, space: colorSpace,
                                      bitmapInfo: bitmapInfo),
               let data = bitmap.data
         else { throw RAWRendererError.renderFailed }
+        if canvas != size {
+            bitmap.setFillColor(settings.border.color.cgColor)
+            bitmap.fill(CGRect(origin: .zero, size: canvas))
+        }
+        let photoStart = data + Int(origin.y) * bitmap.bytesPerRow + Int(origin.x) * (is16Bit ? 8 : 4)
         // Rendered into one texture the size of the export, not straight into the bitmap: into a
         // bitmap Core Image works in tiles and, for a full edit, builds the whole-photo maps that
         // clarity, dehaze and highlights and shadows use again for each tile, which took minutes (#196).
@@ -886,7 +894,7 @@ public actor RAWRenderer {
                     tilingExportContext = tiling
                     try tiling.startTask(toRender: shifted, to: destination).waitUntilCompleted()
                 }
-                texture.getBytes(data + top * bitmap.bytesPerRow + left * bytesPerPixel, bytesPerRow: bitmap.bytesPerRow,
+                texture.getBytes(photoStart + top * bitmap.bytesPerRow + left * bytesPerPixel, bytesPerRow: bitmap.bytesPerRow,
                                  from: MTLRegionMake2D(0, 0, tileWidth, tileHeight), mipmapLevel: 0)
             }
         }

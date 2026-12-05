@@ -935,6 +935,15 @@ public final class Library {
         }
     }
 
+    /// A thumbnail of `photo` with the edit it would export with, for the export sheet's border preview.
+    public func exportPreview(of photo: PhotoReference) async -> CGImage? {
+        guard let url = url(ofPhoto: photo.name, in: photo.folder) else { return nil }
+        let recipe = edits[photo]?.recipe
+        return await Task.detached {
+            await ThumbnailCache.shared.thumbnail(for: url, edit: recipe ?? (try? Sidecar.read(for: url))??.recipe)
+        }.value
+    }
+
     /// File › Export To: exports `photos`, the selected photos by default, to a saved destination
     /// with its settings. When its folder can't be found, the export sheet opens on it instead, to
     /// show why and let the person choose the folder again.

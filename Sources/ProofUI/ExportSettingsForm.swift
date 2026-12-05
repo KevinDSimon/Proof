@@ -1,14 +1,17 @@
 import ProofKit
 import SwiftUI
 
-/// The export sheet's choices, in both apps: format and quality, size, color space and Remove
+/// The export sheet's choices, in both apps: format and quality, size, color space, border and Remove
 /// Location. Each app puts these sections in its own `Form`, with its own destinations and
 /// buttons around them.
 public struct ExportSettingsForm: View {
     @Binding var settings: ExportSettings
+    /// The first photo's thumbnail, shown inside the border while one is chosen.
+    let preview: CGImage?
 
-    public init(settings: Binding<ExportSettings>) {
+    public init(settings: Binding<ExportSettings>, preview: CGImage? = nil) {
         _settings = settings
+        self.preview = preview
     }
 
     public var body: some View {
@@ -77,10 +80,60 @@ public struct ExportSettingsForm: View {
                 .foregroundStyle(.secondary)
         }
         Section {
+            Toggle("Border", isOn: $settings.border.isOn)
+                .toggleStyle(.switch)
+                .tint(.highlight)
+            if settings.border.isOn {
+                if let preview {
+                    ExportBorderPreview(image: preview, border: settings.border)
+                        .frame(maxWidth: .infinity)
+                }
+                Picker("Ratio", selection: $settings.border.shape) {
+                    ForEach(ExportBorder.Shape.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                LabeledContent("Thickness") {
+                    HStack {
+                        Slider(value: thickness, in: Double(ExportBorder.thicknessRange.lowerBound)...Double(ExportBorder.thicknessRange.upperBound),
+                               step: 1)
+                            .tint(.sliderFill)
+                        Text(settings.border.thickness, format: .number)
+                            .monospacedDigit()
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                }
+                borderColor
+                Text("Added around the photo. Size sets the photo, not the border.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        Section {
             Toggle("Remove Location", isOn: $settings.removesLocation)
                 .toggleStyle(.switch)
                 .tint(.highlight)
         }
+    }
+
+    private var thickness: Binding<Double> {
+        Binding { Double(settings.border.thickness) } set: { settings.border.thickness = Int($0.rounded()) }
+    }
+
+    /// Any color on the Mac. On iPad and iPhone, White or Black, which is what a post needs.
+    @ViewBuilder private var borderColor: some View {
+        #if os(iOS)
+        Picker("Color", selection: $settings.border.color) {
+            Text("White").tag(ExportBorder.Color.white)
+            Text("Black").tag(ExportBorder.Color.black)
+        }
+        .segmentedPicker()
+        #else
+        ColorPicker("Color", selection: Binding {
+            settings.border.color.cgColor
+        } set: { color in
+            guard let srgb = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
+                  let c = srgb.components, c.count >= 3 else { return }
+            settings.border.color = ExportBorder.Color(red: c[0], green: c[1], blue: c[2])
+        }, supportsOpacity: false)
+        #endif
     }
 
     /// The long edge in pixels, which a print size alone doesn't show.
@@ -98,6 +151,30 @@ public struct ExportSettingsForm: View {
         case .displayP3: "Wider color for iPhone, iPad and Mac screens."
         case .adobeRGB: "Wider color for printers and print services that ask for it."
         }
+    }
+}
+
+/// `image` inside `border`, in proportion to the export. The layout is worked out for a photo with a
+/// 2048-pixel long edge, so rounding a small thumbnail's border to whole pixels doesn't change its look.
+struct ExportBorderPreview: View {
+    let image: CGImage
+    let border: ExportBorder
+
+    var body: some View {
+        let scale = 2048 / Double(max(image.width, image.height, 1))
+        let photo = CGSize(width: (Double(image.width) * scale).rounded(), height: (Double(image.height) * scale).rounded())
+        let (canvas, origin) = border.layout(for: photo)
+        Canvas { context, size in
+            let factor = size.width / canvas.width
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(cgColor: border.color.cgColor)))
+            context.draw(Image(decorative: image, scale: 1),
+                         in: CGRect(x: origin.x * factor, y: origin.y * factor,
+                                    width: photo.width * factor, height: photo.height * factor))
+        }
+        .aspectRatio(canvas.width / canvas.height, contentMode: .fit)
+        .frame(maxHeight: 160)
+        .padding(.vertical, 4)
+        .accessibilityLabel("Border preview")
     }
 }
 

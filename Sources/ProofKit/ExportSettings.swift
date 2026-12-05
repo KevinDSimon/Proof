@@ -1,8 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// How photos are exported: the file format, the size, the color space and whether the location
-/// is left out. One set of settings, remembered between exports, takes the place of presets
+/// How photos are exported: the file format, the size, the color space, whether the location
+/// is left out and the border. One set of settings, remembered between exports, takes the place of presets
 /// (decision 0031).
 public struct ExportSettings: Codable, Equatable, Sendable {
     public enum Format: String, Codable, CaseIterable, Sendable {
@@ -91,10 +91,12 @@ public struct ExportSettings: Codable, Equatable, Sendable {
     public var colorSpace: ColorSpace
     /// Leaves out the GPS position and the location fields of the description.
     public var removesLocation: Bool
+    /// Added around the photo, which keeps the size above (#498).
+    public var border: ExportBorder
 
     public init(format: Format = .jpeg, quality: Double = 0.85, size: Size = .original, longEdge: Double = 2048,
                 unit: Unit = .pixels, resolution: Double = 300, colorSpace: ColorSpace = .sRGB,
-                removesLocation: Bool = false) {
+                removesLocation: Bool = false, border: ExportBorder = .none) {
         self.format = format
         self.quality = quality
         self.size = size
@@ -103,6 +105,21 @@ public struct ExportSettings: Codable, Equatable, Sendable {
         self.resolution = resolution
         self.colorSpace = colorSpace
         self.removesLocation = removesLocation
+        self.border = border
+    }
+
+    /// Settings remembered or saved with a destination before the border existed read as no border.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decode(Format.self, forKey: .format)
+        quality = try c.decode(Double.self, forKey: .quality)
+        size = try c.decode(Size.self, forKey: .size)
+        longEdge = try c.decode(Double.self, forKey: .longEdge)
+        unit = try c.decode(Unit.self, forKey: .unit)
+        resolution = try c.decode(Double.self, forKey: .resolution)
+        colorSpace = try c.decode(ColorSpace.self, forKey: .colorSpace)
+        removesLocation = try c.decode(Bool.self, forKey: .removesLocation)
+        border = try c.decodeIfPresent(ExportBorder.self, forKey: .border) ?? .none
     }
 
     /// The long edge in pixels, or `nil` for the original size. Never below 1.
@@ -117,7 +134,7 @@ public struct ExportSettings: Codable, Equatable, Sendable {
     }
 
     /// The exported size of a photo whose cropped size at full resolution is `photoSize`: scaled
-    /// down so its long edge is `longEdgePixels`, never up, in whole pixels.
+    /// down so its long edge is `longEdgePixels`, never up, in whole pixels. The border adds to it.
     public func outputSize(for photoSize: CGSize) -> CGSize {
         let long = max(photoSize.width, photoSize.height)
         guard let target = longEdgePixels, long > 0, CGFloat(target) < long else { return photoSize }
