@@ -212,7 +212,7 @@ struct XMPSidecarTests {
         let metadata = try #require(PhotoMetadata.embedded(in: photo))
 
         let url = try #require(try XMPSidecar.create(metadata, for: photo))
-        #expect(url.lastPathComponent == "L1001236.xmp")
+        #expect(url.lastPathComponent == "L1001236.tif.xmp")
         #expect(PhotoMetadata(xmp: try Data(contentsOf: url)) == PhotoMetadata(rating: 4, flag: .flagged, label: "Green"))
         #expect(try Data(contentsOf: photo) == original)
     }
