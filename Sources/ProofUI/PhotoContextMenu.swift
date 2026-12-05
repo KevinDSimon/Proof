@@ -16,7 +16,7 @@ public struct PhotoContextMenu: View {
     public var body: some View {
         let photos = library.menuTargets(for: photo)
         if !library.isEditing {
-            Button("Edit") {
+            Button("Edit Photo") {
                 if library.browse.selectedPhoto != photo { library.browse.selectedPhoto = photo }
                 library.browse.edit()
             }

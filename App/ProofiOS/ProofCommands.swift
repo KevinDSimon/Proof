@@ -112,7 +112,7 @@ struct ProofCommands: Commands {
         }
         CommandMenu("Photo") {
             // Return opens the photo the arrow keys outlined in Browse; in Edit it's left to the tools.
-            Button("Edit") { library.browse.edit() }
+            Button("Edit Photo") { library.browse.edit() }
             .keyboardShortcut(library.isEditing ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(library.isEditing || !library.isSelectionFromKeyboard
                       || library.browse.selectedPhoto?.isEditable != true)
