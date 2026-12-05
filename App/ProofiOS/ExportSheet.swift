@@ -37,10 +37,14 @@ private struct ExportSettingsSheet: View {
     let photos: [PhotoReference]
     @Environment(\.dismiss) private var dismiss
     @State private var settings = ExportSettings.remembered()
+    /// The first photo's thumbnail, for the border preview.
+    @State private var preview: CGImage?
 
     var body: some View {
         NavigationStack {
             Form {
+                ExportSettingsForm(settings: $settings, preview: preview)
+                // Last, after the choices they act on, and within reach of a thumb.
                 Section {
                     destination("Share…", systemImage: "square.and.arrow.up", .share)
                     destination("Save to Files…", systemImage: "folder", .files)
@@ -48,14 +52,16 @@ private struct ExportSettingsSheet: View {
                 }
                 // White, not the app's yellow tint, which is for small marks of state only (decision 0041).
                 .foregroundStyle(.primary)
-                ExportSettingsForm(settings: $settings)
             }
             .softTopScrollEdge()
+            .task {
+                if let first = photos.first { preview = await library.exportPreview(of: first) }
+            }
             .navigationTitle(photos.count == 1 ? "Export Photo" : "Export \(photos.count) Photos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    Button(role: .close) { dismiss() }
                 }
             }
         }

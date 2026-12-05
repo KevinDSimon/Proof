@@ -15,6 +15,8 @@ struct ExportSheet: View {
     @AppStorage("exportFolderPath") private var lastFolderPath = ""
     @AppStorage(ExportQueue.destinationKey) private var storedDestination = ""
     @State private var settings = ExportSettings()
+    /// The first photo's thumbnail, for the border preview.
+    @State private var preview: CGImage?
     @State private var destinationID: UUID?
     /// The chosen destination's folder, resolved when it is chosen; `nil` when it can't be found.
     @State private var destinationFolder: URL?
@@ -53,9 +55,12 @@ struct ExportSheet: View {
                 if let destinations {
                     destinationSection(destinations)
                 }
-                ExportSettingsForm(settings: $settings)
+                ExportSettingsForm(settings: $settings, preview: preview)
             }
             .formStyle(.grouped)
+            .task {
+                if let first = photos.first { preview = await library.exportPreview(of: first) }
+            }
             // The sheet's own background, so the title above and the buttons below sit on the same surface.
             .scrollContentBackground(.hidden)
             .scrollDisabled(true)
