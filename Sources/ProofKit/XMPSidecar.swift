@@ -71,6 +71,38 @@ public enum XMPSidecar {
         })
     }
 
+    /// Writes a new sidecar for `photo` holding `metadata`, read from the XMP inside the photo, so
+    /// apps and devices that read only the sidecar see a rating set in the camera (#485). Unlike
+    /// `save`, a sidecar that exists is never changed, even one that appears while this runs: it
+    /// may hold a rating set later. Returns the new sidecar's URL, or `nil` when there was one
+    /// already. Blocks on file I/O.
+    @discardableResult
+    public static func create(_ metadata: PhotoMetadata, for photo: URL) throws -> URL? {
+        guard existing(for: photo) == nil, !hasSidecarInCloud(for: photo) else { return nil }
+        var created = false
+        let url = try write(for: photo, updating: { $0 }, creating: {
+            created = true
+            return try updated(new(metadata), to: PhotoDescription.embedded(in: photo))
+        })
+        return created ? url : nil
+    }
+
+    /// Whether `photo` has a sidecar in iCloud that isn't on this device, which iOS lists as
+    /// `.IMG.xmp.icloud`. Another device wrote it, possibly with a newer rating, and a sidecar
+    /// created beside it would conflict with it.
+    private static func hasSidecarInCloud(for photo: URL) -> Bool {
+        let photo = SidecarLocation.photoURL(for: photo)
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: photo.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        let keys = Set(PhotoMetadata.sidecarKeys(for: photo.lastPathComponent,
+                                                 besideRAW: besideRAW(photo, in: entries)))
+        return entries.contains { url in
+            let name = url.lastPathComponent
+            return name.hasPrefix(".") && name.hasSuffix(".icloud")
+                && keys.contains(String(name.dropFirst().dropLast(".icloud".count)).lowercased())
+        }
+    }
+
     private static func write(for photo: URL, updating update: (Data) throws -> Data,
                               creating create: () throws -> Data) throws -> URL {
         let url = existing(for: photo) ?? newURL(for: photo)

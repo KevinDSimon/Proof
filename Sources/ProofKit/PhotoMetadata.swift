@@ -1,8 +1,8 @@
 import Foundation
 import ImageIO
 
-/// A photo's star rating, flag and color label as other apps record them in XMP. Proof reads these
-/// and never writes them.
+/// A photo's star rating, flag and color label as other apps record them in XMP. `XMPSidecar`
+/// writes them; originals are never written to.
 ///
 /// Apps disagree on the details, so reading is lenient:
 /// - Stars are `xmp:Rating`. Bridge and darktable write -1 for a rejected photo; some apps write

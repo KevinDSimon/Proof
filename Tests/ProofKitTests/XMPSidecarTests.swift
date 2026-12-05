@@ -203,6 +203,44 @@ struct XMPSidecarTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["IMG_1.DNG", "IMG_1.XMP"])
     }
 
+    @Test("A rating set in the camera gets a new sidecar holding it, and the photo is untouched")
+    func createsSidecarForCameraRating() throws {
+        let folder = try folder()
+        let photo = folder.appendingPathComponent("L1001236.tif")
+        try XMPSamples.writeImage(to: photo, xmp: XMPSamples.lightroom(rating: 4, pick: 1, good: nil, label: "Green"))
+        let original = try Data(contentsOf: photo)
+        let metadata = try #require(PhotoMetadata.embedded(in: photo))
+
+        let url = try #require(try XMPSidecar.create(metadata, for: photo))
+        #expect(url.lastPathComponent == "L1001236.xmp")
+        #expect(PhotoMetadata(xmp: try Data(contentsOf: url)) == PhotoMetadata(rating: 4, flag: .flagged, label: "Green"))
+        #expect(try Data(contentsOf: photo) == original)
+    }
+
+    @Test("A sidecar that exists keeps its rating when the camera's would create one")
+    func createLeavesExistingSidecar() throws {
+        let folder = try folder()
+        let photo = folder.appendingPathComponent("L1001236.DNG")
+        try Data("raw bytes".utf8).write(to: photo)
+        let existing = folder.appendingPathComponent("L1001236.DNG.xmp")
+        try Data(XMPSamples.rating(1).utf8).write(to: existing)
+
+        #expect(try XMPSidecar.create(PhotoMetadata(rating: 5), for: photo) == nil)
+        #expect(try String(contentsOf: existing, encoding: .utf8) == XMPSamples.rating(1))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["L1001236.DNG", "L1001236.DNG.xmp"])
+    }
+
+    @Test("A sidecar still in iCloud, written on another device, keeps the camera's rating from creating another")
+    func createWaitsForSidecarInCloud() throws {
+        let folder = try folder()
+        let photo = folder.appendingPathComponent("L1001236.DNG")
+        try Data("raw bytes".utf8).write(to: photo)
+        try Data().write(to: folder.appendingPathComponent(".L1001236.xmp.icloud"))
+
+        #expect(try XMPSidecar.create(PhotoMetadata(rating: 5), for: photo) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == [".L1001236.xmp.icloud", "L1001236.DNG"])
+    }
+
     // MARK: Description
 
     func updated(_ xmp: String, _ description: PhotoDescription) throws -> String {
