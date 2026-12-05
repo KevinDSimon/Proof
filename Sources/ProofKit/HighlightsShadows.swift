@@ -14,7 +14,8 @@ enum HighlightsShadows {
 
     /// Applies both sliders to `image`, which is in linear light. Values outside -100…100, which
     /// only a hand-edited sidecar can hold, are clamped. With both at 0 the image is returned as is.
-    static func apply(to image: CIImage, highlights: Double, shadows: Double) -> CIImage {
+    /// `baker`, given for export, renders the area map once before the full-size render.
+    static func apply(to image: CIImage, highlights: Double, shadows: Double, baker: MapBaker? = nil) -> CIImage {
         let highlights = clamped(highlights), shadows = clamped(shadows)
         guard highlights != 0 || shadows != 0, let kernels else { return image }
         let extent = image.extent
@@ -36,9 +37,9 @@ enum HighlightsShadows {
             .cropped(to: CGRect(x: 0, y: 0,
                                 width: (extent.width * shrink).rounded(.up),
                                 height: (extent.height * shrink).rounded(.up)))
-        let smoothed = small.clampedToExtent()
+        let smoothed = baker.bake(small.clampedToExtent()
             .applyingGaussianBlur(sigma: 1.5)
-            .cropped(to: small.extent)
+            .cropped(to: small.extent))
         let area = brightness
             .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
             .applyingFilter("CIEdgePreserveUpsampleFilter", parameters: [

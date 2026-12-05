@@ -822,7 +822,8 @@ public actor RAWRenderer {
         filter.scaleFactor = Float(scale)
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         guard var image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: CameraDetail(of: filter),
-                                     cameraLens: CameraLens(of: filter), lut: lut, diffusionCache: exportDiffusionCache)
+                                     cameraLens: CameraLens(of: filter), lut: lut, diffusionCache: exportDiffusionCache,
+                                     baker: exportMemoryTarget == nil ? MapBaker(context: exportContext, device: device) : nil)
         else { throw RAWRendererError.renderFailed }
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
         // The decoder's scale lands within a pixel or so of the size asked for; the last step makes it exact.
@@ -1032,7 +1033,7 @@ public actor RAWRenderer {
                       cameraDetail: CameraDetail, cameraLens: CameraLens,
                       lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false,
                       stopsAfterDecode: Bool = false, decoded decodedRAW: CIImage? = nil,
-                      diffusionCache: DiffusionCache? = nil, decodesFlat: Bool? = nil) -> CIImage? {
+                      diffusionCache: DiffusionCache? = nil, baker: MapBaker? = nil, decodesFlat: Bool? = nil) -> CIImage? {
         // Switched-off cards are left out here, so nothing that renders can include them.
         let recipe = recipe.rendered
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
@@ -1091,16 +1092,17 @@ public actor RAWRenderer {
             : printed
         // 2. Tone: highlights and shadows first, then texture and clarity, then dehaze, then
         // contrast, whites, blacks and the tone curve as one lookup.
-        let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows)
-        let detailed = TextureClarity.apply(to: shaded, texture: recipe.basic.texture, clarity: recipe.basic.clarity)
-        let dehazed = Dehaze.apply(to: detailed, amount: recipe.basic.dehaze)
+        let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows,
+                                             baker: baker)
+        let detailed = TextureClarity.apply(to: shaded, texture: recipe.basic.texture, clarity: recipe.basic.clarity, baker: baker)
+        let dehazed = Dehaze.apply(to: detailed, amount: recipe.basic.dehaze, baker: baker)
         let toned = ToneLookup(contrast: recipe.basic.contrast, whites: recipe.basic.whites, blacks: recipe.basic.blacks,
                                curve: recipe.curve)
             .apply(to: dehazed)
         if stopsBeforeLayers { return toned }
         // 3. Layers: each layer's adjustments, blended in by its mask, on the whole photo so a
         // mask stays on what it covers when the crop changes.
-        let masked = MaskStage.apply(recipe.layers, to: toned)
+        let masked = MaskStage.apply(recipe.layers, to: toned, baker: baker)
         // 4. Color: vibrance, then saturation, then selective color, then the black-and-white
         // mix, so the colors the others shape still set how light each turns out in gray.
         let saturated = ColorAdjustments.apply(to: masked, vibrance: recipe.basic.vibrance, saturation: recipe.basic.saturation)

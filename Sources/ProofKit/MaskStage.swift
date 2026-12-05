@@ -8,15 +8,15 @@ import os
 enum MaskStage {
     /// Applies the enabled layers to `image`, the whole photo, in order. Luminance and color
     /// ranges measure `image` as it comes in, before any layer, so one layer doesn't move
-    /// another's range.
-    static func apply(_ layers: [Layer], to image: CIImage) -> CIImage {
+    /// another's range. `baker`, given for export, renders the layers' whole-photo maps once.
+    static func apply(_ layers: [Layer], to image: CIImage, baker: MapBaker? = nil) -> CIImage {
         let extent = image.extent
         guard !layers.isEmpty, extent.width >= 1, extent.height >= 1, !extent.isInfinite, let kernels else { return image }
         return layers.reduce(image) { current, layer in
             guard layer.isEnabled, !layer.adjustments.isNeutral,
                   let weights = weights(of: layer, measuring: image, extent: extent)
             else { return current }
-            let adjusted = layer.adjustments.apply(to: current)
+            let adjusted = layer.adjustments.apply(to: current, baker: baker)
             return kernels.blend.apply(extent: extent, arguments: [
                 adjusted, current, weights.image, Float(weights.isInverted ? 1 : 0),
             ]) ?? current
@@ -312,7 +312,7 @@ extension LocalAdjustments {
     /// The adjustments applied to the whole of `image`, which is in linear light, through the
     /// same stages as the global sliders, in the same order. Values outside their ranges, which
     /// only a hand-edited sidecar can hold, are clamped.
-    func apply(to image: CIImage) -> CIImage {
+    func apply(to image: CIImage, baker: MapBaker? = nil) -> CIImage {
         func value(_ v: Double) -> Double { MaskStage.clamped(v, to: Self.range) }
         let stops = MaskStage.clamped(exposure, to: Self.exposureRange)
         let warm = value(temperature) / 100, magenta = value(tint) / 100
@@ -331,9 +331,9 @@ extension LocalAdjustments {
                 "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0),
             ]).cropped(to: image.extent)
         }
-        result = HighlightsShadows.apply(to: result, highlights: value(highlights), shadows: value(shadows))
-        result = TextureClarity.apply(to: result, texture: value(texture), clarity: value(clarity))
-        result = Dehaze.apply(to: result, amount: value(dehaze))
+        result = HighlightsShadows.apply(to: result, highlights: value(highlights), shadows: value(shadows), baker: baker)
+        result = TextureClarity.apply(to: result, texture: value(texture), clarity: value(clarity), baker: baker)
+        result = Dehaze.apply(to: result, amount: value(dehaze), baker: baker)
         result = ToneLookup(contrast: value(contrast), whites: value(whites), blacks: value(blacks)).apply(to: result)
         return ColorAdjustments.apply(to: result, vibrance: 0, saturation: value(saturation))
     }
