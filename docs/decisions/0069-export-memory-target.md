@@ -1,7 +1,7 @@
 # 0069. A memory target for the export context
 
 Date: 2026-12-02
-Status: Accepted
+Status: Accepted. Amended by 0083, which bakes the whole-photo maps for exports on iPad and iPhone.
 
 ## Context
 Issue #392: a full-size JPEG export of a 60 MP Leica DNG with Exposure, a custom white balance, Contrast, Shadows, Dehaze and a film took 80–130 s, while the same photo with any one or two of those adjustments took about 5 s.

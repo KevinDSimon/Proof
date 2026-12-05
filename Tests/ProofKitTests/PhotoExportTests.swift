@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Metal
 import Testing
 @testable import ProofKit
 
@@ -166,6 +167,29 @@ struct PhotoExportTests {
             // two of 65,535 in 16 (measured on the sample photo).
             #expect(try largestDifference(tiled, whole) <= (format.bitsPerChannel == 16 ? 4 : 1), "\(format.title)")
         }
+    }
+
+    /// iPad and iPhone keep Core Image's default memory limit, so an export of an edit with
+    /// Highlights and Shadows, Clarity and Dehaze renders in parts and bakes those stages' small
+    /// maps once first; a Mac renders it in one pass (#413). Both give the same photo.
+    @Test("An export that bakes the whole-photo maps matches one that renders them in one pass")
+    func bakedMapsMatchOnePass() async throws {
+        var recipe = EditRecipe.exposure(0.3)
+        recipe.basic.highlights = -40
+        recipe.basic.shadows = 30
+        recipe.basic.clarity = 30
+        recipe.basic.dehaze = 20
+        let device = MTLCreateSystemDefaultDevice()
+        let settings = ExportSettings(format: .jpeg)
+        let url = ExposureMeteringTests.sampleJPEG
+        let baked = try await RAWRenderer(device: device, exportMemoryTarget: nil)
+            .export(url, recipe: recipe, lut: nil, settings: settings)
+        let onePass = try await RAWRenderer(device: device, exportMemoryTarget: 4096)
+            .export(url, recipe: recipe, lut: nil, settings: settings)
+        #expect(baked.width == onePass.width && baked.height == onePass.height)
+        // The maps come out a level or two apart when baked on their own instead of inside the
+        // one render (measured on a 60 MP photo, decision 0083).
+        #expect(try largestDifference(baked, onePass) <= 2)
     }
 
     @Test("A TIFF export has 16 bits per channel", .enabled(if: sampleDNG != nil))
