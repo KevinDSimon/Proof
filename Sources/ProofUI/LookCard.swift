@@ -8,10 +8,10 @@ import SwiftUI
 /// metering are in Basic, a black-and-white stock's color filter in Basic's Color section (decision
 /// 0079), and the film's own grain and halation in Effects, where they are with or without a film.
 ///
-/// With a film, Strength comes first, under the header (#488).
+/// With a film, Character comes first, under the header (#488).
 ///
 /// The switch shows once the photo has a film or a LUT, and compares the photo with and without it.
-/// Reset removes the film and the LUT, and with the film its Strength.
+/// Reset removes the film and the LUT, and with the film its Character.
 struct LookCard: View {
     let library: Library
     let renderer: RAWRenderer?
@@ -30,8 +30,8 @@ struct LookCard: View {
                               $0.look = nil
                           }
                       }) {
-            if recipe?.offersFilmStrength == true {
-                FilmStrengthSlider(library: library)
+            if recipe?.offersFilmCharacter == true {
+                FilmCharacterSlider(library: library)
             }
             if recipe?.offersLook == true {
                 SavedLUTControls(library: library)
@@ -247,7 +247,7 @@ struct FilmAmountSlider: View {
 /// for the film's texture, scaling the Effects card's film amounts together and keeping their
 /// balance. At 0 the photo keeps the film's color and tone. In the Looks card on the Mac and iPad,
 /// and in the tab bar's accessory on iPhone, where `isInline` puts it on one line.
-public struct FilmStrengthSlider: View {
+public struct FilmCharacterSlider: View {
     let library: Library
     let isInline: Bool
 
@@ -258,17 +258,17 @@ public struct FilmStrengthSlider: View {
 
     public var body: some View {
         AdjustmentSlider(
-            title: "Strength",
-            spokenTitle: "Film Strength",
-            value: Binding(get: { library.selectedEdit?.recipe.film?.renderedStrength ?? 100 },
+            title: "Character",
+            spokenTitle: "Film Character",
+            value: Binding(get: { library.selectedEdit?.recipe.film?.renderedCharacter ?? 100 },
                            set: { value in
                                // As the LUT's Strength: the iPhone has no switch, so a switched-off film comes back on.
                                if !library.isOn(.film) { library.setOn(.film, true) }
-                               library.changeEdit { $0.film?.strength = value }
+                               library.changeEdit { $0.film?.character = value }
                            }),
-            range: Film.strengthRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
+            range: Film.characterRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
             // Back to no value, so a reset edit saves as one never changed.
-            reset: { library.changeEdit { $0.film?.strength = nil } },
+            reset: { library.changeEdit { $0.film?.character = nil } },
             isAdjusting: { library.isAdjusting = $0 },
             isInline: isInline)
             .help("How much of the film's grain, halation and softness shows. Its color and tone stay")

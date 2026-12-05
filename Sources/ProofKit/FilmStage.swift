@@ -137,7 +137,7 @@ public struct Film: Codable, Hashable, Sendable {
     /// The film's own grain and halation, as a share of the stock's, in percent (decision 0066).
     public static let amountRange = 0.0...200.0
     /// How much of the film's texture shows, in percent (#488).
-    public static let strengthRange = 0.0...100.0
+    public static let characterRange = 0.0...100.0
 
     public var stock: FilmStock
     public var version: String
@@ -150,7 +150,7 @@ public struct Film: Codable, Hashable, Sendable {
     /// How much of its grain, halation and scatter the film forms, as a share of `grain` and
     /// `halation`, in percent (#488). The film's color and tone don't change with it. `nil` for
     /// 100, in edits saved before it and once reset, so those render and save as they did.
-    public var strength: Double?
+    public var character: Double?
     /// The color filter on the lens, for a black-and-white stock (decision 0074). `nil` for none, and
     /// in edits saved before filters, which render as they did. Kept but not rendered on a stock
     /// without the filter's table, such as a color stock.
@@ -170,15 +170,15 @@ public struct Film: Codable, Hashable, Sendable {
         self.filter = filter
     }
 
-    /// `strength` as it renders: 100 for `nil`, and values outside the range at the nearer end.
-    public var renderedStrength: Double {
-        FilmStage.clamped(strength ?? 100, to: Self.strengthRange)
+    /// `character` as it renders: 100 for `nil`, and values outside the range at the nearer end.
+    public var renderedCharacter: Double {
+        FilmStage.clamped(character ?? 100, to: Self.characterRange)
     }
 
     /// The film's own grain and halation as they render, as shares of the stock's: each amount
-    /// scaled by Strength, then held to `amountRange`. 0 for an amount the film doesn't have.
+    /// scaled by Character, then held to `amountRange`. 0 for an amount the film doesn't have.
     var renderedAmounts: (grain: Double, halation: Double) {
-        let scale = renderedStrength / 100
+        let scale = renderedCharacter / 100
         func rendered(_ amount: Double?) -> Double {
             amount.map { FilmStage.clamped($0 * scale, to: Self.amountRange) / 100 } ?? 0
         }

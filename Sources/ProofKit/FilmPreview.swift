@@ -2,11 +2,11 @@ import Foundation
 
 extension Film {
     /// The film after choosing `stock` in place of `current` (#388). The grain and halation
-    /// amounts and Strength set for the last stock stay, and so do a color filter and the color stock to return
+    /// amounts and Character set for the last stock stay, and so do a color filter and the color stock to return
     /// to while the stock takes them (decisions 0074 and 0079).
     public static func choosing(_ stock: FilmStock, after current: Film?) -> Film {
         var film = Film(stock, grain: current?.grain ?? 100, halation: current?.halation ?? 100)
-        film.strength = current?.strength
+        film.character = current?.character
         if film.takesFilters {
             film.filter = current?.filter
             film.colorStock = current?.colorStock
@@ -16,9 +16,9 @@ extension Film {
 }
 
 extension EditRecipe {
-    /// Whether the Looks card shows Strength (#488): while the film forms its own grain or
-    /// halation, which Strength scales. A film saved at process version 3 has neither.
-    public var offersFilmStrength: Bool {
+    /// Whether the Looks card shows Character (#488): while the film forms its own grain or
+    /// halation, which Character scales. A film saved at process version 3 has neither.
+    public var offersFilmCharacter: Bool {
         film.map { $0.formsGrain || $0.formsHalation } ?? false
     }
 
@@ -75,8 +75,8 @@ extension EditRecipe {
 }
 
 /// The photo in Edit as the Film previews show it: its edit without the film, and the film settings
-/// each stock's preview takes from the current film when it is chosen. Not its Strength: each stock
-/// shows at full strength, so the previews compare stocks evenly (#488).
+/// each stock's preview takes from the current film when it is chosen. Not its Character: each stock
+/// shows at Character 100, so the previews compare stocks evenly (#488).
 public struct FilmPreviewTarget: Equatable, Sendable {
     public var url: URL
     public private(set) var recipe: EditRecipe

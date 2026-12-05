@@ -52,8 +52,8 @@ extension EditRecipe {
             }
         }
 
-        if let film, let old = previous.film, film.stock == old.stock, film.strength != old.strength {
-            parts.append("Film Strength \(Self.format(film.renderedStrength, digits: 0, signed: false))%")
+        if let film, let old = previous.film, film.stock == old.stock, film.character != old.character {
+            parts.append("Film Character \(Self.format(film.renderedCharacter, digits: 0, signed: false))%")
         }
 
         let sections: [(String, Bool)] = [
