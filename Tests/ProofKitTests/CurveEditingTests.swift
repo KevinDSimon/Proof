@@ -5,6 +5,16 @@ import Testing
 struct CurveEditingTests {
     let straight = [CurvePoint(0, 0), CurvePoint(1, 1)]
 
+    @Test("A click or tap, or a drag from the curve, adds a point; a drag elsewhere or a scroll doesn't")
+    func pressAddsPoint() {
+        #expect(CurveEditing.pressAddsPoint(startsOnCurve: false, moved: false, ended: true))
+        #expect(CurveEditing.pressAddsPoint(startsOnCurve: true, moved: true, ended: false))
+        #expect(!CurveEditing.pressAddsPoint(startsOnCurve: false, moved: true, ended: false))
+        #expect(!CurveEditing.pressAddsPoint(startsOnCurve: false, moved: true, ended: true))
+        // A press a scroll view takes over is cancelled, never ended, before it moves here.
+        #expect(!CurveEditing.pressAddsPoint(startsOnCurve: true, moved: false, ended: false))
+    }
+
     @Test("A point is added on the curve, so the curve doesn't change until it moves")
     func addsOnTheCurve() throws {
         let bent = [CurvePoint(0, 0), CurvePoint(0.5, 0.7), CurvePoint(1, 1)]
