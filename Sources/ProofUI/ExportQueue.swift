@@ -13,7 +13,7 @@ public final class ExportQueue {
 
     /// Where an export goes on iPad and iPhone, chosen with the settings rather than as a folder
     /// beforehand (decision 0048). The photos render into an `ExportStaging` folder first.
-    public enum Delivery: Sendable {
+    public enum Delivery: String, Sendable {
         /// The share sheet, once every photo is ready.
         case share
         /// Save to Files, once every photo is ready.
@@ -28,6 +28,12 @@ public final class ExportQueue {
         /// The edit Proof has in memory, or `nil` to read the photo's sidecar.
         public let recipe: EditRecipe?
         public let rating: Int
+
+        public init(url: URL, recipe: EditRecipe?, rating: Int) {
+            self.url = url
+            self.recipe = recipe
+            self.rating = rating
+        }
     }
 
     public struct Failure: Identifiable {
@@ -36,7 +42,29 @@ public final class ExportQueue {
         public let reason: String
     }
 
+    /// A queued photo and how its export is going, for the iOS progress sheet's list.
+    public struct Entry: Identifiable {
+        public enum State: Equatable {
+            case waiting
+            case exporting
+            case exported
+            case failed(reason: String)
+            /// Stop was tapped before its turn.
+            case stopped
+        }
+
+        public let id: Int
+        public let url: URL
+        /// The edit Proof had in memory when Export was tapped, or `nil` for the photo's sidecar.
+        public let recipe: EditRecipe?
+        public internal(set) var state = State.waiting
+
+        public var name: String { url.lastPathComponent }
+    }
+
     private struct Job {
+        /// The job's index in `entries`.
+        let entry: Int
         public let url: URL
         public let recipe: EditRecipe
         public let rating: Int
@@ -51,6 +79,8 @@ public final class ExportQueue {
     public private(set) var current: String?
     public private(set) var exported: [URL] = []
     public private(set) var failures: [Failure] = []
+    /// Every photo queued since the queue was last cleared, in order.
+    public private(set) var entries: [Entry] = []
     public private(set) var wasCancelled = false
     /// Where this export goes on iPad and iPhone; `nil` for a folder.
     public private(set) var delivery: Delivery?
@@ -67,6 +97,8 @@ public final class ExportQueue {
     private var accessedFolders: Set<URL> = []
     private var staging: ExportStaging?
     private let renderer = try? RAWRenderer()
+
+    public init() {}
 
     public var isRunning: Bool { task != nil || reading > 0 }
     /// The toolbar shows the queue while it runs and until its summary is dismissed.
@@ -93,9 +125,9 @@ public final class ExportQueue {
         do {
             staging = try ExportStaging()
         } catch {
-            failures = items.map { Failure(name: $0.url.lastPathComponent, reason: error.localizedDescription) }
+            entries = items.enumerated().map { Entry(id: $0, url: $1.url, recipe: $1.recipe) }
+            for index in entries.indices { fail(index, reason: error.localizedDescription) }
             total = items.count
-            finished = items.count
             return
         }
         self.delivery = delivery
@@ -104,12 +136,14 @@ public final class ExportQueue {
 
     private func queue(_ items: [Item], settings: ExportSettings, folder: URL) {
         wasCancelled = false
+        let first = entries.count
+        entries += items.enumerated().map { Entry(id: first + $0, url: $1.url, recipe: $1.recipe) }
         total += items.count
         reading += 1
         Task {
             let read = await Task.detached(priority: .utility) {
-                items.map { item in
-                    Job(url: item.url, recipe: item.recipe ?? (try? Sidecar.read(for: item.url))??.recipe
+                items.enumerated().map { offset, item in
+                    Job(entry: first + offset, url: item.url, recipe: item.recipe ?? (try? Sidecar.read(for: item.url))??.recipe
                                 ?? EditRecipe(asShot: CameraSettings(contentsOf: item.url)),
                         rating: item.rating, settings: settings, folder: folder)
                 }
@@ -137,6 +171,7 @@ public final class ExportQueue {
         guard isRunning else { return }
         wasCancelled = true
         jobs = []
+        for index in entries.indices where entries[index].state == .waiting { entries[index].state = .stopped }
         pause.release()
     }
 
@@ -148,6 +183,7 @@ public final class ExportQueue {
         current = nil
         exported = []
         failures = []
+        entries = []
         wasCancelled = false
         delivery = nil
         isDelivered = false
@@ -159,14 +195,12 @@ public final class ExportQueue {
 
     private func run() async {
         guard let renderer else {
-            failures += jobs.map { Failure(name: $0.url.lastPathComponent, reason: "Proof needs a Metal GPU to export.") }
-            finished += jobs.count
+            for job in jobs { fail(job.entry, reason: "Proof needs a Metal GPU to export.") }
             jobs = []
             return
         }
         if delivery == .photos, await !PhotoLibrary.requestAddAccess() {
-            failures += jobs.map { Failure(name: $0.url.lastPathComponent, reason: PhotoLibrary.deniedReason) }
-            finished += jobs.count
+            for job in jobs { fail(job.entry, reason: PhotoLibrary.deniedReason) }
             jobs = []
             return
         }
@@ -175,10 +209,10 @@ public final class ExportQueue {
             guard !jobs.isEmpty, !wasCancelled else { break }
             let job = jobs.removeFirst()
             current = job.url.lastPathComponent
+            entries[job.entry].state = .exporting
             // A photo in iCloud is downloaded first, one at a time, as the queue goes (decision 0050).
             if !CloudDownload.isDownloaded(job.url), await !CloudDownload.download(job.url) {
-                failures.append(Failure(name: job.url.lastPathComponent, reason: "It couldn't be downloaded from iCloud."))
-                finished += 1
+                fail(job.entry, reason: "It couldn't be downloaded from iCloud.")
                 continue
             }
             // iOS takes the GPU from an app in the background, which fails a render in flight;
@@ -194,20 +228,30 @@ public final class ExportQueue {
             case .success(let url) where delivery == .photos:
                 do {
                     try await PhotoLibrary.add(url)
-                    exported.append(url)
+                    succeed(job.entry, url)
                 } catch {
-                    failures.append(Failure(name: job.url.lastPathComponent,
-                                            reason: "It couldn't be added to Photos. \(error.localizedDescription)"))
+                    fail(job.entry, reason: "It couldn't be added to Photos. \(error.localizedDescription)")
                 }
-            case .success(let url): exported.append(url)
+            case .success(let url): succeed(job.entry, url)
             case .failure where pause.pauses != pausesBefore:
+                entries[job.entry].state = .waiting
                 jobs.insert(job, at: 0)
-                continue
             case .failure(let error):
-                failures.append(Failure(name: job.url.lastPathComponent, reason: Self.reason(for: error)))
+                fail(job.entry, reason: Self.reason(for: error))
             }
-            finished += 1
         }
+    }
+
+    private func succeed(_ entry: Int, _ url: URL) {
+        exported.append(url)
+        entries[entry].state = .exported
+        finished += 1
+    }
+
+    private func fail(_ entry: Int, reason: String) {
+        failures.append(Failure(name: entries[entry].name, reason: reason))
+        entries[entry].state = .failed(reason: reason)
+        finished += 1
     }
 
     private static func reason(for error: Error) -> String {
