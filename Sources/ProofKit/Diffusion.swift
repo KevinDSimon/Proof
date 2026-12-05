@@ -383,12 +383,15 @@ final class DiffusionCache {
     /// as if clipped at 1, so the lights the glow comes from lost most of it.
     private let spreadContext: CIContext
     private let device: MTLDevice
+    /// The most pixels this cache keeps: `largest` for the canvas, any size for export.
+    private let limit: CGFloat
     private var key: Key?
     private var kept: (photo: CIImage, spread: CIImage)?
 
     /// `context` is the one the canvas renders with; the spread is rendered on its command queue.
-    init(context: CIContext, commandQueue: MTLCommandQueue) {
+    init(context: CIContext, commandQueue: MTLCommandQueue, limit: CGFloat = DiffusionCache.largest) {
         self.context = context
+        self.limit = limit
         spreadContext = CIContext(mtlCommandQueue: commandQueue, options: [
             .workingColorSpace: Self.workingSpace,
             .workingFormat: CIFormat.RGBAf,
@@ -404,7 +407,7 @@ final class DiffusionCache {
         if key == self.key, let kept { return kept }
         clear()
         let extent = photo.extent
-        guard extent.origin == .zero, extent == extent.integral, extent.width * extent.height <= Self.largest,
+        guard extent.origin == .zero, extent == extent.integral, extent.width * extent.height <= limit,
               let rendered = render(photo, with: context), let made = making(rendered),
               let spread = render(made, with: spreadContext)
         else { return nil }

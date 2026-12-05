@@ -161,6 +161,26 @@ struct DiffusionTests {
         #expect(difference(exposed, LensDiffusion.apply(recipe.diffusion, to: right)) < 0.02)
     }
 
+    /// Export keeps the image under the filter and its spread at any size, so Core Image doesn't
+    /// work the RAW decode out again for each region of the spread's copies (#413).
+    @Test("The export's diffusion cache keeps a photo of any size; the canvas's stops at its limit")
+    func exportCacheHasNoLimit() throws {
+        let queue = try #require(MTLCreateSystemDefaultDevice()?.makeCommandQueue())
+        let context = CIContext(mtlCommandQueue: queue, options: [
+            .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, .workingFormat: CIFormat.RGBAh,
+        ])
+        let photo = Pixels.image(width: 200, height: 100) { x, _ in SIMD3(repeating: Float(x) / 200) }
+        var recipe = EditRecipe()
+        recipe.diffusion = DiffusionFilter(.proMist, strength: 0.25)
+        let key = DiffusionCache.Key(input: RAWRenderer.diffusionInput(recipe), scale: 1, extent: photo.extent)
+        let limited = DiffusionCache(context: context, commandQueue: queue, limit: 100 * 100)
+        #expect(limited.kept(for: key, of: photo, making: { $0 }) == nil)
+        let unlimited = DiffusionCache(context: context, commandQueue: queue, limit: .infinity)
+        let kept = try #require(unlimited.kept(for: key, of: photo, making: { $0 }))
+        #expect(kept.photo.extent == photo.extent && kept.spread.extent == photo.extent)
+        #expect(DiffusionCache(context: context, commandQueue: queue).kept(for: key, of: photo, making: { $0 }) != nil)
+    }
+
     @Test("Edits after the filter and its grade leave the image under it the same; edits before it don't")
     func diffusionInput() {
         var recipe = EditRecipe()
