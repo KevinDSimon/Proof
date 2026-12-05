@@ -80,14 +80,17 @@ public struct SpotLayout {
     }
 
     /// The edge of what a spot covers on the canvas, moved by `offset` points for its source.
-    func outline(of spot: Spot, moved offset: CGVector = .zero) -> Path {
+    /// A stroke being painted shows smoothed as it will be when it ends; a finished one only
+    /// leaves out points close together, which stroked at its width showed as spikes.
+    func outline(of spot: Spot, moved offset: CGVector = .zero, painting: Bool = false) -> Path {
         let radius = shownRadius(spot.radius)
         let points = shownPath(of: spot, moved: offset)
         guard spot.isStroke else {
             return Path(ellipseIn: CGRect(x: points[0].x - radius, y: points[0].y - radius, width: radius * 2, height: radius * 2))
         }
         var line = Path()
-        line.addLines(points)
+        line.addLines(painting ? Spot.smoothed(points, spacing: radius * 0.5)
+                               : Spot.smoothed(points, spacing: radius * 0.25, passes: 0))
         // Normalized, so where the stroke crosses itself only the outer edge shows.
         return line.strokedPath(StrokeStyle(lineWidth: radius * 2, lineCap: .round, lineJoin: .round)).normalized()
     }
@@ -241,7 +244,7 @@ public struct SpotMarks: View {
             for (index, spot) in spots.enumerated() {
                 let center = layout.shown(spot.center)
                 let radius = layout.shownRadius(spot.radius)
-                let circle = layout.outline(of: spot)
+                let circle = layout.outline(of: spot, painting: isPainting && index == selected)
                 if index == selected || hovered?.index == index {
                     chosen.addPath(circle)
                 } else {

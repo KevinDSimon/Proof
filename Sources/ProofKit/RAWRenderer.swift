@@ -268,8 +268,9 @@ public actor RAWRenderer {
         let photo = Self.photoSize(nativeSize: nativeSize, orientation: filter.orientation, crop: nil)
         guard photo.width > 0, photo.height > 0 else { throw RAWRendererError.renderFailed }
         let long = max(photo.width, photo.height)
-        let reach = radius * 5.4 * long
         let shape = path.count > 1 ? path : [center]
+        // Out to the farthest candidate's ring: 3.4 radii for a circle, 6 for a stroke.
+        let reach = radius * (shape.count > 1 ? 8 : 5.4) * long
         // The path's span in pixels of the photo; none for a circle.
         let minX = shape.map(\.x).min()!, maxX = shape.map(\.x).max()!
         let minY = shape.map(\.y).min()!, maxY = shape.map(\.y).max()!
@@ -1069,7 +1070,7 @@ public actor RAWRenderer {
         // crop's turns, so it stays with the photo as it is turned.
         let corrected = PerspectiveTransform.apply(recipe.transform, to: undistorted)
         // Then spot removal, on the whole photo so a spot can take from outside the crop.
-        let decoded = SpotRemoval.apply(recipe.spots, to: corrected)
+        let decoded = SpotRemoval.apply(recipe.spots, processVersion: recipe.processVersion, to: corrected)
         // Then the diffusion filter on the lens, then halation and bloom, light spreading from the
         // highlights as it reached the film, over the whole photo so light from outside the crop
         // still spreads into it. A film that forms its own halation replaces the Effects card's

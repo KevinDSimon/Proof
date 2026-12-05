@@ -1,7 +1,7 @@
 # 0047. Brush strokes for spot removal
 
 Date: 2026-11-20
-Status: Accepted. Extends 0039.
+Status: Accepted. Extends 0039; its source candidates, strokes and Heal amended by 0085.
 
 ## Context
 Issue #197. Spot removal (decision 0039) only placed circles, so a hair, a scratch or a wire took many overlapping circles. The issue asks for a painted stroke filled from a nearby area that can be moved like a circle's source, with Size and Feather working as they do for circles, and existing circle spots rendering exactly as before.
