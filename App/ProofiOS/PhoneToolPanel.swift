@@ -3,7 +3,8 @@ import ProofUI
 import SwiftUI
 
 /// The iPhone editor's tools (#475), laid out as Find My's sheet is: Looks, Light, Color and Finish
-/// in a tab bar, and the chosen tool's controls above it. It is part of the editor's layout rather
+/// in a tab bar, and the chosen tool's controls above it. On Looks, with a film, the tab bar's
+/// accessory holds the film's Character. It is part of the editor's layout rather
 /// than a presented sheet, so nothing modal sits over the photo, which stays whole above it. It has
 /// two heights, half the space and three quarters, and can be put away: a tap on the grabber steps
 /// from half to three quarters to hidden, and dragging moves between the heights or, from half,
@@ -35,6 +36,11 @@ struct PhoneToolPanel: View {
                                      openEyedropper: openEyedropper)
                 }
             }
+        }
+        // Film Character stays in reach above the tabs while the stocks scroll (#488): only on
+        // Looks, and only with a film whose texture it scales.
+        .tabViewBottomAccessory(isEnabled: tool == .looks && library.selectedEdit?.recipe.offersFilmCharacter == true) {
+            PhoneFilmCharacterAccessory(library: library)
         }
         // iOS draws the selected tab in the accent color, the highlight, which marks only
         // switches and selection (decision 0041).

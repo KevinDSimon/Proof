@@ -4,7 +4,8 @@ import SwiftUI
 /// One adjustment in the inspector: its name and value on one line, the slider below.
 /// The value can be typed. Up and Down arrows in it step by `step`, by `coarseStep` with Shift
 /// and by `fineStep` with Option. Double-clicking or double-tapping the name or the slider resets
-/// the adjustment.
+/// the adjustment. `isInline` puts the name, slider and value on one line, for a bar too short for
+/// two, such as the iPhone tab bar's accessory.
 public struct AdjustmentSlider: View {
     let title: String
     /// Read by VoiceOver in place of `title` when the title leans on a heading above it, such as
@@ -29,12 +30,13 @@ public struct AdjustmentSlider: View {
     let reset: () -> Void
     /// Called with `true` when a drag starts and `false` when it ends.
     var isAdjusting: (Bool) -> Void = { _ in }
+    var isInline = false
 
     public init(title: String, spokenTitle: String? = nil, value: Binding<Double>, range: ClosedRange<Double>,
                 fineStep: Double, step: Double, coarseStep: Double, fractionDigits: Int, showsSign: Bool = false,
                 unit: String = "", track: [Color] = [], position: ((Double) -> Double)? = nil,
                 valueAtPosition: ((Double) -> Double)? = nil, reset: @escaping () -> Void,
-                isAdjusting: @escaping (Bool) -> Void = { _ in }) {
+                isAdjusting: @escaping (Bool) -> Void = { _ in }, isInline: Bool = false) {
         self.title = title
         self.spokenTitle = spokenTitle
         self._value = value
@@ -50,6 +52,7 @@ public struct AdjustmentSlider: View {
         self.valueAtPosition = valueAtPosition
         self.reset = reset
         self.isAdjusting = isAdjusting
+        self.isInline = isInline
     }
 
     @Environment(\.doubleClickCheck) private var doubleClickCheck
@@ -62,78 +65,100 @@ public struct AdjustmentSlider: View {
     @ScaledMetric(relativeTo: .body) private var fieldWidth: CGFloat = 56
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title)
-                    .inspectorLabelStyle()
-                    .onTapGesture(count: 2, perform: reset)
-                    .help("Double-click to reset")
-                Spacer()
-                TextField(title, text: $text)
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .textFieldStyle(.plain)
-                    .frame(width: fieldWidth)
-                    .focused($isEditingText)
-                    .onSubmit(commitText)
-                    .onChange(of: isEditingText) { if !isEditingText { commitText() } }
-                    .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                        let amount = press.modifiers.contains(.shift) ? coarseStep
-                            : press.modifiers.contains(.option) ? fineStep : step
-                        set((Double(text) ?? value) + (press.key == .upArrow ? amount : -amount))
-                        return .handled
+        Group {
+            if isInline {
+                HStack(spacing: 12) {
+                    label
+                    slider
+                    field
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        label
+                        Spacer()
+                        field
                     }
-                    .help("Up and Down arrows step by \(formatted(step)). Shift steps by \(formatted(coarseStep)), Option by \(formatted(fineStep)).")
-                    // Apart from the slider's own name, which VoiceOver reads next.
-                    .accessibilityLabel("\(spokenTitle ?? title) value")
-            }
-            Slider(value: Binding(get: { position?(value) ?? normalized(value) },
-                                  set: { set(valueAtPosition?($0) ?? denormalized($0)) }),
-                   in: 0...1) {
-                Text(spokenTitle ?? title)
-            } onEditingChanged: { editing in
-                isAdjusting(editing)
-                // The slider tracks the mouse itself, so a tap gesture on it never fires. A
-                // double-click shows up as the click count of the press that starts the drag.
-                // The reset waits until after the release, because the slider sends its own
-                // position once more as the mouse comes up and would undo it.
-                // On touch, a double-tap on the thumb is two presses that don't move it.
-                if editing {
-                    valueAtPress = value
-                    if let isDoubleClick = doubleClickCheck.isDoubleClick {
-                        resetsOnRelease = isDoubleClick()
-                    } else {
-                        doublePress.interval = doubleClickCheck.interval
-                        resetsOnRelease = doublePress.press(true)
-                    }
-                } else if resetsOnRelease {
-                    resetsOnRelease = false
-                    Task { @MainActor in reset() }
-                } else if value != valueAtPress {
-                    doublePress.cancel()
+                    slider
                 }
             }
-                .labelsHidden()
-                .tint(track.isEmpty ? .sliderFill : .clear)
-                .background(alignment: .center) { trackBackground }
-                // One element in place of the system slider's, so a swipe up or down moves it by
-                // a step that suits the adjustment rather than a tenth of the slider (#237).
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(spokenTitle ?? title)
-                .accessibilityValue("\(formatted(value)) \(unit)")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: swipe(up: true)
-                    case .decrement: swipe(up: false)
-                    @unknown default: break
-                    }
-                }
-                .accessibilityAction(named: "Reset", reset)
         }
         .contextMenu { Button("Reset \(spokenTitle ?? title)", action: reset) }
         .onAppear { text = formatted(value) }
         .onChange(of: value) { if !isEditingText || text != formatted(value) { text = formatted(value) } }
+    }
+
+    private var label: some View {
+        Text(title)
+            .inspectorLabelStyle()
+            .onTapGesture(count: 2, perform: reset)
+            .help("Double-click to reset")
+    }
+
+    private var field: some View {
+        TextField(title, text: $text)
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .textFieldStyle(.plain)
+            .frame(width: fieldWidth)
+            .focused($isEditingText)
+            .onSubmit(commitText)
+            .onChange(of: isEditingText) { if !isEditingText { commitText() } }
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                let amount = press.modifiers.contains(.shift) ? coarseStep
+                    : press.modifiers.contains(.option) ? fineStep : step
+                set((Double(text) ?? value) + (press.key == .upArrow ? amount : -amount))
+                return .handled
+            }
+            .help("Up and Down arrows step by \(formatted(step)). Shift steps by \(formatted(coarseStep)), Option by \(formatted(fineStep)).")
+            // Apart from the slider's own name, which VoiceOver reads next.
+            .accessibilityLabel("\(spokenTitle ?? title) value")
+    }
+
+    private var slider: some View {
+        Slider(value: Binding(get: { position?(value) ?? normalized(value) },
+                              set: { set(valueAtPosition?($0) ?? denormalized($0)) }),
+               in: 0...1) {
+            Text(spokenTitle ?? title)
+        } onEditingChanged: { editing in
+            isAdjusting(editing)
+            // The slider tracks the mouse itself, so a tap gesture on it never fires. A
+            // double-click shows up as the click count of the press that starts the drag.
+            // The reset waits until after the release, because the slider sends its own
+            // position once more as the mouse comes up and would undo it.
+            // On touch, a double-tap on the thumb is two presses that don't move it.
+            if editing {
+                valueAtPress = value
+                if let isDoubleClick = doubleClickCheck.isDoubleClick {
+                    resetsOnRelease = isDoubleClick()
+                } else {
+                    doublePress.interval = doubleClickCheck.interval
+                    resetsOnRelease = doublePress.press(true)
+                }
+            } else if resetsOnRelease {
+                resetsOnRelease = false
+                Task { @MainActor in reset() }
+            } else if value != valueAtPress {
+                doublePress.cancel()
+            }
+        }
+            .labelsHidden()
+            .tint(track.isEmpty ? .sliderFill : .clear)
+            .background(alignment: .center) { trackBackground }
+            // One element in place of the system slider's, so a swipe up or down moves it by
+            // a step that suits the adjustment rather than a tenth of the slider (#237).
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenTitle ?? title)
+            .accessibilityValue("\(formatted(value)) \(unit)")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: swipe(up: true)
+                case .decrement: swipe(up: false)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Reset", reset)
     }
 
     /// Colors the slider's groove to show what the adjustment does. The slider's own fill is

@@ -5,7 +5,8 @@ import SwiftUI
 /// The Looks sheet, where editing on iPhone starts (decision 0067, #454), as the Mac's Looks card:
 /// the stocks as previews of the photo. A black-and-white stock's color filters are in the Color
 /// sheet (decision 0079). LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
-/// Remove and Strength above the stocks. Exposure is under Light, Temperature under Color and the
+/// Remove and Strength above the stocks. The film's Character is in the tab bar's accessory
+/// (`PhoneFilmCharacterAccessory`), so it stays in reach as the stocks scroll. Exposure is under Light, Temperature under Color and the
 /// film's grain under Finish, each in one place as on the Mac.
 struct PhoneLookControls: View {
     let library: Library
@@ -67,5 +68,41 @@ private struct PhoneFilmStrip: View {
         guard let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL,
               let recipe = library.selectedEdit?.recipe else { return nil }
         return FilmPreviewTarget(url: url, recipe: recipe, isDownloading: library.downloadingPhotos.contains(photo))
+    }
+}
+
+/// The film's Character in the tab bar's accessory on the Looks tab (#488). When the tab bar
+/// shrinks as the stocks scroll and the accessory sits inline beside it, there is no room for a
+/// slider, so it shows the value, "Character 70%", as a button that opens the slider in a popover
+/// above it, as Music's inline player opens the player. The slider returns as the bar grows back.
+struct PhoneFilmCharacterAccessory: View {
+    let library: Library
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @State private var showsSlider = false
+
+    var body: some View {
+        if placement == .inline {
+            let percent = Int((library.selectedEdit?.recipe.film?.renderedCharacter ?? 100).rounded())
+            Button { showsSlider = true } label: {
+                Text("Character \(percent)%")
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Film Character")
+            .accessibilityValue("\(percent) percent")
+            .accessibilityHint("Shows the slider")
+            .popover(isPresented: $showsSlider, arrowEdge: .bottom) {
+                FilmCharacterSlider(library: library)
+                    .frame(width: 280)
+                    .padding()
+                    // A popover, not a sheet, so the photo stays in view while it changes.
+                    .presentationCompactAdaptation(.popover)
+            }
+        } else {
+            FilmCharacterSlider(library: library, isInline: true)
+                .padding(.horizontal, 16)
+        }
     }
 }
