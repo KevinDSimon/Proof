@@ -823,7 +823,7 @@ public actor RAWRenderer {
         let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
         guard var image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: CameraDetail(of: filter),
                                      cameraLens: CameraLens(of: filter), lut: lut, diffusionCache: exportDiffusionCache,
-                                     baker: MapBaker(context: exportContext, device: device))
+                                     baker: exportMemoryTarget == nil ? MapBaker(context: exportContext, device: device) : nil)
         else { throw RAWRendererError.renderFailed }
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
         // The decoder's scale lands within a pixel or so of the size asked for; the last step makes it exact.
