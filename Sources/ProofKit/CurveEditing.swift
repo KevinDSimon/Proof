@@ -7,6 +7,13 @@ public enum CurveEditing {
     /// The closest two points can be, as a fraction of the graph's width.
     public static let minimumGap = 0.01
 
+    /// Whether a press away from every point adds one (#493). A click or tap that ends where it
+    /// started does, and so does a drag that starts on the curve, which then moves the new point.
+    /// A drag that starts elsewhere doesn't, nor does a press a scroll takes over, which never ends.
+    public static func pressAddsPoint(startsOnCurve: Bool, moved: Bool, ended: Bool) -> Bool {
+        moved ? startsOnCurve : ended
+    }
+
     /// `points` with a point added on the curve at `input`, so the curve doesn't change until the
     /// point is moved, and where it went; `nil` when the curve has all its points, or `input` is
     /// at an end or too close to a point.

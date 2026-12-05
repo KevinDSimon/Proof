@@ -132,6 +132,7 @@ private struct PhoneToolContent: View {
     /// The color range Selective Color shows.
     @Binding var range: ColorRange
     let openEyedropper: () -> Void
+    @State private var curveHoldsScroll = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -161,6 +162,8 @@ private struct PhoneToolContent: View {
                 .padding(.bottom, GroupedStyle.sheetMargin)
                 .disabled(library.selectedEdit == nil)
             }
+            .scrollDisabled(curveHoldsScroll)
+            .onPreferenceChange(CurveHoldsScrollKey.self) { curveHoldsScroll = $0 }
             // A bar laid out as an inline navigation bar. A NavigationStack can't give it: one
             // inside the editor's own stack stops the app when the editor opens. The bar keeps its
             // height clear at the top of the scroll view, and the controls fade under it.
