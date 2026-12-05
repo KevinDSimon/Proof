@@ -247,6 +247,78 @@ struct SpotRemovalTests {
         #expect(abs(moved.dx) < abs(moved.dy))
     }
 
+    @Test("A stroke's chosen source never covers the stroke, even on an even gray where nothing else rules it out")
+    func strokeSourceClearOfItself() throws {
+        let width = 200, height = 200
+        let grid = [Float](repeating: 0.3, count: width * height)
+        let region = CGRect(x: 0, y: 0, width: 1, height: 1)
+        // A short, wide stroke, as over a blimp in a night sky: moved along its length or
+        // diagonally at 2.4 radii it would cover half of itself.
+        let path = [CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.6, y: 0.5)]
+        let radius = 0.05
+        let offset = try #require(SpotRemoval.bestOffset(path: path, radius: radius, aspect: 1, luminance: grid,
+                                                         width: width, height: height, region: region))
+        let moved = SpotRemoval.resampled(path, spacing: 0.5, rx: radius, ry: radius)
+            .map { CGPoint(x: $0.x + offset.dx, y: $0.y + offset.dy) }
+        // Every point of the moved path at least two radii, and a fifth, from the stroke's line.
+        for point in moved {
+            let along = min(max(point.x, 0.4), 0.6)
+            #expect(hypot(point.x - along, point.y - 0.5) >= radius * 2.2 - 1e-9)
+        }
+    }
+
+    @Test("Smoothing a painted line takes out the hand's shake and keeps where it starts and ends")
+    func smoothsPaintedLine() {
+        // Every 2 points along a line 200 points long, shaking 3 points up and down.
+        let shaky = (0...100).map { CGPoint(x: Double($0) * 2, y: $0 % 2 == 0 ? 3 : -3) }
+        let smooth = Spot.smoothed(shaky, spacing: 20)
+        #expect(smooth.first == shaky.first && smooth.last == shaky.last)
+        #expect(smooth.count < 15)
+        // Away from the ends, the shake is mostly gone.
+        #expect(smooth.dropFirst().dropLast().allSatisfy { abs($0.y) < 2 })
+        // A stroke keeps its first point as its position.
+        var spot = Spot(x: 0.1, y: 0.5, sourceX: 0.1, sourceY: 0.5, radius: 0.05,
+                        path: shaky.map { CGPoint(x: 0.1 + $0.x / 600, y: 0.5 + $0.y / 400) })
+        spot = spot.smoothedStroke(photoSize: size)
+        #expect(spot.isStroke && spot.path.first == CGPoint(x: 0.1, y: 0.5 + 3.0 / 400))
+        #expect(spot.path.count < shaky.count)
+    }
+
+    @Test("From process version 9 Heal matches to the band at the spot's edge, not a glow farther out; version 8 renders as it did")
+    func healsFromEdge() throws {
+        // A bright glow from 25 to 45 pixels around the dust, well beyond its 12-pixel radius,
+        // and none around the source.
+        let image = [disc(45, 0.6), disc(25, 0.2), disc(6, 0.05)].reduce(gray(0.2)) { $1.composited(over: $0) }
+        let spot = Spot(x: 0.5, y: 0.5, sourceX: 0.8, sourceY: 0.5, radius: 0.02)
+        let edge = try value(SpotRemoval.apply([spot], processVersion: 9, to: image), at: center)
+        let before = try value(SpotRemoval.apply([spot], processVersion: 8, to: image), at: center)
+        #expect(abs(edge - 0.2) < 0.01)
+        #expect(before > 0.24)
+        // Strokes too.
+        let stroke = Spot(x: 0.49, y: 0.5, sourceX: 0.79, sourceY: 0.5, radius: 0.02,
+                          path: [CGPoint(x: 0.49, y: 0.5), CGPoint(x: 0.51, y: 0.5)])
+        #expect(abs(try value(SpotRemoval.apply([stroke], processVersion: 9, to: image), at: center) - 0.2) < 0.01)
+        #expect(try value(SpotRemoval.apply([stroke], processVersion: 8, to: image), at: center) > 0.24)
+    }
+
+    @Test("An edit's first spot moves it from process version 8 to 9, and nothing else changes its version")
+    func firstSpotUpgrades() {
+        let spot = Spot(x: 0.5, y: 0.5, sourceX: 0.6, sourceY: 0.5)
+        var recipe = EditRecipe()
+        recipe.processVersion = 8
+        recipe.addSpot(spot)
+        #expect(recipe.processVersion == 9 && recipe.spots == [spot])
+        var withSpots = EditRecipe()
+        withSpots.processVersion = 8
+        withSpots.spots = [spot]
+        withSpots.addSpot(spot)
+        #expect(withSpots.processVersion == 8 && withSpots.spots.count == 2)
+        var older = EditRecipe()
+        older.processVersion = 7
+        older.addSpot(spot)
+        #expect(older.processVersion == 7)
+    }
+
     @Test("A stroke is sampled evenly along its length, however its points were spaced")
     func resamplesPath() {
         let points = SpotRemoval.resampled([CGPoint(x: 0, y: 0), CGPoint(x: 0.1, y: 0), CGPoint(x: 0.1001, y: 0)],
@@ -275,6 +347,15 @@ struct SpotRemovalTests {
             "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0),
         ])!.outputImage!
         return disc.composited(over: gray(background)).cropped(to: CGRect(origin: .zero, size: size))
+    }
+
+    /// A disc of `radius` pixels at the center, of `value`, clear around it.
+    private func disc(_ radius: CGFloat, _ value: CGFloat) -> CIImage {
+        CIFilter(name: "CIRadialGradient", parameters: [
+            "inputCenter": CIVector(x: 300, y: 200), "inputRadius0": radius - 0.5, "inputRadius1": radius,
+            "inputColor0": CIColor(red: value, green: value, blue: value, colorSpace: linear)!,
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0),
+        ])!.outputImage!.cropped(to: CGRect(origin: .zero, size: size))
     }
 
     /// An even gray with a dark horizontal line `thickness` pixels thick from x 200 to 400 across the middle.

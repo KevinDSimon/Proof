@@ -40,6 +40,9 @@ struct ReferenceRenderTests {
         ("perspective", perspective, nil),
         ("spots", spots, nil),
         ("spot-stroke", spotStroke, nil),
+        // Healed to everything around each spot, as before process version 9 (#494).
+        ("spots-version-8", { var recipe = spots; recipe.processVersion = 8; return recipe }(), nil),
+        ("spot-stroke-version-8", { var recipe = spotStroke; recipe.processVersion = 8; return recipe }(), nil),
         ("mask-linear", maskLinear, nil),
         ("mask-radial", maskRadial, nil),
         ("mask-brush", maskBrush, nil),

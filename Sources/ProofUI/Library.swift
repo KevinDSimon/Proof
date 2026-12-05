@@ -1437,7 +1437,7 @@ public final class Library {
         var spot = nextSpot
         spot.center = center
         spot.source = Self.besideSpot(center: center, radius: spot.radius, photoSize: size)
-        changeEdit { $0.spots.append(spot) }
+        changeEdit { $0.addSpot(spot) }
         guard let index = selectedEdit?.recipe.spots.indices.last, let recipe = selectedEdit?.recipe else { return }
         selectedSpot = index
         // Held until the source is in, so adding a spot is one step.
@@ -1474,7 +1474,7 @@ public final class Library {
         spot.points = [point.x, point.y]
         // Painting, and choosing the source after it, is one undo step.
         isAdjusting = true
-        changeEdit { $0.spots.append(spot) }
+        changeEdit { $0.addSpot(spot) }
         selectedSpot = selectedEdit?.recipe.spots.indices.last
     }
 
@@ -1495,7 +1495,7 @@ public final class Library {
         guard let photo = browse.selectedPhoto, let url = selectedPhotoURL, let size = selectedEdit?.size,
               let index = selectedSpot, let recipe = selectedEdit?.recipe, recipe.spots.indices.contains(index)
         else { return }
-        var spot = recipe.spots[index]
+        var spot = recipe.spots[index].smoothedStroke(photoSize: size)
         if !spot.isStroke { spot.points = [] }
         spot.source = Self.besideStroke(spot, photoSize: size)
         changeEdit { $0.spots[index] = spot }

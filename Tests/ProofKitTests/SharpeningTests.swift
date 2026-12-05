@@ -61,7 +61,7 @@ struct SharpeningTests {
             let resaved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(recipe)) as? [String: Any]
             #expect(resaved?["processVersion"] as? Int == 7)
         }
-        #expect(EditRecipe().processVersion == 8 && EditRecipe().sharpensItself)
+        #expect(EditRecipe().processVersion >= 8 && EditRecipe().sharpensItself)
         // Choosing a film for an edit without one brings it to the current version.
         var old = try JSONDecoder().decode(EditRecipe.self, from: Data(#"{"formatVersion": 3, "processVersion": 7}"#.utf8))
         old.chooseFilm(.kodakPortra400)

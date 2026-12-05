@@ -120,9 +120,61 @@ public struct Spot: Codable, Equatable, Sendable {
         points += [point.x, point.y]
     }
 
+    /// `path` without the small shakes of a hand painting it (#494), in any units alike on both
+    /// axes: the points are taken in runs that reach `spacing` from the last point kept, and each
+    /// run is kept as its average, so a shake averages out rather than some of its peaks staying.
+    /// Then each point but the ends moves halfway to the middle of its neighbors, `passes` times.
+    /// Stroked at a spot's width, a shaky line's tight turns showed as spikes on its outline.
+    public static func smoothed(_ path: [CGPoint], spacing: Double, passes: Int = 2) -> [CGPoint] {
+        guard let first = path.first, let last = path.last, path.count > 2 else { return path }
+        var kept = [first]
+        var run: [CGPoint] = []
+        for point in path.dropFirst().dropLast() {
+            run.append(point)
+            guard hypot(point.x - kept.last!.x, point.y - kept.last!.y) >= spacing else { continue }
+            kept.append(CGPoint(x: run.map(\.x).reduce(0, +) / Double(run.count),
+                                y: run.map(\.y).reduce(0, +) / Double(run.count)))
+            run = []
+        }
+        // The end stays where the stroke ended, in place of a point kept just before it.
+        if kept.count > 1, hypot(last.x - kept.last!.x, last.y - kept.last!.y) < spacing { kept.removeLast() }
+        kept.append(last)
+        guard kept.count > 2 else { return kept }
+        for _ in 0..<passes {
+            var next = kept
+            for i in 1..<(kept.count - 1) {
+                next[i] = CGPoint(x: (kept[i - 1].x + 2 * kept[i].x + kept[i + 1].x) / 4,
+                                  y: (kept[i - 1].y + 2 * kept[i].y + kept[i + 1].y) / 4)
+            }
+            kept = next
+        }
+        return kept
+    }
+
+    /// This stroke with its path smoothed as `smoothed` does, with points half a radius apart,
+    /// measured in the photo's pixels so both axes are alike. It starts where it did.
+    public func smoothedStroke(photoSize: CGSize) -> Spot {
+        guard isStroke, photoSize.width > 0, photoSize.height > 0 else { return self }
+        let width = photoSize.width, height = photoSize.height
+        let pixels = path.map { CGPoint(x: $0.x * width, y: $0.y * height) }
+        var spot = self
+        spot.points = Self.smoothed(pixels, spacing: radius * max(width, height) * 0.5)
+            .flatMap { [$0.x / width, $0.y / height] }
+        return spot
+    }
+
     public var source: CGPoint {
         get { CGPoint(x: sourceX, y: sourceY) }
         set { sourceX = newValue.x; sourceY = newValue.y }
+    }
+}
+
+extension EditRecipe {
+    /// Adds `spot` at the end. An edit at process version 8 with no spots moves to 9, which
+    /// differs from 8 only in how spots heal, so its first spot heals from the edge (#494).
+    public mutating func addSpot(_ spot: Spot) {
+        if spots.isEmpty, processVersion == 8 { processVersion = 9 }
+        spots.append(spot)
     }
 }
 
@@ -156,13 +208,22 @@ public enum SpotReach: Sendable {
 enum SpotRemoval {
     /// Applies `spots` to `image`, the whole photo after perspective. Values outside their ranges,
     /// which only a hand-edited sidecar can hold, are clamped.
-    static func apply(_ spots: [Spot], to image: CIImage) -> CIImage {
+    /// From process version 9, Heal matches to a thin band just beyond each spot's edge
+    /// (`healsFromEdge`); before it, to everything around the spot out to a few radii.
+    static func apply(_ spots: [Spot], processVersion: Int = EditRecipe.currentProcessVersion,
+                      to image: CIImage) -> CIImage {
         let extent = image.extent
         guard !spots.isEmpty, extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return image }
-        return spots.reduce(image) { apply($1, to: $0, extent: extent) }
+        let fromEdge = EditRecipe.healsFromEdge(processVersion)
+        return spots.reduce(image) { apply($1, to: $0, extent: extent, fromEdge: fromEdge) }
     }
 
-    private static func apply(_ spot: Spot, to image: CIImage, extent: CGRect) -> CIImage {
+    /// How wide the band beyond a spot's edge is that Heal matches to from process version 9, in
+    /// pixels: a quarter of the radius, at least two pixels. Narrow, so a glow around what is
+    /// removed, or a change in the light farther off, doesn't brighten or darken the fill.
+    static func edgeBand(radius: Double) -> Double { max(radius * 0.25, 2) }
+
+    private static func apply(_ spot: Spot, to image: CIImage, extent: CGRect, fromEdge: Bool) -> CIImage {
         let opacity = clamped(spot.opacity, to: Spot.opacityRange) / 100
         guard opacity > 0 else { return image }
         let radius = max(clamped(spot.radius, to: Spot.radiusRange) * max(extent.width, extent.height), 0.5)
@@ -176,12 +237,13 @@ enum SpotRemoval {
             // A stroke whose source is still on it, as while it is painted, changes nothing.
             guard center != source else { return image }
             let path = spot.path.map { placed($0.x, $0.y) }
-            guard let stroke = StrokeRaster.images(of: path, radius: radius, feather: feather, extent: extent)
+            guard let stroke = StrokeRaster.images(of: path, radius: radius, feather: feather,
+                                                   band: fromEdge ? edgeBand(radius: radius) : nil, extent: extent)
             else { return image }
             // A whole-pixel ring, as a circle's, so the stroke's own pixels don't count.
             let reach = radius * 4
             return fill(image, center: center, source: source, mode: spot.mode, radius: radius,
-                        outside: stroke.outside, area: stroke.bounds.insetBy(dx: -reach, dy: -reach),
+                        fromEdge: fromEdge, outside: stroke.outside, area: stroke.bounds.insetBy(dx: -reach, dy: -reach),
                         mask: stroke.mask.applyingFilter("CIColorMatrix", parameters: [
                             "inputRVector": CIVector(x: opacity, y: 0, z: 0, w: 0),
                             "inputGVector": CIVector(x: 0, y: opacity, z: 0, w: 0),
@@ -197,7 +259,19 @@ enum SpotRemoval {
         ring.radius1 = Float(radius + 1)
         ring.color0 = gray(0)
         ring.color1 = gray(1)
-        guard let weight = ring.outputImage else { return image }
+        guard var weight = ring.outputImage else { return image }
+        if fromEdge {
+            // Fades out a pixel beyond the band, as it fades in at the edge.
+            let band = edgeBand(radius: radius)
+            let beyond = CIFilter.radialGradient()
+            beyond.center = center
+            beyond.radius0 = Float(radius + 1 + band)
+            beyond.radius1 = Float(radius + 2 + band)
+            beyond.color0 = gray(1)
+            beyond.color1 = gray(0)
+            guard let fade = beyond.outputImage else { return image }
+            weight = weight.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: fade])
+        }
         let reach = radius * 4
         let area = CGRect(x: center.x - reach, y: center.y - reach, width: reach * 2, height: reach * 2)
         let edge = max(radius * feather, 1)
@@ -209,7 +283,7 @@ enum SpotRemoval {
         mask.color1 = gray(0)
         guard let maskImage = mask.outputImage else { return image }
         let circle = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        return fill(image, center: center, source: source, mode: spot.mode, radius: radius, outside: weight,
+        return fill(image, center: center, source: source, mode: spot.mode, radius: radius, fromEdge: fromEdge, outside: weight,
                     area: area, mask: maskImage, bounds: circle, extent: extent)
     }
 
@@ -217,7 +291,7 @@ enum SpotRemoval {
     /// within `bounds`. `outside` weighs the pixels around the spot that Heal matches to, and is
     /// 0 on the spot itself; `area` holds the spot and enough of its surroundings to blur.
     private static func fill(_ image: CIImage, center: CGPoint, source: CGPoint, mode: Spot.Mode, radius: Double,
-                             outside weight: CIImage, area: CGRect, mask: CIImage, bounds: CGRect,
+                             fromEdge: Bool, outside weight: CIImage, area: CGRect, mask: CIImage, bounds: CGRect,
                              extent: CGRect) -> CIImage {
         let clampedImage = image.clampedToExtent()
         // The source moved onto the spot.
@@ -231,7 +305,10 @@ enum SpotRemoval {
                     .cropped(to: area).clampedToExtent()
                     .applyingGaussianBlur(sigma: radius)
             }
-            patch = kernel.apply(extent: area, arguments: [patch, surroundings(clampedImage), surroundings(patch)]) ?? patch
+            // The thin band blurs to a small share of each value in the middle of a large spot,
+            // so a night sky's dark values would sit near the floor before process version 9's.
+            let floor: Float = fromEdge ? 1e-6 : 1e-4
+            patch = kernel.apply(extent: area, arguments: [patch, surroundings(clampedImage), surroundings(patch), floor]) ?? patch
         }
         return patch.cropped(to: bounds)
             .applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: image, kCIInputMaskImageKey: mask])
@@ -269,9 +346,10 @@ enum SpotRemoval {
     /// How far to move a spot covering everything within `radius` of `path` to take it from the
     /// nearby area that fits best, as `bestSource` chooses for a circle, which is a path of one
     /// point. For a stroke the surroundings are sampled around the whole path, leaving out any
-    /// sample on the stroke itself, and the candidates are the stroke moved two and a half to
-    /// three and a half radii in 16 directions; moved along its own length it covers itself, so
-    /// its roughness rules that out.
+    /// sample on the stroke itself, and the candidates are the stroke moved 2.4 to 6 radii in 16
+    /// directions. A candidate that would cover any of the stroke, or come within a fifth of a
+    /// radius of it, is left out (#494): its roughness alone didn't rule that out on a smooth
+    /// subject, such as a night sky, so part of what was removed was copied back over it.
     static func bestOffset(path: [CGPoint], radius: Double, mode: Spot.Mode = .heal, aspect: Double, luminance: [Float],
                            width: Int, height: Int, region: CGRect) -> CGVector? {
         guard !path.isEmpty, width > 0, height > 0, luminance.count == width * height,
@@ -324,12 +402,28 @@ enum SpotRemoval {
         let minX = path.map(\.x).min()!, maxX = path.map(\.x).max()!
         let minY = path.map(\.y).min()!, maxY = path.map(\.y).max()!
 
+        // In radii, from a point to the stroke's path.
+        func distanceToStroke(_ p: CGPoint) -> Double {
+            guard centers.count > 1 else { return hypot((p.x - centers[0].x) / rx, (p.y - centers[0].y) / ry) }
+            return zip(centers, centers.dropFirst()).map { a, b in
+                let ax = (p.x - a.x) / rx, ay = (p.y - a.y) / ry
+                let dx = (b.x - a.x) / rx, dy = (b.y - a.y) / ry
+                let lengthSquared = dx * dx + dy * dy
+                let t = lengthSquared > 0 ? min(max((ax * dx + ay * dy) / lengthSquared, 0), 1) : 0
+                return hypot(ax - t * dx, ay - t * dy)
+            }.min() ?? .infinity
+        }
+        // A circle at 2.4 radii is always clear of itself, so it keeps the two nearer distances.
+        let distances = centers.count > 1 ? [2.4, 3.4, 4.6, 6] : [2.4, 3.4]
         var best: (offset: CGVector, score: Float)?
-        for distance in [2.4, 3.4] {
+        for distance in distances {
             for a in (0..<16).map({ Double($0) / 16 * 2 * .pi }) {
                 let offset = CGVector(dx: cos(a) * rx * distance, dy: sin(a) * ry * distance)
-                // The whole spot on the photo.
-                guard minX + offset.dx - rx >= 0, maxX + offset.dx + rx <= 1,
+                // Clear of the stroke, and the whole spot on the photo.
+                guard centers.count == 1 || !centers.contains(where: {
+                          distanceToStroke(CGPoint(x: $0.x + offset.dx, y: $0.y + offset.dy)) < 2.2
+                      }),
+                      minX + offset.dx - rx >= 0, maxX + offset.dx + rx <= 1,
                       minY + offset.dy - ry >= 0, maxY + offset.dy + ry <= 1,
                       let ring = values(ringPoints, moved: offset),
                       let inside = values(insidePoints, moved: offset)
@@ -382,15 +476,16 @@ enum SpotRemoval {
 
     /// Scales the moved source by how much brighter, per channel, the spot's surroundings are
     /// than the source's. A ratio rather than a difference, since light in linear values scales,
-    /// and dust takes away a share of it. Limited so a black source can't blow up.
+    /// and dust takes away a share of it. Limited so a black source can't blow up;
+    /// `floor` keeps one from dividing by 0.
     private static let source = """
     #include <CoreImage/CoreImage.h>
     using namespace metal;
 
     extern "C" {
     namespace coreimage {
-        [[stitchable]] float4 proofHeal(sample_t patch, sample_t around, sample_t aroundSource) {
-            float3 gain = clamp((max(around.rgb, 0.0) + 1e-4) / (max(aroundSource.rgb, 0.0) + 1e-4), 0.0, 16.0);
+        [[stitchable]] float4 proofHeal(sample_t patch, sample_t around, sample_t aroundSource, float floor) {
+            float3 gain = clamp((max(around.rgb, 0.0) + floor) / (max(aroundSource.rgb, 0.0) + floor), 0.0, 16.0);
             return float4(patch.rgb * gain, patch.a);
         }
     }
@@ -410,7 +505,8 @@ enum StrokeRaster {
     struct Images {
         /// Fades from 1 within the stroke to 0 at its edge, as a circle spot's mask does.
         var mask: CIImage
-        /// 0 on the stroke and 1 a pixel beyond its edge, for the surroundings Heal matches to.
+        /// 0 on the stroke and 1 a pixel beyond its edge, for the surroundings Heal matches to;
+        /// with a band, 0 again a pixel beyond it.
         var outside: CIImage
         /// The part of the photo the stroke and its edge cover.
         var bounds: CGRect
@@ -420,6 +516,7 @@ enum StrokeRaster {
         var path: [Double]
         var radius: Double
         var feather: Double
+        var band: Double?
         var extent: [Double]
     }
 
@@ -432,16 +529,19 @@ enum StrokeRaster {
 
     private static let cache = OSAllocatedUnfairLock(initialState: [Entry]())
 
-    /// `path` and `radius` are in the image's pixels, in Core Image's coordinates; `feather` is
-    /// from 0 to 1. `nil` for a stroke wholly off the image.
-    static func images(of path: [CGPoint], radius: Double, feather: Double, extent: CGRect) -> Images? {
-        let key = Key(path: path.flatMap { [$0.x, $0.y] }, radius: radius, feather: feather,
+    /// `path`, `radius` and `band` are in the image's pixels, in Core Image's coordinates;
+    /// `feather` is from 0 to 1. `band` limits the outside to that width beyond the edge, `nil`
+    /// for everything beyond it. `nil` for a stroke wholly off the image.
+    static func images(of path: [CGPoint], radius: Double, feather: Double, band: Double? = nil,
+                       extent: CGRect) -> Images? {
+        let key = Key(path: path.flatMap { [$0.x, $0.y] }, radius: radius, feather: feather, band: band,
                       extent: [extent.minX, extent.minY, extent.width, extent.height])
         let entry: Entry
         if let hit = cache.withLock({ $0.first { $0.key == key } }) {
             entry = hit
         } else {
-            guard let drawn = draw(path, radius: radius, feather: feather, extent: extent, key: key) else { return nil }
+            guard let drawn = draw(path, radius: radius, feather: feather, band: band, extent: extent, key: key)
+            else { return nil }
             entry = drawn
             cache.withLock { entries in
                 entries.insert(entry, at: 0)
@@ -453,15 +553,17 @@ enum StrokeRaster {
                 .transformed(by: CGAffineTransform(scaleX: entry.bounds.width / CGFloat(image.width),
                                                    y: entry.bounds.height / CGFloat(image.height))
                     .concatenating(CGAffineTransform(translationX: entry.bounds.minX, y: entry.bounds.minY)))
-                // Beyond the bounds the mask is 0 and everything is outside the stroke.
+                // Beyond the bounds the mask is 0, and the outside is as at the bounds' edge.
                 .clampedToExtent()
         }
         return Images(mask: placed(entry.mask), outside: placed(entry.outside), bounds: entry.bounds)
     }
 
-    private static func draw(_ path: [CGPoint], radius: Double, feather: Double, extent: CGRect, key: Key) -> Entry? {
-        // A pixel beyond the edge, so the outside weight reaches 1 within the bounds.
-        let margin = radius + 2
+    private static func draw(_ path: [CGPoint], radius: Double, feather: Double, band: Double?, extent: CGRect,
+                             key: Key) -> Entry? {
+        // A pixel beyond the edge, so the outside weight reaches 1 within the bounds, and with a
+        // band a pixel beyond it, so it is back to 0 there.
+        let margin = radius + 2 + (band.map { $0 + 1 } ?? 0)
         guard let minX = path.map(\.x).min(), let maxX = path.map(\.x).max(),
               let minY = path.map(\.y).min(), let maxY = path.map(\.y).max() else { return nil }
         let wanted = CGRect(x: minX - margin, y: minY - margin, width: maxX - minX + margin * 2,
@@ -478,7 +580,9 @@ enum StrokeRaster {
         // As a circle spot's: full within the radius less the feather, at least a pixel of fade.
         let edge = max(radius * feather, 1) * scale
         let pixel = scale
-        let reach = r + pixel
+        // Where the band fades out, in raster pixels.
+        let bandEnd = band.map { r + pixel + $0 * scale }
+        let reach = (bandEnd ?? r) + pixel
         var distance = [Double](repeating: .infinity, count: width * height)
         let segments = points.count == 1 ? [(points[0], points[0])] : Array(zip(points, points.dropFirst()))
         for (a, b) in segments {
@@ -502,11 +606,12 @@ enum StrokeRaster {
             }
         }
         var mask = [UInt8](repeating: 0, count: width * height)
-        var outside = [UInt8](repeating: 255, count: width * height)
+        var outside = [UInt8](repeating: bandEnd == nil ? 255 : 0, count: width * height)
         for i in distance.indices where distance[i] < reach {
             let d = distance[i]
             mask[i] = byte((r - d) / edge)
-            outside[i] = byte((d - r) / pixel)
+            let beyond = (d - r) / pixel
+            outside[i] = byte(bandEnd.map { min(beyond, ($0 + pixel - d) / pixel) } ?? beyond)
         }
         guard let maskImage = grayImage(mask, width: width, height: height),
               let outsideImage = grayImage(outside, width: width, height: height) else { return nil }

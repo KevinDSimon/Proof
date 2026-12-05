@@ -1,7 +1,7 @@
 # 0039. Spot removal
 
 Date: 2026-11-16
-Status: Accepted
+Status: Accepted. Heal amended by 0085.
 
 ## Context
 Issue #169 adds a tool for removing small blemishes, mainly sensor dust: click a spot to cover it from a nearby area, with an adjustable size, and move or delete spots afterwards. Spots are stored in the edit recipe and have to stay on what they cover after a crop and at every render size. Core Image has no healing filter. Painted strokes, for hairs or wires, came later (decision 0047); a view that makes dust easier to find was left for a later issue.
