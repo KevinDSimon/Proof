@@ -374,6 +374,8 @@ public final class Library {
     private let platform: LibraryPlatform
     /// The touch drag the grid selects photos with (`LibraryPlatform.sidewaysDrag`).
     var sidewaysDrag: (@MainActor (AnyView, SidewaysDragActions) -> AnyView)? { platform.sidewaysDrag }
+    /// The touch drag that moves a tone curve point (`LibraryPlatform.curvePointDrag`).
+    var curvePointDrag: (@MainActor (AnyView, CurvePointDragActions) -> AnyView)? { platform.curvePointDrag }
     /// Whether Reduce Motion is on, for animations started outside a view's environment.
     var reducesMotion: Bool { platform.reducesMotion() }
     /// iPhone: a tap in the grid selects a photo rather than opening it (#292).

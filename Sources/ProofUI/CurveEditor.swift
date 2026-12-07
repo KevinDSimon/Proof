@@ -5,8 +5,10 @@ import SwiftUI
 /// photo's histogram behind it, and for an edit that already sets them, black, midtone and white
 /// handles under the graph (#445).
 ///
-/// Clicking or touching the graph adds a point on the curve and dragging moves it. A point is
-/// removed by dragging it off the graph, by double-clicking or double-tapping it, or by selecting
+/// Clicking or tapping the graph adds a point on the curve and dragging it moves it. With a
+/// pointer, a drag that starts on the curve adds a point and moves it in one go. On touch only a
+/// drag that starts on a point is the editor's; every other drag scrolls the panel (#504).
+/// A point is removed by dragging it off the graph, by double-clicking or double-tapping it, or by selecting
 /// it and pressing Delete. On touch, tapping a point also offers a Remove button beside it, since
 /// a double-tap and a drag off the graph can't be seen. The end points can't be removed. Arrow keys nudge the selected point,
 /// Shift for larger steps.
@@ -19,13 +21,6 @@ import SwiftUI
 /// With a film chosen, a thin gray line behind the curve shows the film's own response, from
 /// −6 to +6 EV at the photo's Exposure (`FilmResponse`, #400). It is only a reference: the
 /// editable curve works on top of the film.
-/// True while a press on the curve editor holds a point or the curve. The scroll view around the
-/// editor stops scrolling until it ends, so a drag elsewhere on the graph still scrolls (#493).
-public struct CurveHoldsScrollKey: PreferenceKey {
-    public static var defaultValue: Bool { false }
-    public static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
-}
-
 public struct CurveEditor: View {
     let library: Library
     /// For the iPhone's Light sheet (#380): a regular-size channel picker for a finger, larger
@@ -54,7 +49,6 @@ public struct CurveEditor: View {
     /// True while a drag is in progress. It resets when the drag ends and also when the system
     /// cancels it, which `onEnded` doesn't report, so a drag can't be left half finished.
     @GestureState private var isDragging = false
-    @State private var holdsScroll = false
 
     /// A drag in progress: the point being moved, the channel's points when it started, where on
     /// the point it was grabbed, so the point doesn't jump to the pointer, and whether the point
@@ -109,18 +103,14 @@ public struct CurveEditor: View {
             .onChange(of: channel) { selected = nil; removalOffer = nil }
 
             VStack(spacing: 2) {
-                Canvas { context, size in draw(in: &context, size: size) }
+                graphGestures(Canvas { context, size in draw(in: &context, size: size) }
                     // A fixed height rather than a square: a height that follows the width can
                     // feed back into the inspector's layout and make the section jump.
                     .frame(maxWidth: .infinity)
                     .frame(height: isPhoneSheet ? Self.phoneGraphHeight : Self.graphHeight)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { graphFrame = $0 }
-                    .contentShape(Rectangle())
-                    // Alongside the scroll view's own pan, which stops while a press holds a point
-                    // or the curve, so a press elsewhere scrolls the panel (#493).
-                    .simultaneousGesture(dragGesture)
-                    .preference(key: CurveHoldsScrollKey.self, value: holdsScroll)
+                    .contentShape(Rectangle()))
                     .onChange(of: isDragging) { if !isDragging { endDrag() } }
                     .onChange(of: selected) { updateKeyWatch() }
                     .task(id: filmLineKey) {
@@ -279,6 +269,88 @@ public struct CurveEditor: View {
 
     // MARK: Editing
 
+    /// The graph with the pointer's drag, or on touch a tap and a drag that only takes points.
+    /// SwiftUI's own drag would keep the panel from scrolling (#504).
+    @ViewBuilder private func graphGestures(_ graph: some View) -> some View {
+        if let curvePointDrag = library.curvePointDrag {
+            curvePointDrag(AnyView(graph.onTapGesture { tap(at: $0) }), pointDragActions)
+        } else {
+            graph.gesture(dragGesture)
+        }
+    }
+
+    private var pointDragActions: CurvePointDragActions {
+        CurvePointDragActions(startsOnPoint: { start in
+            point(at: Self.inPlot(start), in: Self.plotSize(canvasSize)) != nil
+        }, changed: { start, location in
+            let size = Self.plotSize(canvasSize)
+            guard size.width > 0 else { return }
+            if drag == nil { drag = startDrag(at: Self.inPlot(start), in: size) }
+            guard var current = drag, current.index != nil else { return }
+            current.moved = true
+            move(current, to: Self.inPlot(location), in: size)
+        }, ended: {
+            endDrag()
+        })
+    }
+
+    /// A tap on a point offers to remove it, or removes it on the second; elsewhere it adds one.
+    private func tap(at location: CGPoint) {
+        let size = Self.plotSize(canvasSize)
+        guard size.width > 0 else { return }
+        let location = Self.inPlot(location)
+        removalOffer = nil
+        guard let index = point(at: location, in: size) else { return addPoint(at: location, in: size) }
+        selected = index
+        press(index)
+    }
+
+    /// The point close enough to `location` to take, if any.
+    private func point(at location: CGPoint, in size: CGSize) -> Int? {
+        let points = points
+        let nearest = points.indices.min { distance(points[$0], location, size) < distance(points[$1], location, size) }
+        return nearest.flatMap { distance(points[$0], location, size) <= Self.hitRadius ? $0 : nil }
+    }
+
+    private func addPoint(at location: CGPoint, in size: CGSize) {
+        selected = nil
+        guard let (added, index) = CurveEditing.adding(at: value(at: location, in: size).input, to: points) else { return }
+        set(added)
+        selected = index
+        doublePress.cancel()
+    }
+
+    /// A second click or tap on the same point, without moving it, removes it.
+    private func press(_ index: Int) {
+        doublePress.interval = doubleClickCheck.interval
+        if doublePress.press(index) {
+            selected = index
+            removeSelected()
+        } else {
+            #if !os(macOS)
+            // The Mac has double-click and the Delete key; a pointer doesn't cover the point.
+            if CurveEditing.canRemove(at: index, in: points) { removalOffer = index }
+            #endif
+        }
+    }
+
+    /// Moves the dragged point to `location`, or takes it away while that is off the graph.
+    private func move(_ current: Drag, to location: CGPoint, in size: CGSize) {
+        guard let index = current.index else { return }
+        var current = current
+        let target = CGPoint(x: location.x + current.offset.width, y: location.y + current.offset.height)
+        let isEnd = index == 0 || index == current.points.count - 1
+        let bounds = CGRect(origin: .zero, size: size).insetBy(dx: -Self.removeDistance, dy: -Self.removeDistance)
+        let removing = !isEnd && !bounds.contains(target)
+        if removing != current.isRemoving {
+            // The Mac's "poof" pointer says the point will go when the button is released.
+            showsRemovalPointer(removing)
+            current.isRemoving = removing
+        }
+        drag = current
+        set(moving(index, of: current.points, to: target, removing: removing, in: size))
+    }
+
     /// One drag is one undo step.
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0)
@@ -291,8 +363,8 @@ public struct CurveEditor: View {
                 }
                 guard var current = drag else { return }
                 let isMoving = hypot(value.translation.width, value.translation.height) > Self.moveDistance
-                // A point is added only once a drag that started on the curve moves; a press
-                // that turns into a scroll, or a drag elsewhere, leaves the curve alone (#493).
+                // A point is added only once a drag that started on the curve moves; a drag
+                // elsewhere leaves the curve alone (#493).
                 if current.index == nil, CurveEditing.pressAddsPoint(startsOnCurve: current.startsOnCurve, moved: isMoving, ended: false) {
                     if let adding = addingDrag(at: Self.inPlot(value.startLocation), to: current.points, in: size) {
                         current = adding
@@ -300,35 +372,19 @@ public struct CurveEditor: View {
                         library.isAdjusting = true
                     }
                 }
-                guard let index = current.index else { drag = current; return }
+                guard current.index != nil else { drag = current; return }
                 if isMoving { current.moved = true }
-                let location = Self.inPlot(value.location)
-                let target = CGPoint(x: location.x + current.offset.width, y: location.y + current.offset.height)
-                let isEnd = index == 0 || index == current.points.count - 1
-                let bounds = CGRect(origin: .zero, size: size).insetBy(dx: -Self.removeDistance, dy: -Self.removeDistance)
-                let removing = !isEnd && !bounds.contains(target)
-                if removing != current.isRemoving {
-                    // The Mac's "poof" pointer says the point will go when the button is released.
-                    showsRemovalPointer(removing)
-                    current.isRemoving = removing
-                }
-                drag = current
-                set(moving(index, of: current.points, to: target, removing: removing, in: size))
+                move(current, to: Self.inPlot(value.location), in: size)
             }
-            // Only a press that ends where it started adds a point away from the curve. A press
-            // the system cancels, such as one a scroll view takes over, doesn't end here.
+            // Only a press that ends where it started adds a point away from the curve.
             .onEnded { value in
                 let size = Self.plotSize(canvasSize)
                 let moved = hypot(value.translation.width, value.translation.height) > Self.moveDistance
                 // A drag from the curve added its point as it moved.
                 guard size.width > 0, CurveEditing.pressAddsPoint(startsOnCurve: false, moved: moved, ended: true) else { return }
                 let location = Self.inPlot(value.startLocation)
-                guard !points.contains(where: { distance($0, location, size) <= Self.hitRadius }) else { return }
-                selected = nil
-                guard let (added, index) = CurveEditing.adding(at: self.value(at: location, in: size).input, to: points) else { return }
-                set(added)
-                selected = index
-                doublePress.cancel()
+                guard point(at: location, in: size) == nil else { return }
+                addPoint(at: location, in: size)
             }
     }
 
@@ -360,22 +416,11 @@ public struct CurveEditor: View {
     }
 
     private func endDrag() {
-        holdsScroll = false
         guard let ended = drag else { return }
         if ended.isRemoving { showsRemovalPointer(false) }
         drag = nil
-        // A second click or tap on the same point, without moving it, removes it.
-        doublePress.interval = doubleClickCheck.interval
         if let index = ended.index, !ended.moved, !ended.added {
-            if doublePress.press(index) {
-                selected = index
-                removeSelected()
-            } else {
-                #if !os(macOS)
-                // The Mac has double-click and the Delete key; a pointer doesn't cover the point.
-                if CurveEditing.canRemove(at: index, in: points) { removalOffer = index }
-                #endif
-            }
+            press(index)
         } else {
             doublePress.cancel()
         }
@@ -385,9 +430,7 @@ public struct CurveEditor: View {
     private func startDrag(at location: CGPoint, in size: CGSize) -> Drag {
         removalOffer = nil
         let current = points
-        let nearest = current.indices.min { distance(current[$0], location, size) < distance(current[$1], location, size) }
-        if let nearest, distance(current[nearest], location, size) <= Self.hitRadius {
-            holdsScroll = true
+        if let nearest = point(at: location, in: size) {
             library.isAdjusting = true
             let center = position(of: current[nearest], in: size)
             selected = nearest
@@ -399,7 +442,6 @@ public struct CurveEditor: View {
         if let adding = addingDrag(at: location, to: current, in: size), let index = adding.index {
             onCurve = distance(adding.points[index], location, size) <= Self.hitRadius
         }
-        holdsScroll = onCurve
         return Drag(index: nil, points: current, offset: .zero, added: false, startsOnCurve: onCurve)
     }
 
@@ -484,7 +526,7 @@ public struct CurveEditor: View {
     #if os(macOS)
     private static let hint = "Click to add a point, or drag the curve to add one and move it. Drag a point off the graph or double-click it to remove it."
     #else
-    private static let hint = "Tap to add a point, or drag the curve to add one and move it. Tap a point for Remove, or drag it off the graph or double-tap it to remove it."
+    private static let hint = "Tap to add a point, and drag a point to move it. Tap a point for Remove, or drag it off the graph or double-tap it to remove it."
     #endif
 
     static func title(of channel: ToneCurve.Channel) -> String {

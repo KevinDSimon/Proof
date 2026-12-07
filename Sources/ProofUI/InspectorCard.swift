@@ -258,7 +258,6 @@ public extension Library {
 public struct InspectorPanel<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @Environment(\.isInspectorSheet) private var isInspectorSheet
-    @State private var curveHoldsScroll = false
 
     public init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
@@ -274,8 +273,6 @@ public struct InspectorPanel<Content: View>: View {
             .padding(.top, isInspectorSheet ? 0 : -16)
             #endif
         }
-        .scrollDisabled(curveHoldsScroll)
-        .onPreferenceChange(CurveHoldsScrollKey.self) { curveHoldsScroll = $0 }
         #if !os(macOS)
         // On iPad the panel is one column of several under the toolbar, and only it scrolls, so
         // the soft edge's blur of the cards showed over this column alone. The cards stop 16
