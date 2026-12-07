@@ -22,11 +22,6 @@ struct PhoneToolPanel: View {
     /// Hides the panel and its tab bar.
     let hide: () -> Void
 
-    /// Three quarters of the space rather than half. Shown again, the panel starts at half.
-    @State private var isTall = false
-    /// How far the panel has been dragged, upward positive.
-    @GestureState private var dragDistance: CGFloat = 0
-
     var body: some View {
         TabView(selection: $tool) {
             ForEach(PhoneTool.allCases.filter(\.hasSheet)) { tool in
@@ -48,21 +43,44 @@ struct PhoneToolPanel: View {
         // Shrinks out of the way as the controls scroll down and back as they scroll up, as in
         // Music, so more of them show.
         .tabBarMinimizeBehavior(.onScrollDown)
-        // Over the controls rather than above them, so they scroll up to the panel's top edge
-        // under the soft fade, as under a sheet's grabber.
-        .overlay(alignment: .top) { grabber }
-        .frame(height: shownHeight, alignment: .top)
-        .background(Color.toolPanel)
-        // Floats inset from the screen's edges, its corners following the screen's, as a sheet
-        // below its full height does in iOS 27.
-        .clipShape(ConcentricRectangle(corners: .concentric(minimum: 28), isUniform: true))
-        .padding([.horizontal, .bottom], Self.inset)
-        .ignoresSafeArea(edges: .bottom)
-        .animation(.snappy(duration: 0.3), value: isTall)
+        .modifier(PhonePanelHeight(availableHeight: availableHeight, label: "Tools", hide: hide))
     }
 
     private func section(of tool: PhoneTool) -> Binding<PhoneToolSection?> {
         Binding(get: { sections[tool] ?? tool.sections.first }, set: { sections[tool] = $0 })
+    }
+
+    static let grabberHeight = PhonePanelHeight.grabberHeight
+}
+
+/// The bottom panel's heights and grabber, shared by the tools and Masks: half the space or three
+/// quarters, floating inset from the screen's edges. A tap on the grabber steps from half to three
+/// quarters to hidden, and dragging moves between the heights or, from half, hides it.
+struct PhonePanelHeight: ViewModifier {
+    /// The height the editor gives the photo and the panel together.
+    let availableHeight: CGFloat
+    /// The grabber's name for VoiceOver.
+    let label: String
+    let hide: () -> Void
+
+    /// Three quarters of the space rather than half. Shown again, the panel starts at half.
+    @State private var isTall = false
+    /// How far the panel has been dragged, upward positive.
+    @GestureState private var dragDistance: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            // Over the controls rather than above them, so they scroll up to the panel's top edge
+            // under the soft fade, as under a sheet's grabber.
+            .overlay(alignment: .top) { grabber }
+            .frame(height: shownHeight, alignment: .top)
+            .background(Color.toolPanel)
+            // Floats inset from the screen's edges, its corners following the screen's, as a sheet
+            // below its full height does in iOS 27.
+            .clipShape(ConcentricRectangle(corners: .concentric(minimum: 28), isUniform: true))
+            .padding([.horizontal, .bottom], Self.inset)
+            .ignoresSafeArea(edges: .bottom)
+            .animation(.snappy(duration: 0.3), value: isTall)
     }
 
     /// A tap steps through the heights and then hides the panel; a drag moves it. A taller strip
@@ -72,12 +90,12 @@ struct PhoneToolPanel: View {
             .fill(.secondary)
             .frame(width: 36, height: 5)
             .frame(maxWidth: .infinity)
-            .frame(height: PhoneToolPanel.grabberHeight)
+            .frame(height: Self.grabberHeight)
             .contentShape(.rect)
             .onTapGesture { if isTall { hide() } else { isTall = true } }
             .gesture(drag)
             .accessibilityElement()
-            .accessibilityLabel("Tools")
+            .accessibilityLabel(label)
             .accessibilityValue(isTall ? "Three quarters" : "Half")
             .accessibilityAddTraits(.isButton)
             .accessibilityAdjustableAction { direction in
@@ -197,6 +215,11 @@ private struct PhoneToolContent: View {
                     .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
                                        ? "Sets Exposure for the film"
                                        : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                }
+                if tool == .finish {
+                    // Here rather than in the editor's top bar, which keeps Share and More (#288).
+                    Button("Crop", systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
+                        .disabled(library.selectedEdit == nil)
                 }
                 // Icons rather than words in the bar, as the tool sheets had them (#383).
                 Button("Reset", systemImage: "arrow.counterclockwise") { reset() }

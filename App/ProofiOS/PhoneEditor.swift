@@ -7,8 +7,8 @@ import SwiftUI
 /// photos are done. The panel is part of the layout rather than a sheet, so it stays up; it has
 /// three heights, and the photo resizes to stay whole above it. Crop, in the navigation bar, turns
 /// the canvas into a crop mode (`PhoneCropToolbar`). Share, Undo, History, Copy and Paste, Compare,
-/// the histogram and Reset are in the More menu, with Spot Removal, which like Crop is a mode of the
-/// canvas with its own panel (#288). It is pushed from the Edit button of the photo
+/// the histogram and Reset are in the More menu, with Spot Removal and Masks, which like Crop are
+/// modes of the canvas, each with its own panel (#288). It is pushed from the Edit button of the photo
 /// selected in the grid (#292), and Back returns there. Turned to landscape, it shows only the
 /// photo, and turning back brings the panel back as it was (#321). iPad keeps `PhotoView`.
 struct PhoneEditor: View {
@@ -19,6 +19,8 @@ struct PhoneEditor: View {
     @State private var tool = PhoneTool.looks
     /// Whether the tool panel was dragged away, leaving Show Tools in the bottom toolbar.
     @State private var isPanelHidden = false
+    /// The Masks panel put away, leaving the photo to paint on; shown again each time Masks opens.
+    @State private var isMaskPanelHidden = false
     /// Whether the photo's opening tool has been chosen, once its edit was read.
     @State private var hasOpened = false
     /// Each tool's segment, and Selective Color's range, kept as the tabs change.
@@ -26,13 +28,12 @@ struct PhoneEditor: View {
     @State private var range = ColorRange.red
     /// The height the photo and the panel share.
     @State private var availableHeight: CGFloat = 0
-    /// The top of the touch tools' sheet, in global coordinates, while it is up.
-    @State private var sheetTop: CGFloat?
-    /// The bottom of the space the photo is laid out in, in global coordinates.
-    @State private var photoAreaBottom: CGFloat = 0
     @State private var isHistogramShown = false
     /// While cropping, whether the Transform sliders show in place of Straighten.
     @State private var isPerspective = false
+    /// The mask being renamed from the title menu, by its place in the recipe's layers.
+    @State private var renamingMask: Int?
+    @State private var newMaskName = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,6 +65,11 @@ struct PhoneEditor: View {
             } else if library.isRemovingSpots && !isFullScreen {
                 PhoneSpotPanel(library: library, availableHeight: availableHeight)
                     .transition(.move(edge: .bottom))
+            } else if library.isMasking && !isFullScreen && !isMaskPanelHidden {
+                PhoneMaskPanel(library: library, renderer: renderer, availableHeight: availableHeight) {
+                    isMaskPanelHidden = true
+                }
+                .transition(.move(edge: .bottom))
             } else if isPanelShown {
                 PhoneToolPanel(library: library, renderer: renderer, tool: $tool,
                                sections: $sections, range: $range, availableHeight: availableHeight) {
@@ -76,12 +82,12 @@ struct PhoneEditor: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
-        // The photo fits above the touch tools' sheet, so it never covers it.
-        .padding(.bottom, sheetInset)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { photoAreaBottom = $0 }
         .animation(.snappy(duration: 0.25), value: isHistogramShown)
         .animation(.snappy(duration: 0.3), value: isPanelShown)
         .animation(.snappy(duration: 0.3), value: library.isRemovingSpots)
+        .animation(.snappy(duration: 0.3), value: library.isMasking)
+        .animation(.snappy(duration: 0.3), value: isMaskPanelHidden)
+        .onChange(of: library.isMasking) { isMaskPanelHidden = false }
         .background(Color.interfaceBackground.ignoresSafeArea())
         .navigationTitle(title)
         .navigationSubtitle(library.browse.isShowingOriginal && !isInCanvasMode ? "Original" : "")
@@ -90,26 +96,9 @@ struct PhoneEditor: View {
         .toolbar(isFullScreen ? .hidden : .automatic, for: .navigationBar, .bottomBar)
         .statusBarHidden(isFullScreen)
         .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
-        .sheet(isPresented: isSheetUp) {
-            MasksInspector(library: library, renderer: renderer)
-                // Masks keeps the controls it had in the iPhone inspector sheet (#228) until
-                // it has its own panel (#288), with the iPad inspector's cards on the canvas gray.
-                .presentationBackground(Color.interfaceBackground)
-                .presentationDetents([.toolCompact, .medium])
-                .presentationBackgroundInteraction(.enabled)
-                .presentationContentInteraction(.scrolls)
-                // Its controls are only here, so the sheet stays up until Done.
-                .interactiveDismissDisabled()
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { sheetTop = $0 }
-                .onDisappear { sheetTop = nil }
-                // Presented from the sheet, which is the top presentation while it is up.
-                .errorAlert(library, presentedWhere: { library.isEditing && sheetTop != nil })
-                .sheet(isPresented: history(whileSheetIsUp: true)) { historySheet }
-                .sheet(isPresented: export(whileSheetIsUp: true)) { ExportSheet(library: library) }
-        }
-        .errorAlert(library, presentedWhere: { library.isEditing && sheetTop == nil })
-        .sheet(isPresented: history(whileSheetIsUp: false)) { historySheet }
-        .sheet(isPresented: export(whileSheetIsUp: false)) { ExportSheet(library: library) }
+        .errorAlert(library, presentedWhere: { library.isEditing })
+        .sheet(isPresented: $library.isHistoryShown) { historySheet }
+        .sheet(isPresented: library.exportSheet(presentedWhere: { library.isEditing })) { ExportSheet(library: library) }
         // Crop, the eyedropper, the touch tools and the sheets from More need their controls,
         // so they keep the phone in portrait.
         .onChange(of: allowsLandscape, initial: true) { AppDelegate.allowLandscape(allowsLandscape) }
@@ -119,6 +108,23 @@ struct PhoneEditor: View {
             isPerspective = false
         }
         .toolbar { toolbar }
+        // While Masks is open, the title is the selected mask's name and opens a menu of the masks
+        // and what can be done to the selected one (#288).
+        .modifier(MaskTitleMenu(isShown: library.isMasking) {
+            PhoneMaskMenu(library: library, renderer: renderer) { index in
+                newMaskName = library.layers.indices.contains(index) ? library.layers[index].name : ""
+                renamingMask = index
+            }
+        })
+        .alert("Rename Mask", isPresented: Binding(get: { renamingMask != nil }, set: { if !$0 { renamingMask = nil } })) {
+            TextField("Name", text: $newMaskName)
+            Button("Rename") {
+                let name = newMaskName.trimmingCharacters(in: .whitespaces)
+                if let index = renamingMask, !name.isEmpty { library.changeLayer(at: index) { $0.name = name } }
+                renamingMask = nil
+            }
+            Button("Cancel", role: .cancel) { renamingMask = nil }
+        }
         // Editing starts on the look, or on Light for a photo edited without a film
         // without a LUT (decision 0067). Chosen once the photo's edit is read, as the Mac inspector's segment is.
         .onChange(of: openedEdit, initial: true) {
@@ -136,10 +142,11 @@ struct PhoneEditor: View {
         if library.isCropping { return "Crop" }
         if library.isSamplingWhiteBalance { return "White Balance" }
         if library.isRemovingSpots { return "Spot Removal" }
+        if library.isMasking { return library.shownLayer?.name ?? "Masks" }
         return library.windowTitle
     }
 
-    // MARK: Sheets
+    // MARK: Modes
 
     /// A tool that draws on the photo, with Undo and Done in the bar.
     private var isInTool: Bool { library.isRemovingSpots || library.isMasking }
@@ -160,15 +167,6 @@ struct PhoneEditor: View {
             && library.photosToExport.isEmpty && !library.exports.isVisible
     }
 
-    private var isSheetUp: Binding<Bool> {
-        Binding(get: { library.isMasking && !isFullScreen }, set: { _ in })
-    }
-
-    private var sheetInset: CGFloat {
-        guard let sheetTop else { return 0 }
-        return max(0, photoAreaBottom - sheetTop)
-    }
-
     private var historySheet: some View {
         NavigationStack {
             HistorySidebar(library: library)
@@ -185,17 +183,6 @@ struct PhoneEditor: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// History and Export present from the tool's sheet while it is up, since a
-    /// view under a presented sheet can't present another.
-    private func history(whileSheetIsUp: Bool) -> Binding<Bool> {
-        Binding(get: { library.isHistoryShown && (sheetTop != nil) == whileSheetIsUp },
-                set: { library.isHistoryShown = $0 })
-    }
-
-    private func export(whileSheetIsUp: Bool) -> Binding<Bool> {
-        library.exportSheet(presentedWhere: { library.isEditing && (sheetTop != nil) == whileSheetIsUp })
-    }
-
     // MARK: Toolbar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -204,8 +191,7 @@ struct PhoneEditor: View {
         } else if library.isSamplingWhiteBalance {
             PhoneWhiteBalanceToolbar(library: library) { tool = .color }
         } else if isInTool {
-            // More is hidden in a tool, so Undo has its own button. Masks isn't in More yet
-            // (#288), but a keyboard's shortcut still opens it.
+            // More is hidden in a tool, so Undo has its own button.
             ToolbarItem(placement: .topBarLeading) {
                 Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }
                     .disabled(!library.canUndoEdit)
@@ -217,11 +203,25 @@ struct PhoneEditor: View {
                 }
                 .tint(.highlight)
             }
+            if library.isMasking && isMaskPanelHidden {
+                // Where the panel's tab bar was, as Show Tools is.
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Show Mask Controls", systemImage: "slider.horizontal.3") {
+                        isMaskPanelHidden = false
+                    }
+                }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+            }
         } else {
-            // Crop and More as separate buttons, each on its own glass, rather than one group.
+            // Share and More as separate buttons, each on its own glass, rather than one group.
+            // Share is its own button, as in Photos, so More fits without scrolling; Crop is in
+            // Finish's bar (#288).
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Crop", systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
-                    .disabled(!isEditable || library.selectedEdit == nil)
+                Button("Share", systemImage: "square.and.arrow.up") {
+                    if let photo { library.requestExport(of: [photo]) }
+                }
+                .disabled(!isEditable || library.exports.isVisible)
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
@@ -241,14 +241,22 @@ struct PhoneEditor: View {
 
     private var moreMenu: some View {
         Menu {
-            // Side by side in one row, so the menu fits without scrolling (#288).
+            // The canvas's two tools side by side in one row, so the menu fits without scrolling (#288).
             ControlGroup {
                 Button("Spot Removal", systemImage: "bandage") { library.toggleSpotRemoval() }
                     .disabled(!isEditable || library.selectedEdit == nil)
-                Button("Share", systemImage: "square.and.arrow.up") {
-                    if let photo { library.requestExport(of: [photo]) }
+                // With no masks yet, the kinds straight away, so choosing one opens Masks with it.
+                if library.layers.isEmpty {
+                    Menu {
+                        PhoneMaskKinds(library: library, renderer: renderer, opensMasks: true)
+                    } label: {
+                        Label("Masks", systemImage: "circle.lefthalf.filled")
+                    }
+                    .disabled(!isEditable || library.selectedEdit == nil)
+                } else {
+                    Button("Masks", systemImage: "circle.lefthalf.filled") { library.toggleMasks() }
+                        .disabled(!isEditable || library.selectedEdit == nil)
                 }
-                .disabled(!isEditable || library.exports.isVisible)
             }
             Section {
                 Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }
@@ -295,15 +303,17 @@ struct PhoneEditor: View {
     private var isEditable: Bool { photo?.isEditable != false }
 }
 
-private extension PresentationDetent {
-    /// A tool sheet's compact height: its title and the first two sliders, taller at larger text
-    /// sizes so the sliders still show.
-    static let toolCompact = PresentationDetent.custom(ToolCompactDetent.self)
-}
+/// The title menu only while Masks is open: an empty `toolbarTitleMenu` still draws its chevron
+/// beside the photo's name.
+private struct MaskTitleMenu<Menu: View>: ViewModifier {
+    let isShown: Bool
+    @ViewBuilder let menu: () -> Menu
 
-private struct ToolCompactDetent: CustomPresentationDetent {
-    static func height(in context: Context) -> CGFloat? {
-        PresentationDetent.scaledHeight(212, in: context)
+    func body(content: Content) -> some View {
+        if isShown {
+            content.toolbarTitleMenu { menu() }
+        } else {
+            content
+        }
     }
 }
-

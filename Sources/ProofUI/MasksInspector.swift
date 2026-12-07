@@ -301,15 +301,10 @@ public struct MasksInspector: View {
             switch mask.shape {
             case .linear, .subject:
                 EmptyView()
-            case let .radial(gradient):
-                AdjustmentSlider(
-                    title: "Feather",
-                    value: Binding(get: { liveRadial(id)?.feather ?? gradient.feather }, set: { value in changeRadial(id) { $0.feather = value } }),
-                    range: RadialMask.featherRange, fineStep: 1, step: 5, coarseStep: 20, fractionDigits: 0,
-                    reset: { changeRadial(id) { $0.feather = RadialMask.defaultFeather } },
-                    isAdjusting: { library.isAdjusting = $0 })
+            case .radial:
+                RadialFeatherSlider(library: library, id: id)
             case .brush:
-                brushControls
+                MaskBrushControls(library: library)
             case let .luminance(range):
                 luminanceControls(id, range)
             case let .color(range):
@@ -380,24 +375,12 @@ public struct MasksInspector: View {
         return layers[id.layer].masks[id.mask].shape
     }
 
-    private func liveRadial(_ id: MaskID) -> RadialMask? {
-        if case let .radial(gradient)? = liveShape(id) { gradient } else { nil }
-    }
-
     private func liveLuminance(_ id: MaskID) -> LuminanceRangeMask? {
         if case let .luminance(range)? = liveShape(id) { range } else { nil }
     }
 
     private func liveColor(_ id: MaskID) -> ColorRangeMask? {
         if case let .color(range)? = liveShape(id) { range } else { nil }
-    }
-
-    private func changeRadial(_ id: MaskID, _ change: (inout RadialMask) -> Void) {
-        library.changeMask(id) { mask in
-            guard case var .radial(gradient) = mask.shape else { return }
-            change(&gradient)
-            mask.shape = .radial(gradient)
-        }
     }
 
     private func changeLuminance(_ id: MaskID, _ change: (inout LuminanceRangeMask) -> Void) {
@@ -510,9 +493,64 @@ public struct MasksInspector: View {
             .help("How far from the picked colors the mask reaches")
     }
 
-    /// The next stroke's settings: strokes already painted keep theirs, as in Lightroom.
-    @ViewBuilder
-    private var brushControls: some View {
+    // MARK: Adjustments card
+
+    private func adjustmentsCard(_ adjustments: LocalAdjustments) -> some View {
+        InspectorCard(title: "Adjustments", canReset: !adjustments.isNeutral,
+                      reset: { library.changeAdjustments { $0 = LocalAdjustments() } }) {
+            heading("Color")
+            MaskAdjustmentSliders(library: library, adjustments: [\.temperature, \.tint])
+            heading("Tone")
+            MaskAdjustmentSliders(library: library, adjustments: [\.exposure, \.contrast, \.highlights, \.shadows, \.whites, \.blacks])
+            heading("Presence")
+            MaskAdjustmentSliders(library: library, adjustments: [\.texture, \.clarity, \.dehaze, \.saturation])
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .groupHeading()
+    }
+}
+
+/// The masks panel's menu buttons, filling the width they are given. The system's button for a
+/// menu keeps to the width of its title on the Mac, so New Mask and Add and Subtract Area draw
+/// their own, in the panel's grays.
+private struct WideButtonStyle: ButtonStyle {
+    /// Inverted while on, such as an eyedropper picking, as a selected row is.
+    var isOn = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .foregroundStyle(isOn ? Color.black : (isEnabled ? Color.primary : Color.secondary))
+            .background(isOn ? Color.white.opacity(configuration.isPressed ? 0.8 : 1)
+                        : Color.white.opacity(configuration.isPressed ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+private extension Mask.Shape {
+    var isColor: Bool {
+        if case .color = self { true } else { false }
+    }
+}
+
+/// The brush's Paint or Erase, Size, Feather and Flow, for the next stroke: strokes already painted
+/// keep theirs, as in Lightroom. In the Mac's and iPad's Masks inspector and the iPhone's Masks
+/// panel (#288).
+public struct MaskBrushControls: View {
+    let library: Library
+
+    public init(library: Library) {
+        self.library = library
+    }
+
+    public var body: some View {
         let stroke = library.nextStroke
         Picker("Brush", selection: Binding(get: { library.isErasing }, set: { library.isErasing = $0 })) {
             Text("Paint").tag(false)
@@ -557,82 +595,97 @@ public struct MasksInspector: View {
 
     /// The photo's pixels across the brush per unit of its radius, so Size is its width in pixels
     /// of the whole photo. A photo whose size isn't known yet is taken as 6000 pixels long.
-    private var pixelsPerRadius: Double {
+    var pixelsPerRadius: Double {
         let size = library.selectedEdit?.size ?? CGSize(width: 6000, height: 4000)
         return 2 * max(size.width, size.height, 1)
     }
+}
 
-    // MARK: Adjustments card
+/// A radial gradient's Feather, for the Mac's and iPad's Masks inspector and the iPhone's Masks
+/// panel.
+public struct RadialFeatherSlider: View {
+    let library: Library
+    let id: MaskID
 
-    private func adjustmentsCard(_ adjustments: LocalAdjustments) -> some View {
-        InspectorCard(title: "Adjustments", canReset: !adjustments.isNeutral,
-                      reset: { library.changeAdjustments { $0 = LocalAdjustments() } }) {
-            heading("Color")
-            slider("Temperature", \.temperature, adjustments, track: AdjustmentSlider.temperatureTrack)
-            slider("Tint", \.tint, adjustments, track: AdjustmentSlider.tintTrack)
-            heading("Tone")
+    public init(library: Library, id: MaskID) {
+        self.library = library
+        self.id = id
+    }
+
+    public var body: some View {
+        AdjustmentSlider(
+            title: "Feather",
+            // Read from the library as it is now, as the inspector's other sliders are.
+            value: Binding(get: { radial?.feather ?? RadialMask.defaultFeather }, set: { value in change { $0.feather = value } }),
+            range: RadialMask.featherRange, fineStep: 1, step: 5, coarseStep: 20, fractionDigits: 0,
+            reset: { change { $0.feather = RadialMask.defaultFeather } },
+            isAdjusting: { library.isAdjusting = $0 })
+    }
+
+    private var radial: RadialMask? {
+        let layers = library.layers
+        guard layers.indices.contains(id.layer), layers[id.layer].masks.indices.contains(id.mask),
+              case let .radial(gradient) = layers[id.layer].masks[id.mask].shape else { return nil }
+        return gradient
+    }
+
+    private func change(_ change: (inout RadialMask) -> Void) {
+        library.changeMask(id) { mask in
+            guard case var .radial(gradient) = mask.shape else { return }
+            change(&gradient)
+            mask.shape = .radial(gradient)
+        }
+    }
+}
+
+/// Sliders for the selected mask's adjustments, in the order given, for the Mac's and iPad's
+/// Adjustments card and the iPhone's Masks panel, which group them differently.
+public struct MaskAdjustmentSliders: View {
+    let library: Library
+    let adjustments: [WritableKeyPath<LocalAdjustments, Double>]
+
+    public init(library: Library, adjustments: [WritableKeyPath<LocalAdjustments, Double>]) {
+        self.library = library
+        self.adjustments = adjustments
+    }
+
+    public var body: some View {
+        ForEach(adjustments, id: \.self) { keyPath in
+            slider(keyPath)
+        }
+    }
+
+    @ViewBuilder private func slider(_ keyPath: WritableKeyPath<LocalAdjustments, Double>) -> some View {
+        let value = Binding(get: { library.shownLayer?.adjustments[keyPath: keyPath] ?? 0 },
+                            set: { value in library.changeAdjustments { $0[keyPath: keyPath] = value } })
+        if keyPath == \.exposure {
             AdjustmentSlider(
-                title: "Exposure",
-                value: Binding(get: { library.shownLayer?.adjustments.exposure ?? adjustments.exposure },
-                               set: { value in library.changeAdjustments { $0.exposure = value } }),
+                title: "Exposure", value: value,
                 range: LocalAdjustments.exposureRange, fineStep: 0.01, step: 0.1, coarseStep: 1, fractionDigits: 2,
                 showsSign: true, unit: "stops", track: AdjustmentSlider.exposureTrack,
                 reset: { library.changeAdjustments { $0.exposure = 0 } },
                 isAdjusting: { library.isAdjusting = $0 })
-            slider("Contrast", \.contrast, adjustments, track: AdjustmentSlider.contrastTrack)
-            slider("Highlights", \.highlights, adjustments, track: AdjustmentSlider.highlightsTrack)
-            slider("Shadows", \.shadows, adjustments, track: AdjustmentSlider.shadowsTrack)
-            slider("Whites", \.whites, adjustments, track: AdjustmentSlider.whitesTrack)
-            slider("Blacks", \.blacks, adjustments, track: AdjustmentSlider.blacksTrack)
-            heading("Presence")
-            slider("Texture", \.texture, adjustments, track: AdjustmentSlider.textureTrack)
-            slider("Clarity", \.clarity, adjustments, track: AdjustmentSlider.clarityTrack)
-            slider("Dehaze", \.dehaze, adjustments, track: AdjustmentSlider.dehazeTrack)
-            slider("Saturation", \.saturation, adjustments, track: AdjustmentSlider.saturationTrack)
+        } else if let (title, track) = Self.slider[keyPath] {
+            AdjustmentSlider(
+                title: title, value: value,
+                range: LocalAdjustments.range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: track,
+                reset: { library.changeAdjustments { $0[keyPath: keyPath] = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
         }
     }
 
-    private func slider(_ title: String, _ keyPath: WritableKeyPath<LocalAdjustments, Double>,
-                        _ adjustments: LocalAdjustments, track: [Color]) -> some View {
-        AdjustmentSlider(
-            title: title,
-            value: Binding(get: { library.shownLayer?.adjustments[keyPath: keyPath] ?? adjustments[keyPath: keyPath] },
-                           set: { value in library.changeAdjustments { $0[keyPath: keyPath] = value } }),
-            range: LocalAdjustments.range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-            showsSign: true, track: track,
-            reset: { library.changeAdjustments { $0[keyPath: keyPath] = 0 } },
-            isAdjusting: { library.isAdjusting = $0 })
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title)
-            .groupHeading()
-    }
-}
-
-/// The masks panel's menu buttons, filling the width they are given. The system's button for a
-/// menu keeps to the width of its title on the Mac, so New Mask and Add and Subtract Area draw
-/// their own, in the panel's grays.
-private struct WideButtonStyle: ButtonStyle {
-    /// Inverted while on, such as an eyedropper picking, as a selected row is.
-    var isOn = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .lineLimit(1)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 8)
-            .foregroundStyle(isOn ? Color.black : (isEnabled ? Color.primary : Color.secondary))
-            .background(isOn ? Color.white.opacity(configuration.isPressed ? 0.8 : 1)
-                        : Color.white.opacity(configuration.isPressed ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(RoundedRectangle(cornerRadius: 7))
-    }
-}
-
-private extension Mask.Shape {
-    var isColor: Bool {
-        if case .color = self { true } else { false }
-    }
+    private static let slider: [WritableKeyPath<LocalAdjustments, Double>: (String, [Color])] = [
+        \.temperature: ("Temperature", AdjustmentSlider.temperatureTrack),
+        \.tint: ("Tint", AdjustmentSlider.tintTrack),
+        \.contrast: ("Contrast", AdjustmentSlider.contrastTrack),
+        \.highlights: ("Highlights", AdjustmentSlider.highlightsTrack),
+        \.shadows: ("Shadows", AdjustmentSlider.shadowsTrack),
+        \.whites: ("Whites", AdjustmentSlider.whitesTrack),
+        \.blacks: ("Blacks", AdjustmentSlider.blacksTrack),
+        \.texture: ("Texture", AdjustmentSlider.textureTrack),
+        \.clarity: ("Clarity", AdjustmentSlider.clarityTrack),
+        \.dehaze: ("Dehaze", AdjustmentSlider.dehazeTrack),
+        \.saturation: ("Saturation", AdjustmentSlider.saturationTrack),
+    ]
 }

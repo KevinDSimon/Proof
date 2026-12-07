@@ -18,5 +18,5 @@ On iPhone, Looks, Light, Color, Finish and Crop were five buttons in the bottom 
 ## Consequences
 - The photo has less room at the same height than it had under a sheet, since the tab bar sits under the controls. Hiding the panel, or turning to landscape, gives it the screen.
 - Curve no longer raises the panel. At half the screen its graph's bottom starts under the tab bar and has to be scrolled into view; at three quarters it shows whole.
-- Spot Removal has its own panel in the tool panel's place since #288. Masks, which has no button on iPhone yet, still opens its sheet.
+- Spot Removal and Masks each have their own panel in the tool panel's place since #288, so no tool opens a sheet over the photo.
 - iPad keeps `PhotoView` and its inspector.

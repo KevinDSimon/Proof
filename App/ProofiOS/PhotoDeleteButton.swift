@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Remove, beside what was tapped on the photo, drawn as the Curve's is beside a point (#288).
-struct PhotoRemoveButton: View {
-    let remove: () -> Void
+/// Delete, beside what was tapped on the photo, matching the menus' Delete, drawn as the Curve's is beside a point (#288).
+struct PhotoDeleteButton: View {
+    let delete: () -> Void
 
     var body: some View {
-        Button("Remove", action: remove)
+        Button("Delete", action: delete)
             .buttonStyle(.plain)
             .font(.subheadline)
             .foregroundStyle(.white)

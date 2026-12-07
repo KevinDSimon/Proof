@@ -7,7 +7,7 @@ import UIKit
 /// it, filled from a nearby area Proof chooses, and a drag paints a stroke over a longer mark,
 /// such as a hair. A press on a spot, or on the selected spot's source, selects it and drags it.
 /// Two fingers pinch to zoom and drag to pan, since one finger paints. A hovering Pencil, or the
-/// pointer, shows the next spot's size. On iPhone, tapping a spot offers Remove beside it, as the
+/// pointer, shows the next spot's size. On iPhone, tapping a spot offers Delete beside it, as the
 /// Curve does for a point. A temporary tool, so it may sit on the photo.
 struct SpotOverlay: View {
     let library: Library
@@ -20,7 +20,7 @@ struct SpotOverlay: View {
 
     @State private var hover: CGPoint?
     @State private var press = SpotPress()
-    /// The spot Remove is offered beside, after a tap on it, on iPhone.
+    /// The spot Delete is offered beside, after a tap on it, on iPhone.
     @State private var removalOffer: Int?
 
     var body: some View {
@@ -67,19 +67,19 @@ struct SpotOverlay: View {
             .accessibilityHint("Tap a blemish to remove it, or drag over a longer one, such as a hair")
             .accessibilityActions {
                 if let selected {
-                    Button("Remove Spot") { library.removeSpot(at: selected) }
+                    Button("Delete Spot") { library.removeSpot(at: selected) }
                 }
             }
-            // After the photo's accessibility element, so Remove is a button of its own.
+            // After the photo's accessibility element, so Delete is a button of its own.
             .overlay {
                 if let index = removalOffer, index == selected {
                     let spot = spots[index]
-                    PhotoRemoveButton {
+                    PhotoDeleteButton {
                         library.removeSpot(at: index)
                         removalOffer = nil
                     }
                     // Away from the source, so it can still be dragged.
-                    .position(PhotoRemoveButton.position(
+                    .position(PhotoDeleteButton.position(
                         beside: layout.bounds(of: spot),
                         prefersBelow: layout.shown(spot.source).y < layout.shown(spot.center).y,
                         in: geometry.size))
