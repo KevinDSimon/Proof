@@ -15,8 +15,9 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// a film saved at 6 keeps the curve. 8 sharpens with Proof's own unsharp mask, sized on the
     /// photo, in place of the decoder's (decision 0075); an edit saved at 7 keeps the decoder's.
     /// 9 heals each spot to a thin band beyond its edge (#494); an edit saved at 8 keeps matching
-    /// to everything around it.
-    public static let currentProcessVersion = 9
+    /// to everything around it. 10 reduces noise with Proof's own filter, sized on the photo, in
+    /// place of the decoder's (decision 0087); an edit saved at 9 keeps the decoder's.
+    public static let currentProcessVersion = 10
 
     /// Whether Heal matches a spot to a thin band beyond its edge (`SpotRemoval.edgeBand`), from
     /// process version 9, rather than to everything around it out to a few radii.
