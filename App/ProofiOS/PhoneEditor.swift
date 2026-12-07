@@ -237,7 +237,7 @@ struct PhoneEditor: View {
 
     private var moreMenu: some View {
         Menu {
-            // Side by side in one row, so the menu fits without scrolling (#288).
+            // The canvas's two tools side by side in one row, so the menu fits without scrolling (#288).
             ControlGroup {
                 Button("Spot Removal", systemImage: "bandage") { library.toggleSpotRemoval() }
                     .disabled(!isEditable || library.selectedEdit == nil)
@@ -253,10 +253,6 @@ struct PhoneEditor: View {
                     Button("Masks", systemImage: "circle.lefthalf.filled") { library.toggleMasks() }
                         .disabled(!isEditable || library.selectedEdit == nil)
                 }
-                Button("Share", systemImage: "square.and.arrow.up") {
-                    if let photo { library.requestExport(of: [photo]) }
-                }
-                .disabled(!isEditable || library.exports.isVisible)
             }
             Section {
                 Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }
@@ -268,7 +264,13 @@ struct PhoneEditor: View {
                 }
                 .disabled(!isEditable)
             }
+            // Share with Copy and Paste Edits: each takes the photo or its edit elsewhere, rather
+            // than opening a tool on it as the row above does.
             Section {
+                Button("Share", systemImage: "square.and.arrow.up") {
+                    if let photo { library.requestExport(of: [photo]) }
+                }
+                .disabled(!isEditable || library.exports.isVisible)
                 Button("Copy Edits", systemImage: "doc.on.doc") { library.copyEdits() }
                     .disabled(!library.canCopySettings)
                 Button("Paste Edits", systemImage: "doc.on.clipboard") {
