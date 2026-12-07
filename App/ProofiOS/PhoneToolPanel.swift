@@ -216,6 +216,11 @@ private struct PhoneToolContent: View {
                                        ? "Sets Exposure for the film"
                                        : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
                 }
+                if tool == .finish {
+                    // Here rather than in the editor's top bar, which keeps Share and More (#288).
+                    Button("Crop", systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
+                        .disabled(library.selectedEdit == nil)
+                }
                 // Icons rather than words in the bar, as the tool sheets had them (#383).
                 Button("Reset", systemImage: "arrow.counterclockwise") { reset() }
                     .disabled(!canReset)

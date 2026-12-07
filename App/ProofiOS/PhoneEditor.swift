@@ -214,14 +214,9 @@ struct PhoneEditor: View {
                 ToolbarSpacer(.flexible, placement: .bottomBar)
             }
         } else {
-            // Crop, Share and More as separate buttons, each on its own glass, rather than one group.
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Crop", systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
-                    .disabled(!isEditable || library.selectedEdit == nil)
-            }
-            // Its own button, as in Photos, rather than a row in More, so More fits without
-            // scrolling (#288).
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            // Share and More as separate buttons, each on its own glass, rather than one group.
+            // Share is its own button, as in Photos, so More fits without scrolling; Crop is in
+            // Finish's bar (#288).
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Share", systemImage: "square.and.arrow.up") {
                     if let photo { library.requestExport(of: [photo]) }
