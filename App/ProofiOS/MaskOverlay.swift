@@ -11,7 +11,7 @@ import UIKit
 /// chosen, without pressure. While a color range's eyedropper is on, a touch shows a loupe above
 /// the finger, and lifting picks the color under it. Two fingers pinch to zoom and drag to pan,
 /// since one finger paints.
-/// A hovering Pencil, or the pointer, shows the brush's size. On iPhone, tapping a pin offers Remove
+/// A hovering Pencil, or the pointer, shows the brush's size. On iPhone, tapping a pin offers Delete
 /// beside it, as Spot Removal does for a spot (#288). A temporary tool, so it may sit on the photo.
 struct MaskOverlay: View {
     let library: Library
@@ -26,7 +26,7 @@ struct MaskOverlay: View {
     @State private var press = MaskPress()
     /// The finger or Pencil while a color range's eyedropper is on, in points from the top left.
     @State private var picking: CGPoint?
-    /// The mask Remove is offered beside, after a tap on its pin, on iPhone.
+    /// The mask Delete is offered beside, after a tap on its pin, on iPhone.
     @State private var removalOffer: MaskID?
 
     /// The ring that marks the point picked around the finger, in points.
@@ -105,20 +105,20 @@ struct MaskOverlay: View {
                 : (paints ? "Drag to paint the mask" : "Drag a mask's pin to move it"))
             .accessibilityActions {
                 if let id = library.selectedMaskID, layout.pinPoint(of: layers[id.layer].masks[id.mask]) != nil {
-                    Button("Remove Mask") { library.removeMask(id) }
+                    Button("Delete Mask") { library.removeMask(id) }
                 }
             }
-            // After the photo's accessibility element, so Remove is a button of its own.
+            // After the photo's accessibility element, so Delete is a button of its own.
             .overlay {
                 if let id = removalOffer, id == library.selectedMaskID,
                    let pin = layout.pinPoint(of: layers[id.layer].masks[id.mask]) {
                     let reach = MaskReach.touch.pin
-                    PhotoRemoveButton {
+                    PhotoDeleteButton {
                         library.removeMask(id)
                         removalOffer = nil
                     }
                     // Below the pin, clear of a radial gradient's handles above it.
-                    .position(PhotoRemoveButton.position(
+                    .position(PhotoDeleteButton.position(
                         beside: CGRect(x: pin.x - reach, y: pin.y - reach, width: reach * 2, height: reach * 2),
                         prefersBelow: true, in: geometry.size))
                 }

@@ -9,7 +9,7 @@ import SwiftUI
 /// pointer, a drag that starts on the curve adds a point and moves it in one go. On touch only a
 /// drag that starts on a point is the editor's; every other drag scrolls the panel (#504).
 /// A point is removed by dragging it off the graph, by double-clicking or double-tapping it, or by selecting
-/// it and pressing Delete. On touch, tapping a point also offers a Remove button beside it, since
+/// it and pressing Delete. On touch, tapping a point also offers a Delete button beside it, since
 /// a double-tap and a drag off the graph can't be seen. The end points can't be removed. Arrow keys nudge the selected point,
 /// Shift for larger steps.
 /// The handles apply before the points: the graph draws the whole channel, handles and points
@@ -395,7 +395,7 @@ public struct CurveEditor: View {
         if let index = removalOffer, points.indices.contains(index) {
             let center = position(of: points[index], in: Self.plotSize(canvasSize))
             let x = center.x + Self.inset, y = center.y + Self.inset
-            Button("Remove") {
+            Button("Delete") {
                 selected = index
                 removeSelected()
                 removalOffer = nil
@@ -526,7 +526,7 @@ public struct CurveEditor: View {
     #if os(macOS)
     private static let hint = "Click to add a point, or drag the curve to add one and move it. Drag a point off the graph or double-click it to remove it."
     #else
-    private static let hint = "Tap to add a point, and drag a point to move it. Tap a point for Remove, or drag it off the graph or double-tap it to remove it."
+    private static let hint = "Tap to add a point, and drag a point to move it. Tap a point for Delete, or drag it off the graph or double-tap it to remove it."
     #endif
 
     static func title(of channel: ToneCurve.Channel) -> String {
