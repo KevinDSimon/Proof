@@ -64,6 +64,11 @@ public struct SpotLayout {
         return Self.reach.target(distances: distances, radii: radii).map { parts[$0] }
     }
 
+    /// The rectangle around what a spot covers on the canvas.
+    public func bounds(of spot: Spot) -> CGRect {
+        outline(of: spot).boundingRect
+    }
+
     /// How far a spot's source is from it on the canvas, in points.
     func sourceOffset(of spot: Spot) -> CGVector {
         let center = shown(spot.center), source = shown(spot.source)

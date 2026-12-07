@@ -7,7 +7,8 @@ import SwiftUI
 /// photos are done. The panel is part of the layout rather than a sheet, so it stays up; it has
 /// three heights, and the photo resizes to stay whole above it. Crop, in the navigation bar, turns
 /// the canvas into a crop mode (`PhoneCropToolbar`). Share, Undo, History, Copy and Paste, Compare,
-/// the histogram and Reset are in the More menu. It is pushed from the Edit button of the photo
+/// the histogram and Reset are in the More menu, with Spot Removal, which like Crop is a mode of the
+/// canvas with its own panel (#288). It is pushed from the Edit button of the photo
 /// selected in the grid (#292), and Back returns there. Turned to landscape, it shows only the
 /// photo, and turning back brings the panel back as it was (#321). iPad keeps `PhotoView`.
 struct PhoneEditor: View {
@@ -41,7 +42,7 @@ struct PhoneEditor: View {
                 // A small floating panel, shown only while it is turned on in More, so it may sit
                 // over the corner of the canvas as a temporary tool does.
                 .overlay(alignment: .topLeading) {
-                    if isHistogramShown && !library.isCropping && !isFullScreen {
+                    if isHistogramShown && !library.isCropping && !isInTool && !isFullScreen {
                         HistogramView(histogram: library.selectedHistogram, height: 48)
                             .equatable()
                             .frame(width: 120)
@@ -60,6 +61,9 @@ struct PhoneEditor: View {
                 } else {
                     PhoneStraightenSlider(library: library)
                 }
+            } else if library.isRemovingSpots && !isFullScreen {
+                PhoneSpotPanel(library: library, availableHeight: availableHeight)
+                    .transition(.move(edge: .bottom))
             } else if isPanelShown {
                 PhoneToolPanel(library: library, renderer: renderer, tool: $tool,
                                sections: $sections, range: $range, availableHeight: availableHeight) {
@@ -77,8 +81,9 @@ struct PhoneEditor: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { photoAreaBottom = $0 }
         .animation(.snappy(duration: 0.25), value: isHistogramShown)
         .animation(.snappy(duration: 0.3), value: isPanelShown)
+        .animation(.snappy(duration: 0.3), value: library.isRemovingSpots)
         .background(Color.interfaceBackground.ignoresSafeArea())
-        .navigationTitle(library.isCropping ? "Crop" : library.isSamplingWhiteBalance ? "White Balance" : library.windowTitle)
+        .navigationTitle(title)
         .navigationSubtitle(library.browse.isShowingOriginal && !isInCanvasMode ? "Original" : "")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isInTool || isInCanvasMode)
@@ -86,13 +91,14 @@ struct PhoneEditor: View {
         .statusBarHidden(isFullScreen)
         .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
         .sheet(isPresented: isSheetUp) {
-            touchToolSheet
-                // The touch tools' panels keep the iPad inspector's colors, cards on the canvas gray.
+            MasksInspector(library: library, renderer: renderer)
+                // Masks keeps the controls it had in the iPhone inspector sheet (#228) until
+                // it has its own panel (#288), with the iPad inspector's cards on the canvas gray.
                 .presentationBackground(Color.interfaceBackground)
                 .presentationDetents([.toolCompact, .medium])
                 .presentationBackgroundInteraction(.enabled)
                 .presentationContentInteraction(.scrolls)
-                // Their controls are only here, so the sheet stays up until Done.
+                // Its controls are only here, so the sheet stays up until Done.
                 .interactiveDismissDisabled()
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { sheetTop = $0 }
                 .onDisappear { sheetTop = nil }
@@ -126,18 +132,16 @@ struct PhoneEditor: View {
         library.selectedEdit == nil ? nil : photo
     }
 
-    // MARK: Sheets
-
-    /// Spot removal and masks keep the controls they had in the iPhone inspector sheet (#228).
-    @ViewBuilder private var touchToolSheet: some View {
-        if library.isRemovingSpots {
-            SpotRemovalInspector(library: library)
-        } else {
-            MasksInspector(library: library, renderer: renderer)
-        }
+    private var title: String {
+        if library.isCropping { return "Crop" }
+        if library.isSamplingWhiteBalance { return "White Balance" }
+        if library.isRemovingSpots { return "Spot Removal" }
+        return library.windowTitle
     }
 
-    /// A touch tool whose controls are in a sheet. Crop has its controls around the photo instead.
+    // MARK: Sheets
+
+    /// A tool that draws on the photo, with Undo and Done in the bar.
     private var isInTool: Bool { library.isRemovingSpots || library.isMasking }
 
     /// Crop and the white balance eyedropper are modes of the canvas, with their own bars.
@@ -157,7 +161,7 @@ struct PhoneEditor: View {
     }
 
     private var isSheetUp: Binding<Bool> {
-        Binding(get: { isInTool && !isFullScreen }, set: { _ in })
+        Binding(get: { library.isMasking && !isFullScreen }, set: { _ in })
     }
 
     private var sheetInset: CGFloat {
@@ -199,9 +203,13 @@ struct PhoneEditor: View {
             PhoneCropToolbar(library: library, isPerspective: $isPerspective)
         } else if library.isSamplingWhiteBalance {
             PhoneWhiteBalanceToolbar(library: library) { tool = .color }
-        } else if library.isRemovingSpots || library.isMasking {
-            // Not reachable from the iPhone's interface until #288, but a keyboard's shortcuts
-            // still open them, so they can be left.
+        } else if isInTool {
+            // More is hidden in a tool, so Undo has its own button. Masks isn't in More yet
+            // (#288), but a keyboard's shortcut still opens it.
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }
+                    .disabled(!library.canUndoEdit)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 // The filled checkmark that ends a temporary mode, as Select's does (decision 0041).
                 Button("Done", systemImage: "checkmark", role: .confirm) {
@@ -233,7 +241,10 @@ struct PhoneEditor: View {
 
     private var moreMenu: some View {
         Menu {
-            Section {
+            // Side by side in one row, so the menu fits without scrolling (#288).
+            ControlGroup {
+                Button("Spot Removal", systemImage: "bandage") { library.toggleSpotRemoval() }
+                    .disabled(!isEditable || library.selectedEdit == nil)
                 Button("Share", systemImage: "square.and.arrow.up") {
                     if let photo { library.requestExport(of: [photo]) }
                 }

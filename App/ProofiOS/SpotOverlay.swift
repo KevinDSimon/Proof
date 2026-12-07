@@ -7,7 +7,8 @@ import UIKit
 /// it, filled from a nearby area Proof chooses, and a drag paints a stroke over a longer mark,
 /// such as a hair. A press on a spot, or on the selected spot's source, selects it and drags it.
 /// Two fingers pinch to zoom and drag to pan, since one finger paints. A hovering Pencil, or the
-/// pointer, shows the next spot's size. A temporary tool, so it may sit on the photo.
+/// pointer, shows the next spot's size. On iPhone, tapping a spot offers Remove beside it, as the
+/// Curve does for a point. A temporary tool, so it may sit on the photo.
 struct SpotOverlay: View {
     let library: Library
     let renderer: RAWRenderer
@@ -19,6 +20,8 @@ struct SpotOverlay: View {
 
     @State private var hover: CGPoint?
     @State private var press = SpotPress()
+    /// The spot Remove is offered beside, after a tap on it, on iPhone.
+    @State private var removalOffer: Int?
 
     var body: some View {
         GeometryReader { geometry in
@@ -31,15 +34,23 @@ struct SpotOverlay: View {
             ToolTouches { touch in
                 switch touch {
                 case let .moved(start, location):
+                    removalOffer = nil
                     press.moved(from: start, to: location, layout: layout, library: library)
                 case let .ended(start, location):
-                    press.ended(at: location, distance: hypot(location.x - start.x, location.y - start.y),
-                                layout: layout, library: library, renderer: renderer)
+                    let distance = hypot(location.x - start.x, location.y - start.y)
+                    // A press already on a spot or source, which lifted without moving it.
+                    let tappedExisting = press.isActive && press.painted == nil && distance < 4
+                    press.ended(at: location, distance: distance, layout: layout, library: library, renderer: renderer)
+                    if tappedExisting && UIDevice.current.userInterfaceIdiom == .phone {
+                        removalOffer = library.selectedSpot
+                    }
                 case let .hover(location):
                     hover = location
                 case let .zoom(factor, center):
+                    removalOffer = nil
                     zoom.zoom(by: factor, keeping: CGPoint(x: center.x * pixelsPerPoint, y: center.y * pixelsPerPoint))
                 case let .pan(delta):
+                    removalOffer = nil
                     zoom.pan(by: CGVector(dx: delta.dx * pixelsPerPoint, dy: delta.dy * pixelsPerPoint))
                 case .zoomEnded:
                     zoom.settle()
@@ -54,6 +65,28 @@ struct SpotOverlay: View {
             .accessibilityLabel("Photo")
             .accessibilityValue(spots.count == 1 ? "1 spot" : "\(spots.count) spots")
             .accessibilityHint("Tap a blemish to remove it, or drag over a longer one, such as a hair")
+            .accessibilityActions {
+                if let selected {
+                    Button("Remove Spot") { library.removeSpot(at: selected) }
+                }
+            }
+            // After the photo's accessibility element, so Remove is a button of its own.
+            .overlay {
+                if let index = removalOffer, index == selected {
+                    let spot = spots[index]
+                    PhotoRemoveButton {
+                        library.removeSpot(at: index)
+                        removalOffer = nil
+                    }
+                    // Away from the source, so it can still be dragged.
+                    .position(PhotoRemoveButton.position(
+                        beside: layout.bounds(of: spot),
+                        prefersBelow: layout.shown(spot.source).y < layout.shown(spot.center).y,
+                        in: geometry.size))
+                }
+            }
+            // Undo and Redo can put another spot in this one's place.
+            .onChange(of: spots.count) { removalOffer = nil }
         }
     }
 }
