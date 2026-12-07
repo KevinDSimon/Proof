@@ -3,8 +3,8 @@ import ProofUI
 import SwiftUI
 
 /// Spot Removal's controls on iPhone (#288), in a panel below the photo where the tool tabs were:
-/// Heal or Clone, the selected spot's Size, Feather and Opacity, and Delete Spot. Spots are placed,
-/// painted and moved on the photo itself (`SpotOverlay`). It is as tall as its controls, up to half
+/// Heal or Clone, and the selected spot's Size, Feather and Opacity. Spots are placed, painted,
+/// moved and removed on the photo itself (`SpotOverlay`). It is as tall as its controls, up to half
 /// the space, and scrolls beyond that, as with larger text.
 struct PhoneSpotPanel: View {
     let library: Library
@@ -23,14 +23,6 @@ struct PhoneSpotPanel: View {
                 .segmentedPicker()
                 .labelsHidden()
                 SpotSliders(library: library)
-                Button {
-                    if let index = library.selectedSpot { library.removeSpot(at: index) }
-                } label: {
-                    Text("Delete Spot").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(library.selectedSpot == nil)
             }
             .padding(GroupedStyle.sheetMargin)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
