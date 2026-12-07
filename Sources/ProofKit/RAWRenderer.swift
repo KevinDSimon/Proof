@@ -1048,8 +1048,9 @@ public actor RAWRenderer {
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
         // vignetting, distortion, perspective and spot removal. White
         // balance is in Kelvin and tint; exposure in stops.
-        // Noise reduction is the decoder's own. So is sharpening before process version 8, which
-        // it applies only above half size; from 8 Proof sharpens after the film (decision 0075).
+        // Before process version 8 sharpening is the decoder's own, applied only above half
+        // size; from 8 Proof sharpens after the film (decision 0075). Noise reduction is the
+        // decoder's before version 10 (decision 0087).
         let whiteBalance = recipe.basic.whiteBalance(asShot: asShot)
         filter.neutralTemperature = Float(whiteBalance.temperature)
         filter.neutralTint = Float(whiteBalance.tint)
@@ -1058,6 +1059,11 @@ public actor RAWRenderer {
         var detail = recipe.detail.decoded(camera: cameraDetail)
         if decodesFlat ?? recipe.decodesFlat, detail.tone != nil { detail.tone = .flat }
         if recipe.sharpensItself { detail.sharpness = Sharpening.decoderAmount(for: filter.decoderVersion) }
+        if recipe.reducesNoiseItself {
+            detail.luminanceNoiseReduction = 0
+            detail.colorNoiseReduction = 0
+            detail.detail = cameraDetail.detail
+        }
         detail.apply(to: filter)
         // The lens profile corrects distortion and vignetting as the decoder reads the file.
         // A photo without one is left alone.
@@ -1068,8 +1074,13 @@ public actor RAWRenderer {
         // `decodedRAW` is this decode made earlier, for renders that share it.
         guard let raw = decodedRAW ?? filter.outputImage else { return nil }
         if stopsAfterDecode { return raw }
+        // Noise reduction first, on pixels nothing has moved or resampled. Only for a photo the
+        // decoder could smooth: a JPEG or HEIC was smoothed by its camera.
+        let smoothed = filter.isColorNoiseReductionSupported || filter.isLuminanceNoiseReductionSupported
+            ? NoiseReduction.of(recipe, camera: cameraDetail, decodeScale: filter.scaleFactor)?.apply(to: raw) ?? raw
+            : raw
         // Chromatic aberration next, about the center of the whole photo, where the lens's was.
-        let aligned = ChromaticAberration.apply(recipe.lens.chromaticAberration, to: raw)
+        let aligned = ChromaticAberration.apply(recipe.lens.chromaticAberration, to: smoothed)
         // Manual lens vignetting and distortion, for lenses without a profile. Vignetting first,
         // since the lens's falloff is centered where the sensor recorded it.
         let undistorted = LensDistortion.apply(recipe.lens.distortion,

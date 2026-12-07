@@ -4,7 +4,8 @@ import Foundation
 /// Sharpening and noise reduction, as the Detail card shows them. Each runs from 0 to 100, and
 /// `nil` keeps the camera's default, which `CIRAWFilter` chooses for each photo from its camera
 /// and ISO. Decision 0016 sets out which of `CIRAWFilter`'s controls these are and why; from
-/// process version 8 sharpening is Proof's own (`Sharpening`, decision 0075).
+/// process version 8 sharpening is Proof's own (`Sharpening`, decision 0075), and from 10 noise
+/// reduction is too (`NoiseReduction`, decision 0087).
 public struct DetailAdjustments: Codable, Equatable, Sendable {
     /// How strongly edges are sharpened.
     public var sharpening: Double?
@@ -79,6 +80,10 @@ extension EditRecipe {
     /// Whether Proof sharpens the photo itself (`Sharpening`) instead of the decoder: from process
     /// version 8 (decision 0075).
     public var sharpensItself: Bool { processVersion >= 8 }
+
+    /// Whether Proof reduces noise itself (`NoiseReduction`) instead of the decoder: from process
+    /// version 10 (decision 0087).
+    public var reducesNoiseItself: Bool { processVersion >= 10 }
 
     /// The detail amounts the sliders show: the edit's, and the defaults where it has none. From
     /// process version 8 a photo with a film starts at 50, Negs' scanner sharpening; otherwise

@@ -26,8 +26,8 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Texture, clarity, dehaze, vibrance and saturation, and an Auto button
 - Tone curve for all channels or red, green and blue separately, with a histogram, and with a film chosen, the film's own response drawn behind it
 - Selective color: hue, saturation and brightness for eight color ranges
-- Black and white with red, green and blue filters
-- Sharpening and noise reduction, with zoom to 100% and beyond
+- Black and white with Green, Yellow-green, Yellow, Orange and Red filters
+- Sharpening and noise reduction that look on screen as they will in the export, with zoom to 100% and beyond
 - Lens corrections from the camera's profile, manual distortion, chromatic aberration and lens vignetting
 - Perspective correction, automatic or guided by lines you draw
 - Crop, straighten, rotate and flip
@@ -38,7 +38,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 
 **Looks and effects**
 
-- Film stocks simulated by spektrafilm, each printed on the paper its profile was made for: color negatives (Kodak Portra 160, 400 and 800, Ektar 100, Gold 200, Ultramax 400, Fujifilm C200, X-TRA 400 and Pro 400H), cine stocks (Kodak Vision3 50D, 250D and 500T, and CineStill 800T from Negs, adapted from Fotufilm), slide films, scanned with no paper (Fujifilm Velvia 50 and Provia 100F, and Kodak Ektachrome 100 and Kodachrome 64, with Velvia 50 from Negs, adapted from Fotufilm), and black-and-white stocks (Kodak Tri-X 400, Ilford HP5 Plus and Delta 3200, and Fujifilm Acros 100 II from Negs, printed on Ilford Multigrade RC Deluxe, with Green, Yellow-green, Yellow, Orange and Red filters on the lens), where exposure changes the look as it does on film, with each stock's own grain and halation, which one Character slider turns down together. Choosing a stock meters the photo first, center-weighted, as Negs does, and sets Exposure so the middle tones reach the film at middle gray; on the Mac and iPad, Auto Exposure can also meter with Matrix, Partial or Highlight-weighted, or with Camera, which matches the brightness of the preview the camera stored in the file. On the Mac and iPad, the inspector's Looks card comes first and shows the stocks as previews of the photo, and the other tools follow below. On iPhone, editing starts with the film and the exposure, and the other tools are under Fine-tune
+- Film stocks simulated by spektrafilm, each printed on the paper its profile was made for: color negatives (Kodak Portra 160, 400 and 800, Ektar 100, Gold 200, Ultramax 400, Fujifilm C200, X-TRA 400 and Pro 400H), cine stocks (Kodak Vision3 50D, 250D and 500T, and CineStill 800T from Negs, adapted from Fotufilm), slide films, scanned with no paper (Fujifilm Velvia 50 and Provia 100F, and Kodak Ektachrome 100 and Kodachrome 64, with Velvia 50 from Negs, adapted from Fotufilm), and black-and-white stocks (Kodak Tri-X 400, Ilford HP5 Plus and Delta 3200, and Fujifilm Acros 100 II from Negs, printed on Ilford Multigrade RC Deluxe, with Green, Yellow-green, Yellow, Orange and Red filters on the lens), where exposure changes the look as it does on film, with each stock's own grain and halation, which one Character slider turns down together. Choosing a stock meters the photo first, center-weighted, as Negs does, and sets Exposure so the middle tones reach the film at middle gray; on the Mac and iPad, Auto Exposure can also meter with Matrix, Partial or Highlight-weighted, or with Camera, which matches the brightness of the preview the camera stored in the file. On the Mac and iPad, the inspector's Looks card comes first and shows the stocks as previews of the photo, and the other tools follow below. On iPhone, Looks, Light, Color and Finish are tabs in a panel below the photo, Crop is in the top bar, and Spot Removal and Masks are under More
 - Photos edited with a `.cube` LUT before LUTs were removed (#467) keep it: the Looks card shows its name and strength, and can remove it
 - Vignette, film grain, halation and bloom
 - Lens diffusion filters: Glimmerglass, Black Pro-Mist, Pro-Mist and CineBloom, at the grades they are sold in
@@ -85,7 +85,7 @@ swift test
 | Path | What it is |
 | --- | --- |
 | `App/` | The Mac app and the iPad and iPhone app (SwiftUI) |
-| `Sources/ProofKit` | The editing engine: edit settings, rendering, sidecars, XMP and LUTs. It builds for macOS and iOS, so a later iPad and iPhone app can reuse it. |
+| `Sources/ProofKit` | The editing engine: edit settings, rendering, sidecars, XMP and LUTs. It builds for macOS and iOS, and the Mac app and the iPad and iPhone app share it. |
 | `Sources/ProofUI` | The app model the Mac app shares with the iPad and iPhone app |
 | `Tests/ProofKitTests` | Tests for the engine |
 | `docs/` | Architecture, the edit file format, releasing, the roadmap and decision records |

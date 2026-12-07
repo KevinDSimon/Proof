@@ -93,8 +93,8 @@ struct DetailTests {
     }
 
     /// Records how long a detail slider change takes on the 60 MP sample: at a full-screen fit,
-    /// and on a Retina window's region at 100%. Noise reduction repeats the RAW decode, since it is
-    /// the decoder's own; sharpening reruns only the stages from the film on (decision 0075).
+    /// and on a Retina window's region at 100%. Neither repeats the RAW decode, since both are
+    /// Proof's own (decisions 0075 and 0087).
     @Test("Detail slider render timings", .enabled(if: timesSamplePhoto))
     func detailTimings() async throws {
         let renderer = try RAWRenderer()

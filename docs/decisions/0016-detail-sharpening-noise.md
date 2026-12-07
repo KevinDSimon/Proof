@@ -1,7 +1,7 @@
 # 0016. Sharpening and noise reduction from CIRAWFilter
 
 Date: 2026-11-10
-Status: Accepted; sharpening from process version 8 is superseded by [0075](0075-own-sharpening.md)
+Status: Accepted; sharpening from process version 8 is superseded by [0075](0075-own-sharpening.md), and noise reduction from version 10 by [0087](0087-own-noise-reduction.md)
 
 ## Context
 Issue #104 adds a Detail card with sharpening and noise reduction. `CIRAWFilter` already sharpens and reduces noise during the decode, with defaults it chooses for each photo. On the sample photo (Leica M11, ISO 64, decoder version 8) it reports support for `sharpnessAmount` (default 1), `detailAmount` (0), `luminanceNoiseReductionAmount` (0), `colorNoiseReductionAmount` (0.5), `contrastAmount` and `moireReductionAmount`. It has no sharpening radius or masking. Measured on 256-pixel crops:
