@@ -241,11 +241,10 @@ struct PhoneEditor: View {
 
     private var moreMenu: some View {
         Menu {
-            Section {
+            // Side by side in one row, so the menu fits without scrolling (#288).
+            ControlGroup {
                 Button("Spot Removal", systemImage: "bandage") { library.toggleSpotRemoval() }
                     .disabled(!isEditable || library.selectedEdit == nil)
-            }
-            Section {
                 Button("Share", systemImage: "square.and.arrow.up") {
                     if let photo { library.requestExport(of: [photo]) }
                 }
