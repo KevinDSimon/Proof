@@ -27,6 +27,7 @@ extension LibraryPlatform {
             }
         },
         sidewaysDrag: { view, actions in AnyView(view.gesture(SidewaysDrag(actions: actions))) },
+        curvePointDrag: { view, actions in AnyView(view.gesture(CurvePointDrag(actions: actions))) },
         reducesMotion: { UIAccessibility.isReduceMotionEnabled },
         tapSelectsPhoto: { UIDevice.current.userInterfaceIdiom == .phone },
         folderName: { url in
