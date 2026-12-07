@@ -253,6 +253,10 @@ struct PhoneMaskMenu: View {
                         library.changeMask(MaskID(layer: index, mask: 0)) { $0.isInverted.toggle() }
                     }
                 }
+                // Tints the mask's area red on the photo. A new mask turns it on and moving a
+                // slider turns it off, as on the Mac.
+                Toggle("Show Overlay", systemImage: "circle.dashed.rectangle", isOn: Binding(
+                    get: { library.showsMaskOverlay }, set: { library.showsMaskOverlay = $0 }))
                 Button(layer.isEnabled ? "Hide" : "Show", systemImage: layer.isEnabled ? "eye.slash" : "eye") {
                     library.changeLayer(at: index) { $0.isEnabled.toggle() }
                 }
