@@ -29,6 +29,9 @@ struct PhoneEditor: View {
     @State private var isHistogramShown = false
     /// While cropping, whether the Transform sliders show in place of Straighten.
     @State private var isPerspective = false
+    /// The mask being renamed from the title menu, by its place in the recipe's layers.
+    @State private var renamingMask: Int?
+    @State private var newMaskName = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,6 +102,23 @@ struct PhoneEditor: View {
             isPerspective = false
         }
         .toolbar { toolbar }
+        // While Masks is open, the title is the selected mask's name and opens a menu of the masks
+        // and what can be done to the selected one (#288).
+        .modifier(MaskTitleMenu(isShown: library.isMasking) {
+            PhoneMaskMenu(library: library, renderer: renderer) { index in
+                newMaskName = library.layers.indices.contains(index) ? library.layers[index].name : ""
+                renamingMask = index
+            }
+        })
+        .alert("Rename Mask", isPresented: Binding(get: { renamingMask != nil }, set: { if !$0 { renamingMask = nil } })) {
+            TextField("Name", text: $newMaskName)
+            Button("Rename") {
+                let name = newMaskName.trimmingCharacters(in: .whitespaces)
+                if let index = renamingMask, !name.isEmpty { library.changeLayer(at: index) { $0.name = name } }
+                renamingMask = nil
+            }
+            Button("Cancel", role: .cancel) { renamingMask = nil }
+        }
         // Editing starts on the look, or on Light for a photo edited without a film
         // without a LUT (decision 0067). Chosen once the photo's edit is read, as the Mac inspector's segment is.
         .onChange(of: openedEdit, initial: true) {
@@ -116,7 +136,7 @@ struct PhoneEditor: View {
         if library.isCropping { return "Crop" }
         if library.isSamplingWhiteBalance { return "White Balance" }
         if library.isRemovingSpots { return "Spot Removal" }
-        if library.isMasking { return "Masks" }
+        if library.isMasking { return library.shownLayer?.name ?? "Masks" }
         return library.windowTitle
     }
 
@@ -205,8 +225,18 @@ struct PhoneEditor: View {
             ControlGroup {
                 Button("Spot Removal", systemImage: "bandage") { library.toggleSpotRemoval() }
                     .disabled(!isEditable || library.selectedEdit == nil)
-                Button("Masks", systemImage: "circle.lefthalf.filled") { library.toggleMasks() }
+                // With no masks yet, the kinds straight away, so choosing one opens Masks with it.
+                if library.layers.isEmpty {
+                    Menu {
+                        PhoneMaskKinds(library: library, renderer: renderer, opensMasks: true)
+                    } label: {
+                        Label("Masks", systemImage: "circle.lefthalf.filled")
+                    }
                     .disabled(!isEditable || library.selectedEdit == nil)
+                } else {
+                    Button("Masks", systemImage: "circle.lefthalf.filled") { library.toggleMasks() }
+                        .disabled(!isEditable || library.selectedEdit == nil)
+                }
                 Button("Share", systemImage: "square.and.arrow.up") {
                     if let photo { library.requestExport(of: [photo]) }
                 }
@@ -255,4 +285,19 @@ struct PhoneEditor: View {
     private var photo: PhotoReference? { library.browse.selectedPhoto }
 
     private var isEditable: Bool { photo?.isEditable != false }
+}
+
+/// The title menu only while Masks is open: an empty `toolbarTitleMenu` still draws its chevron
+/// beside the photo's name.
+private struct MaskTitleMenu<Menu: View>: ViewModifier {
+    let isShown: Bool
+    @ViewBuilder let menu: () -> Menu
+
+    func body(content: Content) -> some View {
+        if isShown {
+            content.toolbarTitleMenu { menu() }
+        } else {
+            content
+        }
+    }
 }
