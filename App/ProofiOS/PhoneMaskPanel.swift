@@ -15,6 +15,8 @@ struct PhoneMaskPanel: View {
     let renderer: RAWRenderer?
     /// The height the editor gives the photo and the panel together.
     let availableHeight: CGFloat
+    /// Hides the panel, leaving the photo to paint on.
+    let hide: () -> Void
 
     @State private var tab = MaskTab.light
 
@@ -26,15 +28,11 @@ struct PhoneMaskPanel: View {
                 empty
             }
         }
-        .frame(height: availableHeight / 2, alignment: .top)
-        .background(Color.toolPanel)
-        // Floats inset from the screen's edges, as the tool panel does (decision 0082).
-        .clipShape(ConcentricRectangle(corners: .concentric(minimum: 28), isUniform: true))
-        .padding([.horizontal, .bottom], 8)
-        .ignoresSafeArea(edges: .bottom)
         // iOS draws the selected tab and buttons in the accent color, the highlight, which marks
         // only switches and selection (decision 0041).
         .tint(.white)
+        // Sized, dragged and hidden as the tool panel is (decision 0082).
+        .modifier(PhonePanelHeight(availableHeight: availableHeight, label: "Mask Controls", hide: hide))
         // A new brush mask opens on its brush, ready to paint; a mask without that tab on Light.
         .onChange(of: library.selectedLayer, initial: true) {
             if MaskPress.paints(library) && library.shownLayer.map({ $0.isUnpainted }) == true {
@@ -145,7 +143,8 @@ private struct MaskTabContent: View {
             .controlSize(.large)
         }
         .padding(.horizontal, GroupedStyle.sheetMargin)
-        .padding(.top, 14)
+        // Below the grabber, which sits over the bar.
+        .padding(.top, PhonePanelHeight.grabberHeight)
         .padding(.bottom, 4)
     }
 

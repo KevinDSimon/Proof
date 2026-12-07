@@ -19,6 +19,8 @@ struct PhoneEditor: View {
     @State private var tool = PhoneTool.looks
     /// Whether the tool panel was dragged away, leaving Show Tools in the bottom toolbar.
     @State private var isPanelHidden = false
+    /// The Masks panel put away, leaving the photo to paint on; shown again each time Masks opens.
+    @State private var isMaskPanelHidden = false
     /// Whether the photo's opening tool has been chosen, once its edit was read.
     @State private var hasOpened = false
     /// Each tool's segment, and Selective Color's range, kept as the tabs change.
@@ -63,9 +65,11 @@ struct PhoneEditor: View {
             } else if library.isRemovingSpots && !isFullScreen {
                 PhoneSpotPanel(library: library, availableHeight: availableHeight)
                     .transition(.move(edge: .bottom))
-            } else if library.isMasking && !isFullScreen {
-                PhoneMaskPanel(library: library, renderer: renderer, availableHeight: availableHeight)
-                    .transition(.move(edge: .bottom))
+            } else if library.isMasking && !isFullScreen && !isMaskPanelHidden {
+                PhoneMaskPanel(library: library, renderer: renderer, availableHeight: availableHeight) {
+                    isMaskPanelHidden = true
+                }
+                .transition(.move(edge: .bottom))
             } else if isPanelShown {
                 PhoneToolPanel(library: library, renderer: renderer, tool: $tool,
                                sections: $sections, range: $range, availableHeight: availableHeight) {
@@ -82,6 +86,8 @@ struct PhoneEditor: View {
         .animation(.snappy(duration: 0.3), value: isPanelShown)
         .animation(.snappy(duration: 0.3), value: library.isRemovingSpots)
         .animation(.snappy(duration: 0.3), value: library.isMasking)
+        .animation(.snappy(duration: 0.3), value: isMaskPanelHidden)
+        .onChange(of: library.isMasking) { isMaskPanelHidden = false }
         .background(Color.interfaceBackground.ignoresSafeArea())
         .navigationTitle(title)
         .navigationSubtitle(library.browse.isShowingOriginal && !isInCanvasMode ? "Original" : "")
@@ -196,6 +202,16 @@ struct PhoneEditor: View {
                     if library.isRemovingSpots { library.finishRemovingSpots() } else { library.finishMasking() }
                 }
                 .tint(.highlight)
+            }
+            if library.isMasking && isMaskPanelHidden {
+                // Where the panel's tab bar was, as Show Tools is.
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Show Mask Controls", systemImage: "slider.horizontal.3") {
+                        isMaskPanelHidden = false
+                    }
+                }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
             }
         } else {
             // Crop and More as separate buttons, each on its own glass, rather than one group.
