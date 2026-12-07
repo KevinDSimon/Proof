@@ -54,6 +54,8 @@ The run takes about 11 minutes, most of it the export timings and the comparison
 
 It isn't needed for interface-only changes, recipe or sidecar changes that don't affect rendering, or docs. For those, `swift test` and the run with `PROOF_SAMPLE_DNG` are enough. Close other apps that use the GPU while it runs, since they slow the renders and can make a time check fail. Say in the pull request whether the timing run was made and what it showed.
 
+Five checks are known to fail (decision 0088, #510): the exposure drag under each of the four diffusion filters in `DiffusionTests`, and the full-screen render at 3456×2234 in `EffectsTests`. Any other failure is new.
+
 To measure the peak memory and times of opening, editing, zooming and exporting the photo at an iPhone canvas's size (#236), set `PROOF_MEMORY`. On the Mac, where GPU memory counts toward the footprint:
 
 ```bash
