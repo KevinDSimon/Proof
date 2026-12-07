@@ -214,10 +214,19 @@ struct PhoneEditor: View {
                 ToolbarSpacer(.flexible, placement: .bottomBar)
             }
         } else {
-            // Crop and More as separate buttons, each on its own glass, rather than one group.
+            // Crop, Share and More as separate buttons, each on its own glass, rather than one group.
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Crop", systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
                     .disabled(!isEditable || library.selectedEdit == nil)
+            }
+            // Its own button, as in Photos, rather than a row in More, so More fits without
+            // scrolling (#288).
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Share", systemImage: "square.and.arrow.up") {
+                    if let photo { library.requestExport(of: [photo]) }
+                }
+                .disabled(!isEditable || library.exports.isVisible)
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
@@ -264,13 +273,7 @@ struct PhoneEditor: View {
                 }
                 .disabled(!isEditable)
             }
-            // Share with Copy and Paste Edits: each takes the photo or its edit elsewhere, rather
-            // than opening a tool on it as the row above does.
             Section {
-                Button("Share", systemImage: "square.and.arrow.up") {
-                    if let photo { library.requestExport(of: [photo]) }
-                }
-                .disabled(!isEditable || library.exports.isVisible)
                 Button("Copy Edits", systemImage: "doc.on.doc") { library.copyEdits() }
                     .disabled(!library.canCopySettings)
                 Button("Paste Edits", systemImage: "doc.on.clipboard") {
