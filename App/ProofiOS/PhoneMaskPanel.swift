@@ -3,9 +3,9 @@ import ProofUI
 import SwiftUI
 
 /// Masks' controls on iPhone (#288): the editor's own tool panel, with Light, Color and Finish in
-/// its tab bar, changing the selected mask rather than the whole photo, so a mask is edited as the
-/// photo is. Each tab shows only the sliders a mask has. A brush mask adds a Brush tab where Looks
-/// would be, and a radial gradient a Radial tab with its Feather. Masks are chosen by their pins
+/// the bottom toolbar's glass group (#509), changing the selected mask rather than the whole photo, so a mask is edited as the
+/// photo is. Each tab shows only the sliders a mask has. A brush mask adds Brush where Looks
+/// would be, and a radial gradient Radial with its Feather. Masks are chosen by their pins
 /// on the photo or from the title menu (`PhoneMaskMenu`), and moved, shaped, painted and removed
 /// on the photo itself (`MaskOverlay`). With no masks it offers New Mask. Adding and subtracting
 /// areas and range masks are left to the Mac and iPad; masks made with them there still render
@@ -15,48 +15,36 @@ struct PhoneMaskPanel: View {
     let renderer: RAWRenderer?
     /// The height the editor gives the photo and the panel together.
     let availableHeight: CGFloat
+    /// Chosen in the bottom toolbar.
+    let tab: MaskTab
     /// Hides the panel, leaving the photo to paint on.
     let hide: () -> Void
-
-    @State private var tab = MaskTab.light
 
     var body: some View {
         Group {
             if library.selectedMaskID != nil {
-                tabView
+                let shape = library.shownMask?.shape
+                MaskTabContent(library: library, tab: tab, shape: shape)
+                    .id(tab)
             } else {
                 empty
             }
         }
-        // iOS draws the selected tab and buttons in the accent color, the highlight, which marks
+        // iOS draws buttons in the accent color, the highlight, which marks
         // only switches and selection (decision 0041).
         .tint(.white)
         // Sized, dragged and hidden as the tool panel is (decision 0082).
         .modifier(PhonePanelHeight(availableHeight: availableHeight, label: "Mask Controls", hide: hide))
-        // A new brush mask opens on its brush, ready to paint; a mask without that tab on Light.
-        .onChange(of: library.selectedLayer, initial: true) {
-            if MaskPress.paints(library) && library.shownLayer.map({ $0.isUnpainted }) == true {
-                tab = .shape
-            } else if !Self.tabs(for: library.shownMask?.shape).contains(tab) {
-                tab = .light
-            }
-        }
     }
 
-    private var tabView: some View {
-        let shape = library.shownMask?.shape
-        return TabView(selection: $tab) {
-            ForEach(Self.tabs(for: shape), id: \.self) { tab in
-                Tab(tab.title(for: shape), systemImage: tab.systemImage(for: shape), value: tab) {
-                    MaskTabContent(library: library, tab: tab, shape: shape)
-                }
-            }
-        }
-        // Shrinks out of the way as the sliders scroll down, as the tool panel's does.
-        .tabBarMinimizeBehavior(.onScrollDown)
+    /// The tab to show for the selected mask: a new brush mask opens on its brush, ready to paint,
+    /// and a mask without the tab shown before on Light.
+    static func tab(for library: Library, current: MaskTab) -> MaskTab {
+        if MaskPress.paints(library) && library.shownLayer.map({ $0.isUnpainted }) == true { return .shape }
+        return tabs(for: library.shownMask?.shape).contains(current) ? current : .light
     }
 
-    private static func tabs(for shape: Mask.Shape?) -> [MaskTab] {
+    static func tabs(for shape: Mask.Shape?) -> [MaskTab] {
         switch shape {
         case .brush?, .radial?: [.shape, .light, .color, .finish]
         default: [.light, .color, .finish]
@@ -90,7 +78,7 @@ private extension Layer {
     }
 }
 
-/// One tab's controls under a bar with its name and Reset, as the tool panel's tools have.
+/// One tab's controls under the grabber, as the tool panel's tools have.
 private struct MaskTabContent: View {
     let library: Library
     let tab: MaskTab
@@ -98,7 +86,7 @@ private struct MaskTabContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) {
+            VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) {
                 switch tab {
                 case .shape:
                     if case .brush? = shape {
@@ -111,52 +99,19 @@ private struct MaskTabContent: View {
                 }
             }
             .padding(.horizontal, GroupedStyle.sheetMargin)
-            .padding(.top, 16)
+            .padding(.top, 8)
             .padding(.bottom, GroupedStyle.sheetMargin)
         }
-        // A bar laid out as the tool panel's is, with the sliders fading under it.
-        .safeAreaBar(edge: .top) { header }
+        // Clear space for the grabber, with the sliders fading under it.
+        .safeAreaBar(edge: .top) { Color.clear.frame(height: PhonePanelHeight.grabberHeight) }
         .softTopScrollEdge()
         .background(Color.toolPanel)
-    }
-
-    private var header: some View {
-        ZStack {
-            Text(tab.title(for: shape))
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                Spacer()
-                Button("Reset", systemImage: "arrow.counterclockwise") {
-                    library.changeAdjustments { adjustments in
-                        for keyPath in tab.adjustments { adjustments[keyPath: keyPath] = 0 }
-                    }
-                }
-                .disabled(!canReset)
-                // The brush's and feather's settings have their own resets, on each slider.
-                .opacity(tab.adjustments.isEmpty ? 0 : 1)
-                .accessibilityHidden(tab.adjustments.isEmpty)
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-        }
-        .padding(.horizontal, GroupedStyle.sheetMargin)
-        // Below the grabber, which sits over the bar.
-        .padding(.top, PhonePanelHeight.grabberHeight)
-        .padding(.bottom, 4)
-    }
-
-    private var canReset: Bool {
-        guard let adjustments = library.shownLayer?.adjustments else { return false }
-        return tab.adjustments.contains { adjustments[keyPath: $0] != 0 }
     }
 }
 
 /// The Masks panel's tabs: the selected mask's own settings, for a brush or radial mask, then its
 /// adjustments under the names of the editor's tools that hold the same sliders for the photo.
-private enum MaskTab: Hashable {
+enum MaskTab: Hashable {
     case shape, light, color, finish
 
     var adjustments: [WritableKeyPath<LocalAdjustments, Double>] {
@@ -177,7 +132,7 @@ private enum MaskTab: Hashable {
         }
     }
 
-    func systemImage(for shape: Mask.Shape?) -> String {
+    @MainActor func systemImage(for shape: Mask.Shape?) -> String {
         switch self {
         case .shape: if case .brush? = shape { MasksInspector.symbol(of: .brush) } else { MasksInspector.symbol(of: .radial) }
         case .light: PhoneTool.light.systemImage

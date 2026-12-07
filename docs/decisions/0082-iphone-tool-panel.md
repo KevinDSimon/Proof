@@ -1,7 +1,7 @@
 # 0082. iPhone tool panel
 
 Date: 2026-12-04
-Status: Accepted. Supersedes the bottom toolbar of tool buttons and the tool sheets in 0054, 0067 and #462, and the landscape sheet handling in #321.
+Status: Accepted. Supersedes the bottom toolbar of tool buttons and the tool sheets in 0054, 0067 and #462, and the landscape sheet handling in #321. The tab bar, Show Tools and the place of Crop and Film Character are superseded by 0089.
 
 ## Context
 On iPhone, Looks, Light, Color, Finish and Crop were five buttons in the bottom toolbar, and each tool presented a sheet with a close button. Moving between tools meant closing one sheet and opening another, and the sheet was a modal presentation that held the phone in portrait and needed extra handling to turn to landscape. The owner wants the layout of Find My in iOS 27: a tab bar for the tools with a panel above it that stays on screen, without forcing a modal presentation (#475).

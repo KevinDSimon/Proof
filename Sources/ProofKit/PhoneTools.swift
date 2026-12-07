@@ -31,13 +31,13 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
         case .looks: "camera.filters"
         case .light: "sun.max"
         case .color: "drop.halffull"
-        case .finish: "circle.dotted"
+        case .finish: "triangle.lefthalf.filled"
         case .crop: "crop"
         }
     }
 
-    /// The segments of the tool's sheet, the Mac's card names, for a tool whose sheet has
-    /// more than fits one list. Empty for a sheet of one list.
+    /// The parts of the tool's sheet, named for the Mac's cards and shown one under the other in
+    /// one list (#509). Empty for Looks and Crop.
     public var sections: [PhoneToolSection] {
         switch self {
         case .light: [.tone, .curve]
@@ -47,8 +47,7 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Every slider the tool's sheet can show, in order. A tool with segments shows them one
-    /// segment at a time. Looks has none: it shows the film simulations or the LUT library, as the
+    /// Every slider the tool's sheet can show, in order. Looks has none: it shows the film simulations or the LUT library, as the
     /// Mac's Looks card does, and Exposure, Temperature and the film's grain each stay in one place
     /// under Light, Color or Finish (#454). Crop has no sheet: its sliders are the Transform ones Perspective
     /// shows below the photo in place of Straighten.
@@ -65,18 +64,14 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     /// Whether the tool opens a sheet.
     public var hasSheet: Bool { self != .crop }
 
-    /// Whether the sheet's top bar has Auto, which sets the tool's sliders from the photo, as the
-    /// Mac's Basic card does for its Tone sliders.
-    public var hasAuto: Bool { self == .light }
-
     /// Whether the sheet opens at the medium height rather than the compact one: the segments and
     /// rows above the sliders leave no room for one at the compact height, and Looks's rows of
-    /// stocks and LUTs need more than one row's room (#457). Light opens on Tone, whose sliders
-    /// start right under the segments, so it keeps the compact height.
+    /// stocks and LUTs need more than one row's room (#457). Light starts with its sliders, so it
+    /// keeps the compact height.
     public var opensAtMediumHeight: Bool { self == .color || self == .finish || self == .looks }
 }
 
-/// One segment of an iPhone tool sheet, named for the Mac's card it comes from.
+/// One part of an iPhone tool sheet, named for the Mac's card it comes from.
 public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     case tone, curve, basic, selectiveColor, detail, effects
 
@@ -92,10 +87,6 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         case .effects: "Effects"
         }
     }
-
-    /// Whether choosing the segment raises a compact sheet to the medium height: the curve's
-    /// graph and handles need the room under the pickers that the compact height doesn't have.
-    public var needsMediumHeight: Bool { self == .curve }
 
     /// Every slider the segment can show, for Reset.
     public var adjustments: [PhoneAdjustment] {
@@ -120,7 +111,14 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     /// slider is in its amount's group, under the amount. A JPEG or HEIC, without `isRAW`, has no
     /// profile, sharpening or noise reduction to show.
     public func groups(in recipe: EditRecipe, range: ColorRange, isRAW: Bool = true) -> [PhoneSheetGroup] {
-        let groups = allGroups(in: recipe, range: range)
+        var groups = allGroups(in: recipe, range: range)
+        // An effect's size or shape waits for its amount, so the list stays short until it is
+        // used (#509). Noise reduction's amount can come from the camera, so its group is left.
+        if self == .effects {
+            for index in groups.indices {
+                groups[index].sliders.removeAll { $0.isInactive(in: recipe, camera: nil) }
+            }
+        }
         guard !isRAW else { return groups }
         return groups.filter { !$0.controls.contains(.profile) && !$0.sliders.contains(where: \.needsRAW) }
     }
@@ -128,7 +126,7 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
     private func allGroups(in recipe: EditRecipe, range: ColorRange) -> [PhoneSheetGroup] {
         switch self {
         case .tone: [PhoneSheetGroup(sliders: PhoneToolSection.tone.adjustments)]
-        case .curve: [PhoneSheetGroup(controls: [.curve])]
+        case .curve: [PhoneSheetGroup("Curve", controls: [.curve])]
         case .basic:
             [PhoneSheetGroup(controls: [.blackAndWhite]),
              PhoneSheetGroup("Profile", controls: [.profile]),
@@ -138,8 +136,9 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
                     ? [PhoneSheetGroup("Black & White Mix", sliders: [.mixRed, .mixGreen, .mixBlue])] : [])
                 : [PhoneSheetGroup("Color", sliders: [.saturation, .vibrance])])
         case .selectiveColor:
-            [PhoneSheetGroup(controls: [.colorRanges]),
-             PhoneSheetGroup(range.title, sliders: [.selectiveHue(range), .selectiveSaturation(range), .selectiveBrightness(range)])]
+            // One group: the swatches show which range the sliders under them change.
+            [PhoneSheetGroup("Selective Color", controls: [.colorRanges],
+                             sliders: [.selectiveHue(range), .selectiveSaturation(range), .selectiveBrightness(range)])]
         case .detail:
             [PhoneSheetGroup("Presence", sliders: [.texture, .clarity, .dehaze]),
              PhoneSheetGroup("Sharpening", sliders: [.sharpness]),

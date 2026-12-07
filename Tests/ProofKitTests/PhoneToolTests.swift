@@ -140,19 +140,17 @@ struct PhoneToolTests {
         #expect(PhoneAdjustment.selectiveBrightness(.aqua).group == .selectiveColor)
     }
 
-    @Test("Light has Auto in its top bar, and keeps the compact height")
-    func lightAuto() {
-        #expect(PhoneTool.allCases.filter(\.hasAuto) == [.light])
+    @Test("Light keeps the compact height")
+    func lightHeight() {
         #expect(!PhoneTool.light.opensAtMediumHeight)
     }
 
-    @Test("Light has Tone and Curve segments, and only Curve needs the medium height")
-    func lightSegments() {
+    @Test("Light shows its tone sliders and then the curve in one list")
+    func lightOneList() {
         #expect(PhoneTool.light.sections == [.tone, .curve])
         #expect(PhoneTool.light.sections.map(\.title) == ["Tone", "Curve"])
         #expect(PhoneToolSection.tone.sliders(in: EditRecipe(), range: .red) == PhoneTool.light.adjustments)
-        #expect(PhoneToolSection.curve.groups(in: EditRecipe(), range: .red) == [PhoneSheetGroup(controls: [.curve])])
-        #expect(PhoneToolSection.allCases.filter(\.needsMediumHeight) == [.curve])
+        #expect(PhoneToolSection.curve.groups(in: EditRecipe(), range: .red) == [PhoneSheetGroup("Curve", controls: [.curve])])
     }
 
     @Test("Resetting Curve returns every channel to a straight line and leaves the rest of the edit")
@@ -195,8 +193,8 @@ struct PhoneToolTests {
         #expect(!PhoneTool.crop.isChanged(in: recipe))
     }
 
-    @Test("Finish has Detail and Effects segments, each slider in its amount's group, the fine-tuning ones only once set")
-    func finishSegments() {
+    @Test("Finish lists Detail then Effects, each slider in its amount's group, the fine-tuning ones only once set")
+    func finishGroups() {
         #expect(PhoneTool.finish.sections == [.detail, .effects])
         #expect(PhoneTool.finish.opensAtMediumHeight)
         let recipe = EditRecipe()
@@ -207,14 +205,22 @@ struct PhoneToolTests {
         #expect(detail.last?.controls == [.lensSwitches])
         let effects = PhoneToolSection.effects.groups(in: recipe, range: .red)
         #expect(effects.map(\.title) == ["Grain", "Halation", "Diffusion", "Vignette"])
-        #expect(effects.flatMap(\.sliders).map(\.spokenTitle)
+        #expect(effects.flatMap(\.sliders).map(\.spokenTitle) == ["Grain Amount", "Halation Amount", "Vignette Amount"])
+        // Each size or shape slider joins once its amount is set.
+        var used = recipe
+        PhoneAdjustment.grain.set(30, in: &used)
+        PhoneAdjustment.vignette.set(-20, in: &used)
+        #expect(PhoneToolSection.effects.sliders(in: used, range: .red).map(\.spokenTitle)
                 == ["Grain Amount", "Grain Size", "Halation Amount", "Vignette Amount", "Vignette Feather"])
         // An edit that already sets them shows them, and Reset covers them either way.
         var tuned = recipe
         tuned.detail.noiseReductionDetail = 30
+        tuned.grain.amount = 30
         tuned.grain.roughness = 80
+        tuned.halation.amount = 40
         tuned.halation.size = 70
         tuned.bloom.amount = 20
+        tuned.vignette.amount = -20
         tuned.vignette.midpoint = 30
         tuned.vignette.roundness = 10
         #expect(PhoneToolSection.detail.sliders(in: tuned, range: .red).map(\.spokenTitle).contains("Noise Reduction Detail"))
@@ -271,7 +277,7 @@ struct PhoneToolTests {
         #expect(recipe.lens.vignetting == LensVignetting(amount: 20, midpoint: 70))
     }
 
-    @Test("Color has Basic and Selective Color segments and opens at the medium height")
+    @Test("Color lists Basic then Selective Color and opens at the medium height")
     func colorSegments() {
         #expect(PhoneTool.color.sections == [.basic, .selectiveColor])
         #expect(PhoneTool.color.sections.map(\.title) == ["Basic", "Selective Color"])
@@ -280,7 +286,7 @@ struct PhoneToolTests {
         #expect(PhoneTool.looks.opensAtMediumHeight)
     }
 
-    @Test("Color's segments are groups under headings: Black & White, Profile, White Balance, then Color")
+    @Test("Color's parts are groups under headings: Black & White, Profile, White Balance, then Color")
     func colorGroups() {
         var recipe = EditRecipe()
         let basic = PhoneToolSection.basic.groups(in: recipe, range: .red)
@@ -291,7 +297,7 @@ struct PhoneToolTests {
         recipe.blackAndWhite.red = 25
         #expect(PhoneToolSection.basic.groups(in: recipe, range: .red).last?.title == "Black & White Mix")
         let selective = PhoneToolSection.selectiveColor.groups(in: recipe, range: .purple)
-        #expect(selective.map(\.title) == [nil, "Purple"])
+        #expect(selective.map(\.title) == ["Selective Color"])
         #expect(selective.first?.controls == [.colorRanges])
     }
 
@@ -414,8 +420,8 @@ struct PhoneToolTests {
     @Test("While a film forms its own grain and halation, the Effects sheet shows its amounts in their place")
     func filmAmountsReplaceEffects() {
         var recipe = EditRecipe()
-        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(3)
-                == [.grain, .grainSize, .halation])
+        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(2)
+                == [.grain, .halation])
         recipe.film = Film(.kodakPortra400)
         #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(2) == [.filmGrain, .filmHalation])
         PhoneAdjustment.filmGrain.set(150, in: &recipe)

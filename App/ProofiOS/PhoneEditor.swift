@@ -2,11 +2,11 @@ import ProofKit
 import ProofUI
 import SwiftUI
 
-/// Edit on iPhone (decisions 0054, 0067 and 0082): the photo above a panel with Looks, Light, Color
-/// and Finish in a tab bar, as Find My's sheet has its tabs (#475). It opens on Looks, where most
-/// photos are done. The panel is part of the layout rather than a sheet, so it stays up; it has
-/// three heights, and the photo resizes to stay whole above it. Crop, in the navigation bar, turns
-/// the canvas into a crop mode (`PhoneCropToolbar`). Share, Undo, History, Copy and Paste, Compare,
+/// Edit on iPhone (decisions 0054, 0067, 0082 and 0089): the photo above a tool's panel, with Looks,
+/// Light, Color, Finish and Crop in one glass group in the bottom toolbar, as in Photos (#509). It
+/// opens on Looks, where most photos are done. The panel is part of the layout rather than a sheet,
+/// so it stays up; it has two heights or is hidden, and the photo resizes to stay whole above it.
+/// Crop turns the canvas into a crop mode (`PhoneCropToolbar`). Share, Undo, History, Copy and Paste,
 /// the histogram and Reset are in the More menu, with Spot Removal and Masks, which like Crop are
 /// modes of the canvas, each with its own panel (#288). It is pushed from the Edit button of the photo
 /// selected in the grid (#292), and Back returns there. Turned to landscape, it shows only the
@@ -17,14 +17,15 @@ struct PhoneEditor: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The tool the panel shows.
     @State private var tool = PhoneTool.looks
-    /// Whether the tool panel was dragged away, leaving Show Tools in the bottom toolbar.
+    /// Whether the tool panel was put away, leaving no tool selected in the bottom toolbar.
     @State private var isPanelHidden = false
     /// The Masks panel put away, leaving the photo to paint on; shown again each time Masks opens.
     @State private var isMaskPanelHidden = false
+    /// The Masks panel's tab.
+    @State private var maskTab = MaskTab.light
     /// Whether the photo's opening tool has been chosen, once its edit was read.
     @State private var hasOpened = false
-    /// Each tool's segment, and Selective Color's range, kept as the tabs change.
-    @State private var sections: [PhoneTool: PhoneToolSection] = [:]
+    /// Selective Color's range, kept as the tools change.
     @State private var range = ColorRange.red
     /// The height the photo and the panel share.
     @State private var availableHeight: CGFloat = 0
@@ -66,13 +67,14 @@ struct PhoneEditor: View {
                 PhoneSpotPanel(library: library, availableHeight: availableHeight)
                     .transition(.move(edge: .bottom))
             } else if library.isMasking && !isFullScreen && !isMaskPanelHidden {
-                PhoneMaskPanel(library: library, renderer: renderer, availableHeight: availableHeight) {
+                PhoneMaskPanel(library: library, renderer: renderer, availableHeight: availableHeight,
+                               tab: maskTab) {
                     isMaskPanelHidden = true
                 }
                 .transition(.move(edge: .bottom))
             } else if isPanelShown {
-                PhoneToolPanel(library: library, renderer: renderer, tool: $tool,
-                               sections: $sections, range: $range, availableHeight: availableHeight) {
+                PhoneToolPanel(library: library, renderer: renderer, tool: tool,
+                               range: $range, availableHeight: availableHeight) {
                     // The panel lowers while the eyedropper is on the photo, and comes back after.
                     library.startSamplingWhiteBalance()
                 } hide: {
@@ -87,7 +89,11 @@ struct PhoneEditor: View {
         .animation(.snappy(duration: 0.3), value: library.isRemovingSpots)
         .animation(.snappy(duration: 0.3), value: library.isMasking)
         .animation(.snappy(duration: 0.3), value: isMaskPanelHidden)
-        .onChange(of: library.isMasking) { isMaskPanelHidden = false }
+        .onChange(of: library.isMasking) {
+            isMaskPanelHidden = false
+            if library.isMasking { maskTab = PhoneMaskPanel.tab(for: library, current: .light) }
+        }
+        .onChange(of: library.selectedLayer) { maskTab = PhoneMaskPanel.tab(for: library, current: maskTab) }
         .background(Color.interfaceBackground.ignoresSafeArea())
         .navigationTitle(title)
         .navigationSubtitle(library.browse.isShowingOriginal && !isInCanvasMode ? "Original" : "")
@@ -203,8 +209,10 @@ struct PhoneEditor: View {
                 }
                 .tint(.highlight)
             }
-            if library.isMasking && isMaskPanelHidden {
-                // Where the panel's tab bar was, as Show Tools is.
+            if library.isMasking && library.selectedMaskID != nil {
+                maskToolbar
+            } else if library.isMasking && isMaskPanelHidden {
+                // With no mask selected there are no tabs to bring the panel back.
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
                     Button("Show Mask Controls", systemImage: "slider.horizontal.3") {
@@ -215,8 +223,7 @@ struct PhoneEditor: View {
             }
         } else {
             // Share and More as separate buttons, each on its own glass, rather than one group.
-            // Share is its own button, as in Photos, so More fits without scrolling; Crop is in
-            // Finish's bar (#288).
+            // Share is its own button, as in Photos, so More fits without scrolling.
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Share", systemImage: "square.and.arrow.up") {
                     if let photo { library.requestExport(of: [photo]) }
@@ -225,18 +232,66 @@ struct PhoneEditor: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
-            if isPanelHidden && isEditable {
-                // Where the tab bar was, so the tools come back from where they went.
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Show Tools", systemImage: "slider.horizontal.3") {
-                        isPanelHidden = false
-                    }
-                    .accessibilityHint("Shows \(tool.title) and the other tools below the photo")
-                }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
+            if isEditable {
+                toolToolbar
             }
         }
+    }
+
+    /// The tools in one glass group (#509). The chosen one is filled while its panel shows, and
+    /// tapping it again puts the panel away. Crop is a mode of the canvas rather than a panel, so
+    /// it is a button.
+    @ToolbarContentBuilder private var toolToolbar: some ToolbarContent {
+        // On its own at the leading edge: it acts on the photo at once rather than opening a tool.
+        ToolbarItem(placement: .bottomBar) { autoMenu }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItemGroup(placement: .bottomBar) {
+            ForEach(PhoneTool.allCases.filter(\.hasSheet)) { item in
+                toolToggle(item.title, systemImage: item.systemImage, isOn: Binding(
+                    get: { tool == item && !isPanelHidden },
+                    set: { isOn in
+                        tool = item
+                        isPanelHidden = !isOn
+                    }))
+            }
+            Button(PhoneTool.crop.title, systemImage: PhoneTool.crop.systemImage) { library.startCropping() }
+                .disabled(library.selectedEdit == nil)
+        }
+    }
+
+    /// With a film, a menu of the metering patterns, as on the Mac (#458).
+    private var autoMenu: some View {
+        AutoMenu(library: library, renderer: renderer) {
+            Label("Auto", systemImage: "wand.and.sparkles")
+        }
+        .tint(.white)
+        .accessibilityLabel("Auto Tone")
+        .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                           ? "Sets Exposure for the film"
+                           : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+    }
+
+    /// The selected mask's tabs, grouped and put away as the photo's tools are.
+    @ToolbarContentBuilder private var maskToolbar: some ToolbarContent {
+        let shape = library.shownMask?.shape
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItemGroup(placement: .bottomBar) {
+            ForEach(PhoneMaskPanel.tabs(for: shape), id: \.self) { item in
+                toolToggle(item.title(for: shape), systemImage: item.systemImage(for: shape), isOn: Binding(
+                    get: { maskTab == item && !isMaskPanelHidden },
+                    set: { isOn in
+                        maskTab = item
+                        isMaskPanelHidden = !isOn
+                    }))
+            }
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+    }
+
+    private func toolToggle(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, systemImage: systemImage, isOn: isOn)
+            // The selected tool is filled white, not the highlight color (decision 0041).
+            .tint(.white)
     }
 
     private var moreMenu: some View {
@@ -277,10 +332,6 @@ struct PhoneEditor: View {
                 .disabled(!library.canPasteSettings)
             }
             Section {
-                Toggle(isOn: Binding(get: { library.browse.isShowingOriginal }, set: { _ in library.toggleOriginal() })) {
-                    Label("Compare", systemImage: "square.split.2x1")
-                }
-                .disabled(!isEditable || library.selectedEdit == nil)
                 Toggle(isOn: $isHistogramShown) {
                     Label("Histogram", systemImage: "chart.bar.xaxis")
                 }
