@@ -19,6 +19,19 @@ struct SharedPhotosTests {
         return formatter.date(from: text + zone)!
     }
 
+    // MARK: Opening Proof
+
+    @Test("The iOS app registers the scheme the share extension opens it with")
+    func openScheme() throws {
+        let plist = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../App/ProofiOS/Info.plist").standardizedFileURL
+        let info = try #require(try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: plist), format: nil) as? [String: Any])
+        let types = try #require(info["CFBundleURLTypes"] as? [[String: Any]])
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        #expect(schemes.contains(try #require(SharedPhotoInbox.openURL.scheme)))
+    }
+
     // MARK: Reading
 
     @Test("A shared file's capture time is read with the offset recorded beside it")

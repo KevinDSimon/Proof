@@ -59,6 +59,10 @@ public struct SharedPhoto: Codable, Equatable, Sendable {
 public enum SharedPhotoInbox {
     public static let appGroup = "group.com.kevinsimon.proof"
 
+    /// Opens Proof once photos are in the inbox (#519). The iOS app's Info.plist registers the
+    /// scheme.
+    public static let openURL = URL(string: "proofphoto://shared")!
+
     /// The inbox in the App Group's container, or `nil` where the group isn't available.
     public static var directory: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?

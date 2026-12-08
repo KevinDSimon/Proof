@@ -3049,7 +3049,7 @@ public final class Library {
         Task {
             let shared = await Task.detached { SharedPhotoInbox.take(from: inbox) }.value
             guard !shared.isEmpty else { return }
-            await link {
+            await link(fromShare: true) {
                 let matched = PhotosLink.identifiers(matching: shared)
                 var found = PhotosLink.photos(for: matched)
                 found.unmatched = shared.count - matched.count
@@ -3059,8 +3059,9 @@ public final class Library {
     }
 
     /// Asks for access to the Photos library the first time, then links what `find` finds, shows
-    /// Photos Library and says what was left out.
-    private func link(afterPicker: Bool = false, _ find: @escaping @Sendable () -> PhotosLink.Found) async {
+    /// Photos Library and says what was left out. Shared photos also end Edit, as sharing opens
+    /// Proof to show them (#519).
+    private func link(afterPicker: Bool = false, fromShare: Bool = false, _ find: @escaping @Sendable () -> PhotosLink.Found) async {
         guard let linkedPhotos else { return }
         let access = await PhotosLink.requestAccess()
         guard access == .authorized || access == .limited else {
@@ -3077,7 +3078,10 @@ public final class Library {
         }
         await load(LinkedPhotoStore.folder, force: true)
         if afterPicker { await waitForPickerToDismiss() }
-        if !found.photos.isEmpty { selection = .folder(LinkedPhotoStore.folder) }
+        if !found.photos.isEmpty {
+            selection = .folder(LinkedPhotoStore.folder)
+            if fromShare { browse.finishEditing() }
+        }
         linkNotice = Self.notice(for: found, limited: access == .limited)
     }
 
