@@ -296,8 +296,11 @@ enum FilmStage {
     static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
         let (grain, halation) = film.renderedAmounts
+        // The split path reads the photo twice, for its color and, at the end, its coverage. Kept
+        // between the two, it is worked out once; without that a slider drag took twice as long.
+        let source = grain > 0 || halation > 0 ? image.insertingIntermediate(cache: true) : image
         if grain > 0 || halation > 0 || film.renderedFilter != nil, let split = FilmTables.split(for: film),
-           let encoded = encode.apply(extent: image.extent, arguments: [image]) {
+           let encoded = encode.apply(extent: source.extent, arguments: [source]) {
             let extent = image.extent
             let micrometersPerPixel = FilmData.frameMicrometers / Float(max(extent.width, extent.height))
             let exposed = cube(split.expose, encoded)
@@ -308,11 +311,11 @@ enum FilmStage {
                                           amount: Float(grain), to: developed,
                                           micrometersPerPixel: micrometersPerPixel)
             let printed = cube(split.print, grained)
-            return decode.apply(extent: printed.extent, arguments: [printed]) ?? image
+            return decode.apply(extent: printed.extent, arguments: [printed, source]) ?? image
         }
         guard let table = FilmTables.table(for: film),
               let encoded = encode.apply(extent: image.extent, arguments: [image]) else { return image }
-        return decode.apply(extent: encoded.extent, arguments: [cube(table, encoded)]) ?? image
+        return decode.apply(extent: encoded.extent, arguments: [cube(table, encoded), image]) ?? image
     }
 
     private static func cube(_ table: PreparedLUT, _ image: CIImage) -> CIImage {
@@ -360,18 +363,22 @@ enum FilmStage {
             const float3x3 toAP1 = float3x3(float3(0.6131178129, 0.0699340823, 0.0204629926),
                                             float3(0.3411819959, 0.9181030375, 0.1067686634),
                                             float3(0.0457873443, 0.0119327755, 0.8727159106));
-            float3 ap1 = toAP1 * pixel.rgb;
+            // A scaled-down decode can end in pixels only partly covered, which Core Image holds
+            // multiplied by their coverage. The film sees their own color, as an opaque pixel;
+            // taken as they are held, they print as a bright line along the edge (#517).
+            float3 ap1 = toAP1 * (pixel.a > 0 ? pixel.rgb / pixel.a : float3(0));
             // Below the line segment's reach, log2 would be undefined; the cube clamps there anyway.
             float3 code = select((log2(max(ap1, 1e-10)) + 9.72) / 17.52,
                                  10.5402377416545 * ap1 + 0.0729055341958355,
                                  ap1 <= 0.0078125);
-            return float4(code, pixel.a);
+            return float4(code, 1);
         }
 
-        [[stitchable]] float4 proofFilmDecode(sample_t pixel) {
+        // `source` is the image the film was given, for its coverage.
+        [[stitchable]] float4 proofFilmDecode(sample_t pixel, sample_t source) {
             float3 c = pixel.rgb;
             float3 lin = select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
-            return float4(lin, pixel.a);
+            return float4(lin * source.a, source.a);
         }
     }
     }

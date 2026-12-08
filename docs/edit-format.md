@@ -340,6 +340,8 @@ Process version 7 sharpened with `CIRAWFilter`, by `sharpening` ÷ 50 as `sharpn
 
 Process version 9 reduced noise with `CIRAWFilter`. A process version 9 file or older keeps its `processVersion` and the decoder's noise reduction, so it looks as it did.
 
+Proof once printed the partly covered pixels at the edge of a scaled-down photo with a film too bright. The fix (#517) applies to every process version, without a new one: it changes only that error, in the outermost pixels.
+
 Films saved before color filters have no `filter`. They are read with none, keep their process version and render as they did; they are saved without one.
 
 Films saved before Black & White could switch stocks have no `colorStock`. They are read with none and render as they did; they are saved without one.
