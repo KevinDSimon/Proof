@@ -131,7 +131,21 @@ struct DNGTimingTests {
         stage("detail") { $0.detail = saved.detail }
         stage("vignette") { $0.vignette = saved.vignette }
         stage("spots (\(saved.spots.count))") { $0.spots = saved.spots }
+        // A linear mask layer with tone and whole-photo map sliders when the saved edit has no
+        // layer, since the slow full-size export of #283 came from a mask layer with the rest of the edit.
+        var masked = saved
+        if masked.layers.isEmpty {
+            var adjustments = LocalAdjustments()
+            adjustments.exposure = -0.5
+            adjustments.highlights = -40
+            adjustments.clarity = 20
+            adjustments.dehaze = 15
+            masked.layers = [Layer(name: "Sky", mask: Mask(.linear(LinearMask(start: CGPoint(x: 0.5, y: 0), end: CGPoint(x: 0.5, y: 0.45)))),
+                                   adjustments: adjustments)]
+        }
+        stage("mask layers (\(masked.layers.count))") { $0.layers = masked.layers }
         stages.append(("whole edit", saved, lut))
+        if masked.layers != saved.layers { stages.append(("whole edit with a mask layer", masked, lut)) }
         // The canvas's full-size render of the whole edit, for comparison: the second reuses the decode.
         let canvas = try RAWRenderer()
         try await canvas.open(url)

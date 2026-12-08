@@ -30,6 +30,8 @@ public actor RAWRenderer {
     private let commandQueue: MTLCommandQueue
     /// The diffusion filter's spread for the canvas's whole-photo renders (#423).
     private let diffusionCache: DiffusionCache
+    /// The whole-photo maps of the last zoomed region's edit, for the next region (#282).
+    private let regionMaps = BakedMaps()
     private var filter: CIRAWFilter?
     private var openURL: URL?
     /// The open photo's profiles, with what the decoder gives under each, read before any render
@@ -154,6 +156,7 @@ public actor RAWRenderer {
         // Only one photo's decode stays in GPU memory.
         context.clearCaches()
         diffusionCache.clear()
+        regionMaps.clear()
         self.filter = filter
         defaultDecoder = filter.decoderVersion
         profiles = CameraProfiles(of: filter)
@@ -170,6 +173,7 @@ public actor RAWRenderer {
     public func clearCaches() {
         context.clearCaches()
         diffusionCache.clear()
+        regionMaps.clear()
     }
 
     /// The open photo's filter, set to decode with the profile `recipe` asks for, with the camera's
@@ -656,10 +660,18 @@ public actor RAWRenderer {
         filter.scaleFactor = Float(scale)
         // A region is rendered only as far as it needs of the spread, so only the whole photo's
         // is kept, and only while a filter is on.
-        let cache = region == CGRect(x: 0, y: 0, width: 1, height: 1) ? diffusionCache : nil
+        let isWhole = region == CGRect(x: 0, y: 0, width: 1, height: 1)
+        let cache = isWhole ? diffusionCache : nil
         if recipe.rendered.diffusion == nil { diffusionCache.clear() }
+        // A region bakes the whole-photo maps once for its edit and scale, so the next region,
+        // after a pan, reads them instead of building them from the whole photo again.
+        var baker: MapBaker?
+        if !isWhole {
+            regionMaps.begin(BakedMaps.Key(recipe: recipe, scale: scale))
+            baker = MapBaker(context: context, device: device, store: regionMaps)
+        }
         guard let whole = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut,
-                                     diffusionCache: cache) else { throw RAWRendererError.renderFailed }
+                                     diffusionCache: cache, baker: baker) else { throw RAWRendererError.renderFailed }
 
         // The region in Core Image's coordinates, whose y axis points up, in whole pixels.
         let full = whole.extent.integral

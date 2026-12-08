@@ -246,6 +246,39 @@ struct RAWRendererTests {
         #expect(largest <= 1)
     }
 
+    /// Clarity, Dehaze and Highlights and Shadows measure the whole photo. A region bakes those
+    /// maps once and keeps them for the next region of the same edit (#282), and both regions
+    /// still match that part of the full-resolution photo.
+    @Test("Regions of an edit with whole-photo maps match the full-resolution photo", .enabled(if: sampleDNG != nil))
+    func regionWithMapsMatchesFullResolution() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleDNG))
+        var recipe = EditRecipe.exposure(0.3)
+        recipe.basic.clarity = 30
+        recipe.basic.dehaze = 20
+        recipe.basic.shadows = 30
+        recipe.basic.highlights = -30
+        let full = try await renderer.render(scaleFactor: 1, recipe: recipe)
+        let size = full.photoSize
+        let wholePixels = try pixels(full)
+        for pixelRect in [CGRect(x: 3001, y: 2003, width: 400, height: 300), CGRect(x: 1200, y: 900, width: 400, height: 300)] {
+            let region = CGRect(x: pixelRect.minX / size.width, y: pixelRect.minY / size.height,
+                                width: pixelRect.width / size.width, height: pixelRect.height / size.height)
+            let part = try await renderer.render(region: region, scale: 1, recipe: recipe)
+            let partPixels = try pixels(part)
+            var largest = 0
+            for row in 0..<300 {
+                for column in 0..<400 {
+                    let a = ((Int(pixelRect.minY) + row) * full.texture.width + Int(pixelRect.minX) + column) * 4
+                    let b = (row * 400 + column) * 4
+                    for channel in 0..<3 { largest = max(largest, abs(Int(wholePixels[a + channel]) - Int(partPixels[b + channel]))) }
+                }
+            }
+            print("Region at \(pixelRect.origin) with maps: largest difference \(largest)")
+            #expect(largest <= 2)
+        }
+    }
+
     /// Records how long panning at 100% takes to sharpen on a Retina window: region renders of
     /// the view alone and with the canvas's margin, moved across the photo as a drag would, then
     /// an exposure change on one region, as a slider drag while zoomed would.
@@ -271,6 +304,25 @@ struct RAWRendererTests {
             }
             report("Panned region render at 100% (\(rendered))", times)
         }
+        // Clarity, Dehaze and Highlights and Shadows build maps of the whole photo; after the
+        // first region they're kept, so a pan renders only the region (#282).
+        var mapped = EditRecipe()
+        mapped.basic.clarity = 30
+        mapped.basic.dehaze = 20
+        mapped.basic.shadows = 30
+        var mappedTimes: [Double] = []
+        for step in 0..<12 {
+            let viewport = Viewport(scale: 1, center: CGPoint(x: 0.2 + Double(step) * 0.05, y: 0.3 + Double(step) * 0.03))
+                .clamped(photo: size, view: view)
+            let visible = viewport.visibleRegion(photo: size, view: view)
+            let region = visible.insetBy(dx: -visible.width * 0.25, dy: -visible.height * 0.25)
+                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            let start = ContinuousClock.now
+            _ = try await renderer.render(region: region, scale: 1, recipe: mapped)
+            mappedTimes.append((ContinuousClock.now - start) / .milliseconds(1))
+        }
+        print("Panned region with clarity, dehaze and shadows at 100%: first \(String(format: "%.1f", mappedTimes[0])) ms")
+        report("Panned region with clarity, dehaze and shadows at 100%, after the first", Array(mappedTimes.dropFirst()))
         let region = CGRect(x: 0.3, y: 0.3, width: view.width / size.width, height: view.height / size.height)
         _ = try await renderer.render(region: region, scale: 1)
         var times: [Double] = []
