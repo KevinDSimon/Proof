@@ -49,6 +49,26 @@ struct FilmStageTests {
         #expect(FilmStage.apply(Film(.kodakPortra400, version: "9.9.9"), to: image) === image)
     }
 
+    @Test("A partly covered pixel, as a scaled-down photo ends in, prints as a covered one at its coverage, with no bright edge (#517)")
+    func partlyCovered() {
+        // By the table alone, and by the split tables that grain and halation need.
+        for film in [Film(.kodakPortra400, grain: 0, halation: 0), Film(.kodakPortra400, grain: 0, halation: 100)] {
+            for color in [[Float(0.002), 0.002, 0.002], [0.18, 0.18, 0.18], [0.72, 0.4, 0.1]] {
+                let covered = Self.linear(FilmStage.apply(film, to: Self.image([color])))[0]
+                for coverage: Float in [0.8, 0.1, 0] {
+                    // `CIImage(bitmapData:)` takes premultiplied values.
+                    let held = color.map { $0 * coverage } + [coverage]
+                    let image = CIImage(bitmapData: held.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: 16,
+                                        size: CGSize(width: 1, height: 1), format: .RGBAf,
+                                        colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
+                    let printed = Self.linear(FilmStage.apply(film, to: image))[0]
+                    #expect(simd_reduce_max(simd_abs(printed - covered * coverage)) < 0.003,
+                            "\(color) at \(coverage): \(printed), expected \(covered * coverage)")
+                }
+            }
+        }
+    }
+
     @Test("Every listed stock has a 65-point table at its current version")
     func tablesLoad() throws {
         for stock in FilmStock.all {
