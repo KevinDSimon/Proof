@@ -2,8 +2,8 @@ import SwiftUI
 
 /// One group of the iPhone Looks sheet: a heading over its tiles in a grid, so every stock shows
 /// without scrolling sideways, which VoiceOver and Switch Control reach more easily than a carousel
-/// (#467). Four tiles fit across the sheet, three at the accessibility text sizes, where names take
-/// more room.
+/// (#467). Three tiles fit across the sheet, so a name such as "Kodak Ektachrome 100" reads whole
+/// (#509), and two at the accessibility text sizes, where names take more room.
 public struct PreviewSection<Content: View>: View {
     let title: String
     let content: Content
@@ -15,11 +15,11 @@ public struct PreviewSection<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
+        VStack(alignment: .leading, spacing: GroupedStyle.sheetHeadingSpacing) {
             Text(title)
                 .groupHeading()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                     count: dynamicTypeSize.isAccessibilitySize ? 3 : 4),
+                                     count: dynamicTypeSize.isAccessibilitySize ? 2 : 3),
                       alignment: .leading, spacing: 8) {
                 content
             }
@@ -31,15 +31,19 @@ public struct PreviewSection<Content: View>: View {
 }
 
 /// A tile in a `PreviewSection`: a square preview of the photo, or a placeholder while it's made,
-/// over its name. The chosen one has the filmstrip's outline.
+/// over its name. The chosen one has the filmstrip's outline, and one with more to set, which
+/// `adjustName` names, shows an adjust mark on its preview: tapping it again opens that (#509).
 public struct SectionTile: View {
     let title: String
     let image: CGImage?
     let isSelected: Bool
+    let adjustName: String?
     let choose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    public init(title: String, image: CGImage?, isSelected: Bool, choose: @escaping () -> Void) {
+    public init(title: String, image: CGImage?, isSelected: Bool, adjustName: String? = nil,
+                choose: @escaping () -> Void) {
+        self.adjustName = adjustName
         self.title = title
         self.image = image
         self.isSelected = isSelected
@@ -58,6 +62,15 @@ public struct SectionTile: View {
                             .scaledToFill()
                     } else {
                         Rectangle().fill(.quaternary)
+                    }
+                }
+                .overlay {
+                    if adjustName != nil {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.title2)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.black.opacity(0.4))
                     }
                 }
                 .clipShape(.rect(cornerRadius: SelectionOutline.photoCornerRadius))
@@ -79,6 +92,8 @@ public struct SectionTile: View {
         .accessibilityElement()
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        // Says what a second tap does, which the mark shows by sight.
+        .accessibilityHint(adjustName.map { "Adjusts \($0)" } ?? "")
         .accessibilityAction { choose() }
     }
 }

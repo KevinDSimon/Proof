@@ -19,7 +19,7 @@ public struct PhoneToolSliders: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) {
+        VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) {
             ForEach(adjustments) { adjustment in
                 slider(adjustment)
                 // Why Camera couldn't match the photo, as under Exposure in the Mac's Basic card.

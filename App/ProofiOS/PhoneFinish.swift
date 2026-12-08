@@ -10,7 +10,7 @@ struct PhoneLensSwitches: View {
     let renderer: RAWRenderer?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) { switches }
+        VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) { switches }
     }
 
     @ViewBuilder private var switches: some View {

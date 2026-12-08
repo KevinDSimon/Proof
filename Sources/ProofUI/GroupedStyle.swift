@@ -12,6 +12,12 @@ public enum GroupedStyle {
     public static var rowSpacing: CGFloat { 18 }
     /// Between a heading and its group.
     public static var headingSpacing: CGFloat { 8 }
+    /// The iPhone panels' spacing, set for how it looks rather than by the frames (#509): a slider's
+    /// frame has empty space under its thumb, so rows take less than headings to look as far apart.
+    /// The Mac and iPad keep the spacing above.
+    public static var sheetRowSpacing: CGFloat { 14 }
+    public static var sheetHeadingSpacing: CGFloat { 16 }
+    public static var sheetGroupSpacing: CGFloat { 32 }
     /// The iPhone sheets' side margin, about the system's readable margin.
     public static var sheetMargin: CGFloat { 24 }
     /// Space above an iPhone sheet's first control, below its title bar.

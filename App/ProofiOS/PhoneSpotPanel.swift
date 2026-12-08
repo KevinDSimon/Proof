@@ -14,7 +14,7 @@ struct PhoneSpotPanel: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) {
+            VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) {
                 Picker("Mode", selection: Binding(get: { library.shownSpot.mode },
                                                   set: { mode in library.changeSpot { $0.mode = mode } })) {
                     Text("Heal").tag(Spot.Mode.heal)

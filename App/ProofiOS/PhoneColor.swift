@@ -12,7 +12,7 @@ struct PhoneBlackAndWhiteRow: View {
 
     var body: some View {
         let isOn = library.selectedEdit?.recipe.isBlackAndWhite ?? false
-        VStack(alignment: .leading, spacing: GroupedStyle.rowSpacing) {
+        VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) {
             // The sheet has no card switches; this turns on the film or Basic, as a slider does.
             Toggle("Black & White", isOn: Binding(
                 get: { isOn },

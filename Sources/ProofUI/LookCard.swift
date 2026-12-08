@@ -246,14 +246,12 @@ struct FilmAmountSlider: View {
 /// How much of its grain, halation and scatter the film forms, 100% to start (#488): one control
 /// for the film's texture, scaling the Effects card's film amounts together and keeping their
 /// balance. At 0 the photo keeps the film's color and tone. In the Looks card on the Mac and iPad,
-/// and in the tab bar's accessory on iPhone, where `isInline` puts it on one line.
+/// and opened from the chosen film in Looks on iPhone (#509).
 public struct FilmCharacterSlider: View {
     let library: Library
-    let isInline: Bool
 
-    public init(library: Library, isInline: Bool = false) {
+    public init(library: Library) {
         self.library = library
-        self.isInline = isInline
     }
 
     public var body: some View {
@@ -269,8 +267,7 @@ public struct FilmCharacterSlider: View {
             range: Film.characterRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
             // Back to no value, so a reset edit saves as one never changed.
             reset: { library.changeEdit { $0.film?.character = nil } },
-            isAdjusting: { library.isAdjusting = $0 },
-            isInline: isInline)
+            isAdjusting: { library.isAdjusting = $0 })
             .help("How much of the film's grain, halation and softness shows. Its color and tone stay")
     }
 }
