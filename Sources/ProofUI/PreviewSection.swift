@@ -4,24 +4,34 @@ import SwiftUI
 /// without scrolling sideways, which VoiceOver and Switch Control reach more easily than a carousel
 /// (#467). Three tiles fit across the sheet, so a name such as "Kodak Ektachrome 100" reads whole
 /// (#509), and two at the accessibility text sizes, where names take more room.
-public struct PreviewSection<Content: View>: View {
+public struct PreviewSection<Item: Hashable, Tile: View>: View {
     let title: String
-    let content: Content
+    let items: [Item]
+    let tile: (Item) -> Tile
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    public init(_ title: String, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, items: [Item], @ViewBuilder tile: @escaping (Item) -> Tile) {
         self.title = title
-        self.content = content()
+        self.items = items
+        self.tile = tile
     }
 
     public var body: some View {
+        let columns = dynamicTypeSize.isAccessibilitySize ? 2 : 3
         VStack(alignment: .leading, spacing: GroupedStyle.sheetHeadingSpacing) {
             Text(title)
                 .groupHeading()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                     count: dynamicTypeSize.isAccessibilitySize ? 2 : 3),
-                      alignment: .leading, spacing: 8) {
-                content
+            // Not lazy (#515): a lazy grid guesses the height of rows it hasn't made, so after
+            // the sheet scrolls to a chosen stock in a lower group, scrolling back corrects the
+            // guesses and the stocks jump. There are few enough tiles to lay them all out.
+            Grid(alignment: .topLeading, horizontalSpacing: 4, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(items[start..<min(start + columns, items.count)], id: \.self) { item in
+                            tile(item)
+                        }
+                    }
+                }
             }
             // The tiles' outline padding would inset the first column; this lines its previews up
             // with the heading.
