@@ -7,21 +7,42 @@ Every change starts from a GitHub issue and goes through a pull request. [CLAUDE
 1. Pick or open an issue.
 2. Branch from `main` as `<issue-number>-<short-slug>`, for example `12-exposure-slider`.
 3. Keep the pull request to one issue. Its description says `Closes #<issue>`, what changed and how it was tested.
-4. `swift build` and `swift test` pass, and CI passes.
+4. The checks under "Checks before a pull request" pass on your Mac.
 5. New behavior has a test, and docs that describe the changed behavior are updated in the same pull request.
 
 ## Requirements
 
 A Mac with Apple silicon, macOS 27 and Xcode 27 or later.
 
-## Running the tests
+## Checks before a pull request
+
+GitHub doesn't check pull requests, so run these on your Mac:
 
 ```bash
 swift build
+```
+
+```bash
 swift test
 ```
 
-`ProofKit` and `ProofUI` also build for iOS, and CI runs the tests on an iPhone simulator when a pull request changes `Sources/ProofKit`, `Sources/ProofUI`, `Tests`, `Package.swift` or the CI workflow. `ProofKitTests` covers the engine and `ProofUITests` the app model, so a pull request that changes only the apps or the docs skips them; the iOS builds still check that it compiles. To run them locally, name any iPhone simulator that Xcode has installed:
+```bash
+xcodebuild -project App/Proof.xcodeproj -scheme Proof build
+```
+
+```bash
+xcodebuild -project App/Proof.xcodeproj -scheme ProofiOS -destination 'generic/platform=iOS Simulator' build
+```
+
+The CI workflow runs the same builds and tests from a clean machine every Monday on `main`. To run it at another time, such as before a TestFlight build:
+
+```bash
+gh workflow run CI --ref main
+```
+
+## Running the tests
+
+`ProofKit` and `ProofUI` also run on iOS. Before a pull request that changes `Sources/ProofKit`, `Sources/ProofUI`, `Tests` or `Package.swift`, run the tests on an iPhone simulator too, naming any one that Xcode has installed. `ProofKitTests` covers the engine and `ProofUITests` the app model, so a change to only the apps or the docs can skip them.
 
 ```bash
 xcodebuild test -scheme Proof-Package -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
