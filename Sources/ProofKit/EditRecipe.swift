@@ -373,6 +373,16 @@ public enum WhiteBalancePreset: String, Codable, CaseIterable, Sendable {
     }
 }
 
+extension EditRecipe {
+    /// Sets the white balance Auto estimated, as part of Auto (#520), switching White Balance on
+    /// so it renders. `nil` leaves it as it is.
+    public mutating func setAutoWhiteBalance(_ found: WhiteBalance?) {
+        guard let found else { return }
+        basic.setAuto(found)
+        switchedOff.remove(.whiteBalance)
+    }
+}
+
 /// A white balance as `CIRAWFilter` takes it: the color temperature of the light in Kelvin,
 /// and a tint from green (negative) to magenta (positive).
 public struct WhiteBalance: Equatable, Sendable {

@@ -17,3 +17,8 @@ Issue #72 adds Auto to the white balance menu and an Auto button for the Tone sl
 - Auto Tone leaves Texture, Clarity, Vibrance and Saturation alone.
 - Gray world assumes the scene averages to gray. Scenes dominated by one color, such as a sunset or a forest, will be pulled toward neutral; the white balance eyedropper (#71) is the answer there.
 - The tone rules were tuned on one RAW photo. More photos may call for different thresholds.
+
+## Amended 2026-12-08 (#520)
+
+The Auto button sets white balance as well as tone, since a look chosen on a photo with the wrong white balance starts from the wrong place. It estimates the white balance first, as the white balance menu's Auto does, then measures tone from the photo with that white balance, and writes both as one undo step. With a film, white balance is set the same way before Exposure is metered. A photo too dark to tell its color keeps its white balance and still gets tone. Choosing a film meters only Exposure, as before, and the white balance menu's Auto still sets only white balance.
+
