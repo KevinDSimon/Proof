@@ -154,8 +154,7 @@ private struct PhoneToolContent: View {
                 guard tool == .looks, let stock = library.selectedEdit?.recipe.film?.stock else { return }
                 // The grids need a pass of layout before they can be scrolled.
                 try? await Task.sleep(for: .milliseconds(50))
-                // The stock's own identity in its `ForEach`, which a lazy grid finds before
-                // making the tile.
+                // The stock's own identity in its `ForEach`.
                 proxy.scrollTo(stock, anchor: .center)
             }
         }

@@ -35,14 +35,9 @@ private struct PhoneFilmStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: GroupedStyle.sheetGroupSpacing) {
             ForEach(FilmStock.Group.shown, id: \.self) { group in
-                PreviewSection(group.title) {
-                    if group == FilmStock.Group.shown.first {
-                        tile(nil)
-                    }
-                    ForEach(group.stocks, id: \.self) { stock in
-                        tile(stock)
-                    }
-                }
+                let stocks: [FilmStock?] = (group == FilmStock.Group.shown.first ? [nil] : [])
+                    + group.stocks.map(Optional.some)
+                PreviewSection(group.title, items: stocks) { tile($0) }
             }
         }
         .task(id: previewTarget) {

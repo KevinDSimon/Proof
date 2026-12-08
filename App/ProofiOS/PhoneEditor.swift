@@ -49,7 +49,9 @@ struct PhoneEditor: View {
                             .equatable()
                             .frame(width: 120)
                             .padding(10)
-                            .background(Color.toolPanel, in: .rect(cornerRadius: 14))
+                            // Glass rather than the panel gray, which is close to the default
+                            // canvas and lost the histogram's edge against it (#516).
+                            .glassEffect(.regular, in: .rect(cornerRadius: 14))
                             // 12 points inside the photo's 16-point margin, so it stays clear of the
                             // photo's edge while zoomed.
                             .padding(28)
