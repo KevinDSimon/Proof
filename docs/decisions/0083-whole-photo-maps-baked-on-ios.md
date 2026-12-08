@@ -25,3 +25,6 @@ Before, Core Image's log showed the RAW decoder's tiles covering 23 gigapixels f
 - An iPhone export of an edit with these sliders takes about as long as one without them.
 - iPhone and Mac exports of the same edit still differ by a level or two in places, and by more in a few pixels, as they did before.
 - `PhotoExportTests` checks that a baked export matches a one-pass export within 2 levels on the committed JPEG sample. The film-edit numbers above were measured once and aren't a test.
+
+## Amendment, 2026-12-08: zoomed regions
+Issue #413 (from #282). A zoomed region also bakes the maps, on every platform, and keeps them for the next region of the same edit at the same scale. Before, a region at 100% built them from the whole photo at full size for each pan, 2–8 s on an M2 with the Leica M11 sample; with the maps kept, a pan takes about 160 ms after the first region. The canvas's render of the whole photo still doesn't bake, so exports and saved edits render as before and `processVersion` stays the same. Regions with Clarity 30, Dehaze 20, Shadows 30 and Highlights −30 match the full-resolution render to within 1 level on the sample.
