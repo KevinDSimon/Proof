@@ -149,10 +149,11 @@ struct ExposureSlider: View {
     }
 }
 
-/// Auto, on Basic's Tone row and in the iPhone's Light sheet (#458). With a film chosen and on, it is
+/// Auto, on Basic's Tone row and in the iPhone's Light sheet (#458). Both forms also set white
+/// balance first (#520). With a film chosen and on, it is
 /// a menu of the metering patterns: choosing one meters Exposure that way (decision 0068), and the
 /// pattern Auto's Exposure was metered with is checked while that Exposure stands. Without a film it
-/// is a button that sets the six Tone sliders, since the patterns only meter Exposure for a film.
+/// is a button that sets white balance and the six Tone sliders, since the patterns only meter Exposure for a film.
 public struct AutoMenu<Label: View>: View {
     let library: Library
     let renderer: RAWRenderer?

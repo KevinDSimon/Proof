@@ -237,6 +237,15 @@ public actor RAWRenderer {
         return found
     }
 
+    /// Auto without a film (#520): the white balance, then the Tone sliders for the photo with it.
+    /// A photo too dark to tell its color keeps its white balance.
+    public func autoAdjustments(recipe: EditRecipe) throws -> AutoAdjust.Adjustments {
+        let whiteBalance = try? autoWhiteBalance(recipe: recipe)
+        var balanced = recipe
+        balanced.setAutoWhiteBalance(whiteBalance)
+        return AutoAdjust.Adjustments(whiteBalance: whiteBalance, tone: try autoTone(recipe: balanced))
+    }
+
     /// The white balance that makes `patch` of the open photo neutral gray, for the eyedropper.
     /// `patch` is from 0 to 1 on each axis of the photo as cropped in `recipe`, from the top left.
     /// Found as Auto's is, measuring only the patch. The search starts from the camera's white

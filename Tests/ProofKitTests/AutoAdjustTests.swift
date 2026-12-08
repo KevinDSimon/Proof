@@ -212,4 +212,40 @@ struct AutoAdjustTests {
         recipe.basic.highlights = -80
         #expect(try await renderer.autoTone(recipe: recipe) == light)
     }
+
+    @Test("Auto sets white balance and tone as one change, which one undo takes back")
+    func autoSetsWhiteBalanceAndTone() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Samples/sample.jpg"))
+        var start = EditRecipe()
+        start.basic.setTemperature(3000)
+        start.switchedOff = [.whiteBalance]
+        let found = try await renderer.autoAdjustments(recipe: start)
+        let whiteBalance = try #require(found.whiteBalance)
+        var edited = start
+        found.apply(to: &edited)
+        #expect(edited.basic.whiteBalance == .auto)
+        #expect(edited.basic.temperature == whiteBalance.temperature)
+        #expect(!edited.switchedOff.contains(.whiteBalance))
+        #expect(edited.basic.exposure == found.tone.exposure)
+        // Tone is measured from the photo as Auto balanced it.
+        var balanced = start
+        balanced.setAutoWhiteBalance(whiteBalance)
+        #expect(try await renderer.autoTone(recipe: balanced) == found.tone)
+
+        var history = EditHistory(start)
+        history.record(edited, label: "Auto Tone")
+        #expect(history.undo() == start)
+        #expect(!history.canUndo)
+    }
+
+    @Test("Auto leaves the white balance alone when it couldn't be measured")
+    func autoWithoutWhiteBalance() {
+        var recipe = EditRecipe()
+        recipe.basic.setTemperature(3000)
+        let before = recipe
+        recipe.setAutoWhiteBalance(nil)
+        #expect(recipe == before)
+    }
 }

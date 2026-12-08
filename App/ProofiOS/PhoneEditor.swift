@@ -269,8 +269,8 @@ struct PhoneEditor: View {
         .tint(.white)
         .accessibilityLabel("Auto Tone")
         .accessibilityHint(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                           ? "Sets Exposure for the film"
-                           : "Sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                           ? "Sets white balance and Exposure for the film"
+                           : "Sets white balance, Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
     }
 
     /// The selected mask's tabs, grouped and put away as the photo's tools are.

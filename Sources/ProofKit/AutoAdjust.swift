@@ -201,6 +201,19 @@ public enum AutoAdjust {
                      whites: whites.rounded(), blacks: blacks.rounded())
     }
 
+    /// What Auto sets without a film: `whiteBalance`, `nil` when it couldn't be measured, and
+    /// the Tone sliders for the photo with it.
+    public struct Adjustments: Equatable, Sendable {
+        public var whiteBalance: WhiteBalance?
+        public var tone: Tone
+
+        /// Sets both in `recipe`, so they make one change.
+        public func apply(to recipe: inout EditRecipe) {
+            recipe.setAutoWhiteBalance(whiteBalance)
+            tone.apply(to: &recipe.basic)
+        }
+    }
+
     // MARK: Helpers
 
     static func luminance(_ pixel: SIMD3<Float>) -> Float {

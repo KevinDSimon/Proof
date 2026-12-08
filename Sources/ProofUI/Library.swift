@@ -2116,8 +2116,9 @@ public final class Library {
         changeEdit(label: "Filter") { $0.chooseBlackAndWhiteFilter(filter) }
     }
 
-    /// Auto with `metering`, from the Auto menu: meters the selected photo and sets Exposure to the
-    /// result, with Auto on, and the other Tone sliders for the photo at that Exposure (#464).
+    /// Auto with `metering`, from the Auto menu: sets white balance (#520), meters the selected
+    /// photo and sets Exposure to the result, with Auto on, and the other Tone sliders for the photo
+    /// at that Exposure (#464).
     public func chooseMetering(_ metering: Metering, with renderer: RAWRenderer) {
         Task { await meter(metering, with: renderer, label: "Auto Tone", setsTone: true) }
     }
@@ -2127,8 +2128,9 @@ public final class Library {
     /// Camera's refusal leaves Exposure and Auto as they were and says why (`cameraMatchRefusal`).
     /// One metering runs at a time; a stock chosen meanwhile is metered once it finishes, so
     /// stepping through stocks ends with the Exposure of the last one (`LatestRequestRunner`).
-    /// With `setsTone`, as Auto does, it also sets Contrast, Highlights, Shadows, Whites and Blacks
-    /// for the photo at the metered Exposure, in the same step; choosing a film meters only Exposure.
+    /// With `setsTone`, as Auto does, it first sets white balance and meters the photo with it, then
+    /// sets Contrast, Highlights, Shadows, Whites and Blacks for the photo at the metered Exposure,
+    /// all in the same step; choosing a film meters only Exposure.
     private func meter(_ metering: Metering, with renderer: RAWRenderer, label: String, setsTone: Bool = false) async {
         guard selectedEdit != nil else { return }
         await meteringRunner.run(metering) { metering in
@@ -2149,16 +2151,22 @@ public final class Library {
         var metersAgain = false
         await autoAdjust(with: renderer, what: "exposure", label: label) { renderer, measured in
             let lut = metering == .camera ? await LUTLibrary.shared.lut(for: measured.look) : nil
+            // White balance comes before the film, so it is set first and the rest measured with it.
+            let whiteBalance = setsTone ? try? await renderer.autoWhiteBalance(recipe: measured) : nil
+            var balanced = measured
+            balanced.setAutoWhiteBalance(whiteBalance)
+            if whiteBalance != nil { closedGroups.remove(.whiteBalance) }
             let stops: Double
             do {
-                stops = try await renderer.meteredExposure(recipe: measured, metering: metering, lut: lut)
+                stops = try await renderer.meteredExposure(recipe: balanced, metering: metering, lut: lut)
             } catch let refusal as CameraMatch.Refusal {
                 if let photo { refusedCameraMatch = (photo, measured.basic.exposure, refusal) }
-                return { _ in }
+                return { $0.setAutoWhiteBalance(whiteBalance) }
             }
-            let tone = setsTone ? try await renderer.autoTone(recipe: measured, exposure: stops) : nil
+            let tone = setsTone ? try await renderer.autoTone(recipe: balanced, exposure: stops) : nil
             return { recipe in
                 if recipe.setMetered(stops, by: metering, measuredFor: measured) {
+                    recipe.setAutoWhiteBalance(whiteBalance)
                     tone?.applyBesidesExposure(to: &recipe.basic)
                 } else {
                     metersAgain = recipe.metersAgain(afterDropping: measured)
@@ -2305,7 +2313,8 @@ public final class Library {
         pendingWhiteBalanceSample = nil
     }
 
-    /// Basic's Auto (#445). With a film, meters Exposure for it, with the metering last chosen or
+    /// Basic's Auto (#445). Sets white balance, then tone for the photo with it, as one undo step
+    /// (#520). With a film, meters Exposure for it, with the metering last chosen or
     /// Center-weighted, and sets the other Tone sliders for the photo at that Exposure (#464).
     /// Without a film, sets the six Tone sliders to the values Auto estimates.
     public func autoTone(with renderer: RAWRenderer) async {
@@ -2314,8 +2323,9 @@ public final class Library {
             return
         }
         await autoAdjust(with: renderer, what: "tone", label: "Auto Tone") { renderer, recipe in
-            let light = try await renderer.autoTone(recipe: recipe)
-            return { light.apply(to: &$0.basic) }
+            let found = try await renderer.autoAdjustments(recipe: recipe)
+            if found.whiteBalance != nil { closedGroups.remove(.whiteBalance) }
+            return { found.apply(to: &$0) }
         }
     }
 
