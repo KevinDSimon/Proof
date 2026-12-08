@@ -14,7 +14,8 @@ import UniformTypeIdentifiers
 /// RAW file, so the RAW data itself isn't decoded. Only a file with no embedded preview is decoded
 /// in full. An edited photo's thumbnail is rendered with its edit instead, so it matches the
 /// photo in Edit. So is an unedited photo whose camera saved a crop or perspective correction in
-/// the file (see `CameraSettings`), which it opens with. Originals are only read.
+/// the file (see `CameraSettings`), which it opens with, and an unedited RAW photo whose preview
+/// is black and white (see `isBlackAndWhite`). Originals are only read.
 public final class ThumbnailCache: Sendable {
     /// Renders `url` with `edit` at no more than `maxPixelSize` on the long edge.
     public typealias RenderEdit = @Sendable (_ url: URL, _ edit: EditRecipe) async -> CGImage?
@@ -92,13 +93,16 @@ public final class ThumbnailCache: Sendable {
 
     /// The thumbnail of `url` with no edit, read from the cache or made and stored if the cache has
     /// none for the file's current size and modification date. A photo with camera settings gets
-    /// its preview without them, unstored, since only `thumbnail(for:edit:)` renders them. `nil` if
+    /// its preview without them, unstored, since only `thumbnail(for:edit:)` renders them, and so
+    /// does a RAW photo with a black-and-white preview. `nil` if
     /// the file can't be read as an image. Blocks on file I/O, so call it off the main thread.
     public func thumbnail(for url: URL) -> CGImage? {
         guard !isInCloud(url), let entry = entry(for: url, showing: .asShot) else { return nil }
         if let image = readStored(entry) { return image }
         guard let image = Self.makeThumbnail(of: url) else { return nil }
-        if EditRecipe(asShot: CameraSettings(contentsOf: url)).isNeutral { store(image, as: entry) }
+        if EditRecipe(asShot: CameraSettings(contentsOf: url)).isNeutral, !Self.hidesColor(image, of: url) {
+            store(image, as: entry)
+        }
         return image
     }
 
@@ -208,9 +212,11 @@ public final class ThumbnailCache: Sendable {
         let folder = directory.appendingPathComponent(Self.hash(url.standardizedFileURL.path), isDirectory: true)
         // "opaque": thumbnails made before #473 had a partly transparent rim, so they're made again.
         var version = "\(size) \(modified.timeIntervalSinceReferenceDate) opaque"
+        // "color": unedited thumbnails made before #518 could be a black-and-white camera preview,
+        // so they're made again. Edited ones were rendered and are kept.
         switch shown {
-        case .asShot: break
-        case .original: version += " original"
+        case .asShot: version += " color"
+        case .original: version += " original color"
         case .edit(let edit):
             guard let data = try? Self.editEncoder.encode(edit) else { break }
             version += " " + String(decoding: data, as: UTF8.self)
@@ -342,9 +348,9 @@ public final class ThumbnailCache: Sendable {
 
     // MARK: Reading images
 
-    /// Renders an edited photo, or one with camera settings, or reads an unedited one's preview,
-    /// and stores the result. An edit that can't be rendered falls back to the original's preview,
-    /// which isn't stored as the edit's.
+    /// Renders an edited photo, one with camera settings, or one with a black-and-white preview,
+    /// or reads an unedited one's preview, and stores the result. An edit that can't be rendered
+    /// falls back to the original's preview, which isn't stored as the edit's.
     private func makeThumbnail(of url: URL, showing shown: Shown, storingAs entry: Entry) async -> CGImage? {
         var edit: EditRecipe?
         switch shown {
@@ -362,8 +368,40 @@ public final class ThumbnailCache: Sendable {
             return Self.makeThumbnail(of: url)
         }
         guard let image = Self.makeThumbnail(of: url) else { return nil }
-        if edit == nil { store(image, as: entry) }
+        guard edit == nil else { return image }
+        if let renderEdit, Self.hidesColor(image, of: url) {
+            guard let rendered = await renderEdit(url, EditRecipe()) else { return image }
+            store(rendered, as: entry)
+            return rendered
+        }
+        store(image, as: entry)
         return image
+    }
+
+    /// Whether `preview` may be showing a color photo in black and white. A camera set to a
+    /// black-and-white look writes its preview that way while the RAW data keeps its color, and
+    /// Edit shows the color (#518). A JPEG or HEIC is the picture itself, so it's left alone.
+    private static func hidesColor(_ preview: CGImage, of url: URL) -> Bool {
+        FolderContents.isRAW(name: url.lastPathComponent) && isBlackAndWhite(preview)
+    }
+
+    /// Whether no part of `image` has any color, allowing for JPEG rounding. A color photo of a
+    /// colorless scene also passes, which only costs it a render.
+    static func isBlackAndWhite(_ image: CGImage) -> Bool {
+        let side = 64
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn && stride(from: 0, to: pixels.count, by: 4).allSatisfy {
+            let rgb = pixels[$0..<$0 + 3]
+            return rgb.max()! - rgb.min()! <= 4
+        }
     }
 
     private static func makeThumbnail(of url: URL) -> CGImage? {

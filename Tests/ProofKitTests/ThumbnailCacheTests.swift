@@ -19,11 +19,12 @@ struct ThumbnailCacheTests {
     /// A PNG stands in for a RAW file, since RAW files can't be committed. It has no embedded
     /// preview, so it also covers the fallback that decodes the whole image.
     @discardableResult
-    func makePhoto(_ name: String, width: Int = 2000, height: Int = 1000) throws -> URL {
+    func makePhoto(_ name: String, width: Int = 2000, height: Int = 1000,
+                   color: CGColor = CGColor(red: 0.8, green: 0.3, blue: 0.1, alpha: 1)) throws -> URL {
         let context = try #require(CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(CGColor(red: 0.8, green: 0.3, blue: 0.1, alpha: 1))
+        context.setFillColor(color)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try #require(context.makeImage())
         let url = root.appendingPathComponent(name)
@@ -180,6 +181,30 @@ struct ThumbnailCacheTests {
         let image = try #require(await cache.thumbnail(for: photo, edit: EditRecipe()))
         #expect(image.width == 512)
         #expect(renderer.count == 0)
+    }
+
+    @Test("An unedited RAW photo with a black-and-white preview is rendered in color, but a JPEG isn't")
+    func blackAndWhitePreviewIsRendered() async throws {
+        let gray = CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+        let raw = try makePhoto("A.DNG", color: gray)
+        let jpeg = try makePhoto("B.JPG", color: gray)
+        let renderer = FakeRenderer()
+        let cache = ThumbnailCache(directory: root.appendingPathComponent("Cache"),
+                                   renderEdit: { renderer.render($0, $1) })
+
+        #expect(await cache.thumbnail(for: jpeg, edit: nil)?.width == 512)
+        #expect(await cache.thumbnail(for: raw, edit: nil)?.width == 100)
+        #expect(cache.cachedThumbnail(for: raw, edit: EditRecipe())?.width == 100)
+    }
+
+    @Test("A black-and-white preview isn't stored when it can't be rendered, so it is tried again")
+    func blackAndWhitePreviewNotStored() async throws {
+        let raw = try makePhoto("A.DNG", color: CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+        let cache = ThumbnailCache(directory: root.appendingPathComponent("Cache"), renderEdit: { _, _ in nil })
+
+        #expect(await cache.thumbnail(for: raw, edit: nil)?.width == 512)
+        #expect(cache.thumbnail(for: raw)?.width == 512)
+        #expect(storedFiles().isEmpty)
     }
 
     @Test("Looking up the preview of a photo opening in Edit finds only a thumbnail of its current edit, and never renders one")

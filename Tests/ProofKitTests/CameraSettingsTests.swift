@@ -157,7 +157,7 @@ struct CameraSettingsTests {
         let asShot = EditRecipe(asShot: CameraSettings(contentsOf: photo))
         let rendered = Rendered()
         let cache = ThumbnailCache(directory: photo.deletingLastPathComponent().appendingPathComponent("Cache"),
-                                   renderEdit: { _, edit in await rendered.add(edit); return Self.gray() })
+                                   renderEdit: { _, edit in await rendered.add(edit); return Self.swatch() })
         _ = try #require(await cache.thumbnail(for: photo, edit: nil))
         #expect(await rendered.edits == [asShot])
         // The edit it opens with shares that thumbnail.
@@ -173,10 +173,11 @@ struct CameraSettingsTests {
         func add(_ edit: EditRecipe) { edits.append(edit) }
     }
 
-    static func gray() -> CGImage? {
+    static func swatch() -> CGImage? {
         let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-        context?.setFillColor(gray: 0.5, alpha: 1)
+        // Not gray: a black-and-white preview would be rendered (#518).
+        context?.setFillColor(red: 0.8, green: 0.3, blue: 0.1, alpha: 1)
         context?.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         return context?.makeImage()
     }
@@ -187,7 +188,7 @@ struct CameraSettingsTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CameraSettingsTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("L1000002.DNG")
-        let image = try #require(Self.gray())
+        let image = try #require(Self.swatch())
         let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.tiff.identifier as CFString, 1, nil))
         CGImageDestinationAddImageAndMetadata(destination, image, try metadata(xmp), nil)
         #expect(CGImageDestinationFinalize(destination))
