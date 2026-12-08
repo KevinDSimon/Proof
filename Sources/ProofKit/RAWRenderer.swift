@@ -70,8 +70,8 @@ public actor RAWRenderer {
         memoryTarget: exportMemoryTarget))
     /// `exportContext` with Core Image's default limit, which splits a render into parts when it
     /// needs more. With a memory target Core Image doesn't split a render that needs more than the
-    /// target; it fails it, and the export renders again with this context, made the first time
-    /// it's needed.
+    /// target; it fails it (`isMemoryRefusal`), and the export renders again with this context,
+    /// made the first time it's needed.
     private var tilingExportContext: CIContext?
     /// The diffusion filter's input and spread for `export`, at any size. Without them Core Image
     /// worked the RAW decode out again for each region of each of the spread's copies, about 40
@@ -909,7 +909,7 @@ public actor RAWRenderer {
                     .transformed(by: CGAffineTransform(translationX: -tile.minX, y: -tile.minY))
                 do {
                     try exportContext.startTask(toRender: shifted, to: destination).waitUntilCompleted()
-                } catch where exportMemoryTarget != nil {
+                } catch where exportMemoryTarget != nil && Self.isMemoryRefusal(error) {
                     let tiling = tilingExportContext
                         ?? CIContext(mtlDevice: device, options: Self.exportContextOptions(memoryTarget: nil))
                     tilingExportContext = tiling
@@ -921,6 +921,15 @@ public actor RAWRenderer {
         }
         guard let result = bitmap.makeImage() else { throw RAWRendererError.renderFailed }
         return result
+    }
+
+    /// Core Image's refusal of a render that needs more intermediates than the context's memory
+    /// target: "Failed to render part of the image because memory requirement of … too big". Apple
+    /// doesn't document the code; it was read from the refusal itself. Any other error isn't
+    /// retried, so a real failure surfaces at once instead of after a second, slower render.
+    static func isMemoryRefusal(_ error: any Error) -> Bool {
+        let error = error as NSError
+        return error.domain == "CIContextRenderDestination" && error.code == 5
     }
 
     /// `lut` applied in full to `thumbnail`, a thumbnail of an edit with no look, for previews of

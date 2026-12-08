@@ -1,7 +1,7 @@
 # 0069. A memory target for the export context
 
 Date: 2026-12-02
-Status: Accepted. Amended by 0083, which bakes the whole-photo maps for exports on iPad and iPhone.
+Status: Accepted. Amended by 0083, which bakes the whole-photo maps for exports on iPad and iPhone, and below (#413).
 
 ## Context
 Issue #392: a full-size JPEG export of a 60 MP Leica DNG with Exposure, a custom white balance, Contrast, Shadows, Dehaze and a film took 80–130 s, while the same photo with any one or two of those adjustments took about 5 s.
@@ -23,3 +23,7 @@ Two fixes were considered:
 - The edit in #392 exports at full size in about 5 s on an M-series Mac instead of 78 s. The process's peak footprint during the export stayed about the same (5.1 GB with the target, 5.6 GB without it, as `FootprintSampler` measures it, GPU memory included).
 - On iPad and iPhone, a full-size export of such an edit is still slow. Rendering the whole-photo maps once before the full-size pass is the fix there, if it's needed.
 - `DNGTimingTests` times the export of the edit from #392 and checks that it takes under 20 s, and compares its pixels with the render in parts. Both run with `PROOF_SAMPLE_DNG` and `PROOF_TIMING`.
+
+## Amendment (#413)
+- The export renders again in parts only when Core Image refuses the render for memory: error 5 in the `CIContextRenderDestination` domain, "memory requirement … too big" (`RAWRenderer.isMemoryRefusal`). Apple doesn't document the code; it was read from the refusal on the sample photo. Any other error surfaces at once instead of after a second, slower render.
+- The comparison of one pass with parts now covers full-size 16-bit TIFF as well as JPEG. On the sample photo with the edit from #392, TIFF values differ by at most 42 of 65,535, less than one level at 8 bits; JPEG values by at most 1. The test allows one 8-bit level for each.
