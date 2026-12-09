@@ -1957,7 +1957,7 @@ public final class Library {
     private var keptLevelLine: (line: LevelLine, turn: Crop)?
     /// Auto is looking for the horizon.
     public private(set) var isFindingHorizon = false
-    /// Auto found no horizon, which the crop tool shows for a moment.
+    /// Auto found nothing to level by, which the crop tool shows for a moment.
     public private(set) var foundNoHorizon = false
     /// Auto white balance or Auto Tone is measuring the photo.
     public private(set) var isAutoAdjusting = false
@@ -2506,8 +2506,8 @@ public final class Library {
         changeEdit(label: label, change)
     }
 
-    /// Straightens to the horizon Vision finds in the selected photo. When there is none, the
-    /// angle stays as it was and `foundNoHorizon` is set for two seconds.
+    /// Straightens by the straight edges or the horizon in the selected photo
+    /// (`Horizon.correction(in:)`). When neither settles it, the angle stays as it was and `foundNoHorizon` is set for two seconds.
     public func autoStraighten(with renderer: RAWRenderer) async {
         guard isCropping, !isFindingHorizon, let photo = browse.selectedPhoto, let url = selectedPhotoURL,
               let recipe = selectedEdit?.recipe else { return }

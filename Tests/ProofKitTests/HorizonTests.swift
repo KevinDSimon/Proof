@@ -105,6 +105,65 @@ struct HorizonTests {
         #expect(try await Horizon.correction(in: image) == nil)
     }
 
+    @Test("Auto levels a building by its edges, and leaves out the lean of its sides when the camera was tilted up")
+    func straightenToBuilding() throws {
+        let size = PerspectiveTransformTests.size
+        let turned = PerspectiveTransformTests.building(seenThrough: PerspectiveTransform(rotate: 3, constrainCrop: false))
+        #expect(abs(try #require(Upright.straightenAngle(segments: turned, size: size)) - 3) < 0.1)
+        // Seen from below and turned a little: the sides lean in, which straightening can't fix.
+        let fromBelow = PerspectiveTransformTests.building(seenThrough: PerspectiveTransform(vertical: -35, rotate: -2,
+                                                                                            constrainCrop: false))
+        #expect(abs(try #require(Upright.straightenAngle(segments: fromBelow, size: size)) - -2) < 0.2)
+    }
+
+    @Test("Auto leaves a photo alone when its only edges are a few slanted ones, such as a mountain's")
+    func ridgeEdgesSayNothing() {
+        let size = CGSize(width: 1024, height: 683)
+        // Two stretches of a ridge, sloping 8° and 13° different ways, and a rock edge that happens
+        // to lean as far as the first: two edges agreeing by chance don't turn the photo.
+        let ridge = [LineSegment(start: SIMD2(80, 300), end: SIMD2(400, 255)),
+                     LineSegment(start: SIMD2(520, 240), end: SIMD2(900, 328)),
+                     LineSegment(start: SIMD2(610, 330), end: SIMD2(626, 450))]
+        #expect(Upright.straightenAngle(segments: ridge, size: size) == nil)
+        #expect(Upright.straightenAngle(segments: [], size: size) == nil)
+    }
+
+    @Test("Vision's horizon counts only when a straight edge runs along it")
+    func visionHorizonNeedsAnEdge() {
+        // Vision's +8.9° on a level Half Dome photo, whose ridge has no straight edge at that angle.
+        let ridge = [LineSegment(start: SIMD2(80, 300), end: SIMD2(400, 226))]
+        #expect(Horizon.borneOut(8.9, by: ridge) == nil)
+        // A shore that runs 4° off level bears out a horizon 4° off.
+        let shore = [LineSegment(start: SIMD2(0, 400), end: SIMD2(300, 400 + 300 * tan(4 * .pi / 180)))]
+        #expect(Horizon.borneOut(-4, by: shore) == -4)
+    }
+
+    @Test("A level photo of a mountain with no horizon stays level")
+    func levelMountain() async throws {
+        let image = try #require(Self.mountain())
+        let correction = try await Horizon.correction(in: image)
+        #expect(correction == nil || abs(correction ?? 0) < 0.5)
+    }
+
+    /// A gray mountain against the sky, its ridge rising and falling in slanted stretches,
+    /// with no level line anywhere.
+    static func mountain(size: CGSize = CGSize(width: 1024, height: 683)) -> CGImage? {
+        guard let context = bitmap(size) else { return nil }
+        context.setFillColor(CGColor(srgbRed: 0.55, green: 0.72, blue: 0.92, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: size))
+        context.setFillColor(CGColor(gray: 0.35, alpha: 1))
+        // Core Graphics has y upward.
+        let ridge: [CGPoint] = [CGPoint(x: 0, y: 260), CGPoint(x: 260, y: 400), CGPoint(x: 430, y: 560),
+                                CGPoint(x: 520, y: 600), CGPoint(x: 560, y: 470), CGPoint(x: 760, y: 380),
+                                CGPoint(x: 1024, y: 330)]
+        context.move(to: CGPoint(x: 0, y: 0))
+        for point in ridge { context.addLine(to: point) }
+        context.addLine(to: CGPoint(x: size.width, y: 0))
+        context.closePath()
+        context.fillPath()
+        return context.makeImage()
+    }
+
     /// Sky above ground, divided by a straight horizon through the center tilted `tilt` degrees
     /// counterclockwise.
     static func landscape(tilt: Double, size: CGSize = CGSize(width: 1200, height: 800)) -> CGImage? {

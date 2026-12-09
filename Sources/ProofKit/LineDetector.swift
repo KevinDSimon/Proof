@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import simd
 
@@ -32,9 +33,30 @@ enum LineDetector {
     /// The shortest segment kept, as a fraction of the image's long side: long enough to leave
     /// out the short edges of rock, foliage and texture.
     static let minimumLength = 0.06
+    /// Pixels this close to the image's edges, which can hold decoding artifacts, aren't grouped.
+    static let border = 4
     /// The least share of a segment's rectangle its pixels fill: lower is a curve or a texture.
     /// A soft photographed edge is a few pixels wide and a little ragged, so this is lenient.
     static let minimumFill = 0.5
+
+    /// The segments in `image`, gamma-encoded as it is, and its size in pixels. The image should
+    /// be about `measuringSize` on its long side.
+    static func segments(in image: CGImage) -> (segments: [LineSegment], size: CGSize) {
+        let width = image.width, height = image.height
+        guard width > 2, height > 2,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return ([], CGSize(width: width, height: height)) }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let data = context.data else { return ([], CGSize(width: width, height: height)) }
+        let row = context.bytesPerRow
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        var gray = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            for x in 0..<width { gray[y * width + x] = Float(bytes[y * row + x]) / 255 }
+        }
+        return (segments(in: gray, width: width, height: height), CGSize(width: width, height: height))
+    }
 
     /// The segments in `gray`, row by row from the top, with values from 0 to 1.
     static func segments(in gray: [Float], width: Int, height: Int) -> [LineSegment] {
@@ -66,6 +88,10 @@ enum LineDetector {
         var byStrength = [[Int32]](repeating: [], count: bins)
         var used = [Bool](repeating: false, count: w * h)
         for i in 0..<(w * h) {
+            // A raw decode can leave a pixel or two of odd color along the photo's edges, which
+            // would read as lines running exactly upright and level along the frame.
+            let (x, y) = (i % w, i / w)
+            if x < border || y < border || x >= w - border || y >= h - border { used[i] = true; continue }
             if magnitude[i] <= minimumGradient { used[i] = true; continue }
             byStrength[min(Int(magnitude[i] / largest * Double(bins - 1)), bins - 1)].append(Int32(i))
         }

@@ -84,6 +84,52 @@ public enum Upright {
         return result
     }
 
+    /// The least share of the photo's long side that lines agreeing on a straighten angle must
+    /// add up to, so a few short edges of rock or foliage don't turn the photo.
+    static let straightenSupport = 0.25
+    /// How far, as the sine of the angle, a line may stay off upright or level once straightened
+    /// and still count as agreeing: about 1°.
+    static let straightenAgreement = 0.0175
+    /// The least share of the length of the lines near upright or level that must agree.
+    static let straightenShare = 0.5
+
+    /// The straighten angle, in degrees clockwise as `Crop.angle` has it, that best makes
+    /// `segments` in a photo of `size` level or upright: the crop tool's Auto. Lines leaning in
+    /// because the camera was tilted up or sideways are fitted with Vertical and Horizontal, which
+    /// are then left out, so converging sides of a building don't turn the photo. `nil` unless
+    /// most of the lines, and at least two more than the fit has values to choose, agree on
+    /// the angle, or one level line runs
+    /// half the photo's long side, as a horizon does: a few edges, such as a mountain's ridge,
+    /// can always be fitted exactly, so they say nothing about which way is level.
+    public static func straightenAngle(segments: [LineSegment], size: CGSize) -> Double? {
+        var lines: [Line] = segments.compactMap { segment in
+            let angle = segment.tilt
+            if abs(angle) <= reach { return Line(segment: segment, upright: false, weight: segment.length) }
+            if abs(abs(angle) - 90) <= reach { return Line(segment: segment, upright: true, weight: segment.length) }
+            return nil
+        }
+        guard !lines.isEmpty else { return nil }
+        let uprightCount = lines.filter(\.upright).count, levelCount = lines.count - uprightCount
+        var parameters: [Parameter] = [.rotate]
+        if uprightCount >= 3 { parameters.append(.vertical) }
+        if levelCount >= 3 { parameters.append(.horizontal) }
+        var values = SIMD3<Double>(0, 0, 0)
+        let base = PerspectiveTransform()
+        for _ in 0..<4 {
+            values = refine(values, lines: &lines, parameters: parameters, size: size, robust: true, base: base)
+        }
+        let m = map(values, size: size, base: base)
+        let agreeing = lines.filter { abs(residual($0, m)) <= straightenAgreement }
+        let longSide = Double(max(size.width, size.height))
+        let support = agreeing.reduce(0) { $0 + $1.weight }
+        guard support >= straightenSupport * longSide else { return nil }
+        // Most of the edges must agree: a scatter of rock or branches lines up only by chance.
+        guard support >= straightenShare * lines.reduce(0, { $0 + $1.weight }) else { return nil }
+        let horizon = agreeing.contains { !$0.upright && $0.weight >= 0.5 * longSide }
+        guard agreeing.count >= parameters.count + 2 || horizon else { return nil }
+        return values.z
+    }
+
     enum Parameter: Int, CaseIterable { case vertical, horizontal, rotate }
 
     struct Line {
@@ -101,22 +147,27 @@ public enum Upright {
         }
     }
 
+    /// Where the sliders `v` take a point of the uncorrected photo, from its top left.
+    private static func map(_ v: SIMD3<Double>, size: CGSize, base: PerspectiveTransform) -> simd_double3x3 {
+        let t = base.with(vertical: v.x, horizontal: v.y, rotate: v.z)
+        let (w, h) = (Double(size.width), Double(size.height))
+        return PerspectiveTransform.recentered(t.tilt(for: size)) * PerspectiveTransform.translation(-w / 2, -h / 2)
+    }
+
+    /// How far `line` leans off upright or level once mapped by `m`, as the sine of the angle.
+    private static func residual(_ line: Line, _ m: simd_double3x3) -> Double {
+        let p = PerspectiveTransform.apply(m, to: line.segment.start)
+        let q = PerspectiveTransform.apply(m, to: line.segment.end)
+        let d = q - p, length = simd_length(d)
+        guard length > 0 else { return 0 }
+        return (line.upright ? d.x : d.y) / length
+    }
+
     /// One round of reweighting, then Gauss–Newton steps toward the sliders that least turn the
     /// lines off upright or level. The tilts are in slider units, the turn in degrees.
     private static func refine(_ start: SIMD3<Double>, lines: inout [Line], parameters: [Parameter], size: CGSize,
                                robust: Bool, base: PerspectiveTransform) -> SIMD3<Double> {
-        func map(_ v: SIMD3<Double>) -> simd_double3x3 {
-            let t = base.with(vertical: v.x, horizontal: v.y, rotate: v.z)
-            let (w, h) = (Double(size.width), Double(size.height))
-            return PerspectiveTransform.recentered(t.tilt(for: size)) * PerspectiveTransform.translation(-w / 2, -h / 2)
-        }
-        func residual(_ line: Line, _ m: simd_double3x3) -> Double {
-            let p = PerspectiveTransform.apply(m, to: line.segment.start)
-            let q = PerspectiveTransform.apply(m, to: line.segment.end)
-            let d = q - p, length = simd_length(d)
-            guard length > 0 else { return 0 }
-            return (line.upright ? d.x : d.y) / length
-        }
+        func map(_ v: SIMD3<Double>) -> simd_double3x3 { Self.map(v, size: size, base: base) }
         if robust {
             let m = map(start)
             for i in lines.indices {

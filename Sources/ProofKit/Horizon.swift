@@ -27,17 +27,38 @@ public enum Horizon {
         return degrees - (degrees / 360).rounded() * 360
     }
 
-    /// The straighten angle that levels the horizon Vision finds in `image`, which should show
-    /// the photo turned and flipped but not straightened or cropped. `nil` when Vision finds no
-    /// horizon, or one tilted further than straightening reaches.
+    /// The straighten angle that levels `image`, which should show the photo turned, flipped and
+    /// corrected for perspective but not straightened or cropped: the crop tool's Auto. Straight
+    /// edges come first (`Upright.straightenAngle`). Vision's horizon is used only when they don't
+    /// settle it, and only when a straight edge runs along the horizon it finds: Vision gives a
+    /// horizon, at full confidence, for photos that have none, such as a mountain ridge (#87).
+    /// `nil` when neither levels the photo within straightening's reach.
     public static func correction(in image: CGImage) async throws -> Double? {
+        let found = LineDetector.segments(in: image)
+        if let angle = Upright.straightenAngle(segments: found.segments, size: found.size) {
+            return Crop.angleRange.contains(angle) ? angle : nil
+        }
         guard let horizon = try await DetectHorizonRequest().perform(on: image) else { return nil }
         // Vision gives the turn that levels the horizon, counterclockwise with y upward: the
         // opposite sign to the straighten angle. `HorizonTests` pins the direction.
-        let degrees = -horizon.angle.converted(to: .degrees).value
-        guard Crop.angleRange.contains(degrees) else { return nil }
-        return degrees
+        return borneOut(-horizon.angle.converted(to: .degrees).value, by: found.segments)
     }
+
+    /// `horizon`, Vision's straighten angle, when it is within straightening's reach and one of
+    /// `segments` runs level once straightened by it; otherwise `nil`.
+    static func borneOut(_ horizon: Double, by segments: [LineSegment]) -> Double? {
+        guard Crop.angleRange.contains(horizon) else { return nil }
+        let alongEdge = segments.contains { segment in
+            guard !segment.isCloserToUpright,
+                  let angle = correction(from: CGPoint(x: segment.start.x, y: segment.start.y),
+                                         to: CGPoint(x: segment.end.x, y: segment.end.y)) else { return false }
+            return abs(angle - horizon) <= horizonAgreement
+        }
+        return alongEdge ? horizon : nil
+    }
+
+    /// How far, in degrees, a straight edge may run from the horizon Vision finds and still bear it out.
+    static let horizonAgreement = 1.0
 }
 
 /// A line drawn along something in the photo that should be level or upright, kept while the
