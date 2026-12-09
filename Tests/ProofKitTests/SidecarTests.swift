@@ -29,7 +29,7 @@ struct SidecarTests {
 
     @Test("A saved edit is read back the same")
     func saveAndRead() throws {
-        let saved = try Sidecar.save(edited(exposure: 0.3), for: photo, over: nil)
+        let saved = try Sidecar.save(edited(exposure: 0.3), for: photo)
         #expect(sidecarExists)
         let read = try #require(try Sidecar.read(for: photo))
         #expect(read.recipe == edited(exposure: 0.3))
@@ -38,14 +38,14 @@ struct SidecarTests {
 
     @Test("Saving a neutral edit when there is no sidecar writes nothing")
     func neutralWritesNothing() throws {
-        #expect(try Sidecar.save(EditRecipe(), for: photo, over: nil) == nil)
+        #expect(try Sidecar.save(EditRecipe(), for: photo) == nil)
         #expect(!sidecarExists)
     }
 
     @Test("Returning every value to neutral deletes the sidecar")
     func neutralDeletes() throws {
-        let saved = try Sidecar.save(edited(exposure: 1), for: photo, over: nil)
-        #expect(try Sidecar.save(EditRecipe(), for: photo, over: saved) == nil)
+        let saved = try Sidecar.save(edited(exposure: 1), for: photo)
+        #expect(try Sidecar.save(EditRecipe(), for: photo) == nil)
         #expect(!sidecarExists)
     }
 
@@ -65,10 +65,10 @@ struct SidecarTests {
 
     @Test("Undoing a revert writes the edit back as a new sidecar")
     func undoRevertWritesNewSidecar() throws {
-        try Sidecar.save(edited(exposure: 0.5), for: photo, over: nil)
+        try Sidecar.save(edited(exposure: 0.5), for: photo)
         try Sidecar.delete(for: photo)
 
-        try Sidecar.save(edited(exposure: 0.5), for: photo, over: nil)
+        try Sidecar.save(edited(exposure: 0.5), for: photo)
         #expect(try Sidecar.read(for: photo)?.recipe == edited(exposure: 0.5))
     }
 
@@ -79,7 +79,7 @@ struct SidecarTests {
         let read = try #require(try Sidecar.read(for: photo))
         #expect(read.hasUnrecognizedFields)
 
-        let saved = try Sidecar.save(EditRecipe(), for: photo, over: read)
+        let saved = try Sidecar.save(EditRecipe(), for: photo)
         #expect(sidecarExists)
         #expect(saved?.recipe == EditRecipe())
     }
@@ -96,7 +96,7 @@ struct SidecarTests {
         recipe.basic.exposure = 0.5
         recipe.layers[0].adjustments.exposure = -0.5
 
-        try Sidecar.save(recipe, for: photo, over: Sidecar.read(for: photo))
+        try Sidecar.save(recipe, for: photo)
         let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: sidecarURL)) as? [String: Any])
         let basic = try #require(object["basic"] as? [String: Any])
         #expect(basic["exposure"] as? Double == 0.5)
@@ -129,7 +129,7 @@ struct SidecarTests {
         #expect(read.recipe == expected)
         #expect(!read.hasUnrecognizedFields)
 
-        try Sidecar.save(edited(exposure: 2), for: photo, over: read)
+        try Sidecar.save(edited(exposure: 2), for: photo)
         let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: sidecarURL)) as? [String: Any])
         #expect(object["crop"] is NSNull)
         #expect(object["look"] is NSNull)
@@ -139,15 +139,15 @@ struct SidecarTests {
     func removedCropIsRemoved() throws {
         var recipe = edited(exposure: 1)
         recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        let saved = try Sidecar.save(recipe, for: photo, over: nil)
+        let saved = try Sidecar.save(recipe, for: photo)
         recipe.crop = nil
-        try Sidecar.save(recipe, for: photo, over: saved)
+        try Sidecar.save(recipe, for: photo)
         #expect(try Sidecar.read(for: photo)?.recipe.crop == nil)
     }
 
     @Test("Values are written as they were set, not rounded")
     func valuesWrittenExactly() throws {
-        try Sidecar.save(edited(exposure: 0.3), for: photo, over: nil)
+        try Sidecar.save(edited(exposure: 0.3), for: photo)
         let text = try String(contentsOf: sidecarURL, encoding: .utf8)
         #expect(text.contains(#""exposure" : 0.3,"#))
     }

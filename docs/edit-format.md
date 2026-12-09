@@ -126,6 +126,7 @@ When a photo is moved to a folder on the Mac (#346), its sidecars are copied bes
 | `layers` | Masks with their own adjustments, applied in order, described below. Empty for none. |
 | `switchedOff` | The inspector cards whose switch is off, in the inspector's order: `film`, `whiteBalance`, `basic`, `selectiveColor`, `curve`, `detail`, `lens`, `transform`, `effects`, `look`. Their values are kept but don't render, as if they were at their defaults; `lens` off renders without the lens profile, even where the decoder applies it by default. A value Proof doesn't recognize is skipped. Empty for none; files saved before switches were saved have none and render every card (decision 0046). The Mac's cards and the iPhone's sheets have no switches, so a change to a group in this list removes it (decision 0090). |
 | `original` | The photo the sidecar was first written for, described below. It identifies the photo, not the edit, and doesn't change how it renders. |
+| `copies` | The photo's virtual copies, each a second edit of the same original, described below. Missing or empty for none. |
 
 Missing fields take their default (no adjustment). `film`, `diffusion`, `look` and `crop` are written as `null` when there is none. Proof writes the file with its keys sorted and indented.
 
@@ -321,6 +322,34 @@ Proof stores a fingerprint of the original when it first writes the sidecar, so 
 | `uniqueID` | DNG `RawDataUniqueID` in lowercase hexadecimal, or EXIF `ImageUniqueID` as written when there is no raw data ID. `null` when the file has neither. |
 
 When Proof reads a folder it can write to and finds a sidecar with no photo of the same name, it renames the sidecar to the one photo without a sidecar whose fingerprint matches all three values. With no match, or more than one, the sidecar is left alone. The fingerprint is never updated after it is written. Sidecars written before Proof stored it have no `original`; they are read the same and get one the next time they are saved, from the photo as it is then.
+
+## Virtual copies
+
+A virtual copy is another edit of the same photo, made with Create Virtual Copy (#137, decision 0091). The original file isn't copied: the copies are kept in the photo's sidecar, in `copies`, in the order they were made, beside the original's own edit at the top level.
+
+```json
+"copies": [
+  {
+    "id": "5F3A9C2E",
+    "name": null,
+    "rating": 3,
+    "flag": "flagged",
+    "recipe": { "formatVersion": 3, "processVersion": 10, "film": { "stock": "ilford_hp5_plus", "version": "28bf883" }, "basic": { "exposure": 0.5 } }
+  }
+]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `id` | Tells the copy apart from the photo's other copies. It never changes, and isn't shown. |
+| `name` | The name it was given with Rename Copy, or `null` to name it after its film's stock, such as "Ilford HP5 Plus", or, without a film, "Copy 2" for the first copy, "Copy 3" for the second, and so on. Exports add the name to the file name. |
+| `rating` | Stars from 0 to 5, as the original's are in its XMP sidecar. Missing reads as 0. |
+| `flag` | `unflagged`, `flagged` or `rejected`. Missing, or a value Proof doesn't recognize, reads as `unflagged`. |
+| `recipe` | The copy's edit, with the same fields and defaults as the original's at the top level. It renders by its own `processVersion`. Missing fields take their default, as at the top level. |
+
+A copy's rating and flag aren't written to the XMP sidecar, which other apps read and which holds the original's. A sidecar with copies stays when the original's edit is neutral or reverted; only the top level is reset. A copy whose `id` is missing or repeats an earlier one's is skipped.
+
+Versions of Proof without virtual copies read the original's edit as before and keep `copies` as a field they don't recognize (below).
 
 ## Earlier formats
 

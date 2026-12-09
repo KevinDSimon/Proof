@@ -137,7 +137,7 @@ struct LinkedPhotosTests {
 
         var recipe = EditRecipe()
         recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        try Sidecar.save(recipe, for: original, over: nil)
+        try Sidecar.save(recipe, for: original)
         try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: original)
         try XMPSidecar.save(PhotoMetadata(rating: 2, flag: .unflagged), for: store.originalURL(of: heic))
 
@@ -308,7 +308,7 @@ struct LinkedPhotosTests {
         try store.link([raw, heic])
         var recipe = EditRecipe()
         recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        try Sidecar.save(recipe, for: store.originalURL(of: raw), over: nil)
+        try Sidecar.save(recipe, for: store.originalURL(of: raw))
         try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: store.originalURL(of: raw))
         try XMPSidecar.save(PhotoMetadata(rating: 2, flag: .unflagged), for: store.originalURL(of: heic))
         #expect(await store.download(raw))
@@ -419,7 +419,7 @@ struct LinkedPhotosTests {
         try store.link([raw, heic])
         var recipe = EditRecipe()
         recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        try Sidecar.save(recipe, for: store.originalURL(of: raw), over: nil)
+        try Sidecar.save(recipe, for: store.originalURL(of: raw))
         try XMPSidecar.save(PhotoMetadata(rating: 4, flag: .flagged), for: store.originalURL(of: raw))
         try XMPSidecar.save(PhotoMetadata(rating: 2, flag: .unflagged), for: store.originalURL(of: heic))
         let folder = try makeFolder()

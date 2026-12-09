@@ -49,6 +49,8 @@ public struct PhotoContextMenu: View {
         let many = photos.count > 1 ? " \(photos.count) Photos" : ""
         let noneEditable = !photos.contains(where: \.isEditable)
         Divider()
+        VirtualCopyMenuItems(library: library, photo: photo)
+        Divider()
         // Files on iOS have no path worth copying.
         #if os(macOS)
         Button("Show in Finder") { library.showInFinder(library.urls(of: photos)) }

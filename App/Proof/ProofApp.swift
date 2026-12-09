@@ -167,6 +167,10 @@ struct ProofApp: App {
                     library.requestRevert()
                 }
                 .disabled(toRevert.isEmpty)
+                Divider()
+                // Acts on the photo in view, or the one selected last.
+                VirtualCopyMenuItems(library: library, photo: library.browse.selectedPhoto, shortcut: KeyboardShortcut("'"))
+                Divider()
                 // ⌘⌫, as Delete in Photos, except while a field is being typed in, where it
                 // deletes to the start of the line.
                 Button(Library.removeTitle(count: library.selectedPhotosInOrder.count)) {
@@ -384,6 +388,7 @@ struct ContentView: View {
             Text("Their edits are removed. To bring one back, open it in Edit and choose Undo before quitting Proof.")
         }
         .removalConfirmation(library)
+        .virtualCopyDialogs(library)
         .sheet(isPresented: Binding(get: { library.moving != nil }, set: { if !$0 { library.moving = nil } })) {
             if let moving = library.moving { MoveProgressView(library: library, moving: moving) }
         }
@@ -650,6 +655,13 @@ struct EditCanvas: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: library.zoom.canPan)
+        // The same menu as the photo's thumbnail, while no tool takes clicks on the photo.
+        .contextMenu {
+            if let photo = library.browse.selectedPhoto, !library.isCropping, !library.isRemovingSpots, !library.isMasking,
+               !library.isPickingWhiteBalance, !library.isDrawingGuides {
+                PhotoContextMenu(library: library, photo: photo)
+            }
+        }
         // Each photo opens at Fit.
         .onAppear { library.zoom.reset() }
         .onChange(of: url) {

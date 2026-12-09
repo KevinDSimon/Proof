@@ -28,11 +28,14 @@ public final class ExportQueue {
         /// The edit Proof has in memory, or `nil` to read the photo's sidecar.
         public let recipe: EditRecipe?
         public let rating: Int
+        /// The name of the virtual copy this exports, `nil` for the original (decision 0091).
+        public let copyName: String?
 
-        public init(url: URL, recipe: EditRecipe?, rating: Int) {
+        public init(url: URL, recipe: EditRecipe?, rating: Int, copyName: String? = nil) {
             self.url = url
             self.recipe = recipe
             self.rating = rating
+            self.copyName = copyName
         }
     }
 
@@ -57,9 +60,10 @@ public final class ExportQueue {
         public let url: URL
         /// The edit Proof had in memory when Export was tapped, or `nil` for the photo's sidecar.
         public let recipe: EditRecipe?
+        public var copyName: String? = nil
         public internal(set) var state = State.waiting
 
-        public var name: String { url.lastPathComponent }
+        public var name: String { copyName.map { "\(url.lastPathComponent) (\($0))" } ?? url.lastPathComponent }
     }
 
     private struct Job {
@@ -68,6 +72,7 @@ public final class ExportQueue {
         public let url: URL
         public let recipe: EditRecipe
         public let rating: Int
+        public let copyName: String?
         public let settings: ExportSettings
         public let folder: URL
     }
@@ -128,7 +133,7 @@ public final class ExportQueue {
         do {
             staging = try ExportStaging()
         } catch {
-            entries = items.enumerated().map { Entry(id: $0, url: $1.url, recipe: $1.recipe) }
+            entries = items.enumerated().map { Entry(id: $0, url: $1.url, recipe: $1.recipe, copyName: $1.copyName) }
             for index in entries.indices { fail(index, reason: error.localizedDescription) }
             total = items.count
             return
@@ -140,7 +145,7 @@ public final class ExportQueue {
     private func queue(_ items: [Item], settings: ExportSettings, folder: URL) {
         wasCancelled = false
         let first = entries.count
-        entries += items.enumerated().map { Entry(id: first + $0, url: $1.url, recipe: $1.recipe) }
+        entries += items.enumerated().map { Entry(id: first + $0, url: $1.url, recipe: $1.recipe, copyName: $1.copyName) }
         total += items.count
         reading += 1
         onProgress?()
@@ -149,7 +154,7 @@ public final class ExportQueue {
                 items.enumerated().map { offset, item in
                     Job(entry: first + offset, url: item.url, recipe: item.recipe ?? (try? Sidecar.read(for: item.url))??.recipe
                                 ?? EditRecipe(asShot: CameraSettings(contentsOf: item.url)),
-                        rating: item.rating, settings: settings, folder: folder)
+                        rating: item.rating, copyName: item.copyName, settings: settings, folder: folder)
                 }
             }.value
             reading -= 1
@@ -213,7 +218,7 @@ public final class ExportQueue {
             await pause.waitWhilePaused()
             guard !jobs.isEmpty, !wasCancelled else { break }
             let job = jobs.removeFirst()
-            current = job.url.lastPathComponent
+            current = entries[job.entry].name
             entries[job.entry].state = .exporting
             // A photo in iCloud is downloaded first, one at a time, as the queue goes (decision 0050).
             if !CloudDownload.isDownloaded(job.url), await !CloudDownload.download(job.url) {
@@ -226,7 +231,7 @@ public final class ExportQueue {
             let result = await Task.detached(priority: .utility) {
                 let lut = await LUTLibrary.shared.lut(for: job.recipe.look)
                 let details = PhotoExport.Details(rating: job.rating, description: PhotoDescription.read(for: job.url))
-                return try await PhotoExport.export(job.url, recipe: job.recipe, lut: lut, details: details,
+                return try await PhotoExport.export(job.url, recipe: job.recipe, lut: lut, details: details, copyName: job.copyName,
                                                     settings: job.settings, into: job.folder, with: renderer)
             }.result
             switch result {

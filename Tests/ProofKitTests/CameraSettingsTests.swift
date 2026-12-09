@@ -129,13 +129,13 @@ struct CameraSettingsTests {
         let photo = folder.appendingPathComponent("L1000001.DNG")
         try Data("raw".utf8).write(to: photo)
         let asShot = EditRecipe(asShot: CameraSettings(crop: Crop(x: 0.2, y: 0.2, width: 0.6, height: 0.6)))
-        #expect(try Sidecar.save(asShot, for: photo, over: nil, asShot: asShot) == nil)
+        #expect(try Sidecar.save(asShot, for: photo, asShot: asShot) == nil)
         #expect(try Sidecar.read(for: photo) == nil)
         // Back to the whole photo: the sidecar keeps the camera's crop from coming back.
-        let saved = try Sidecar.save(EditRecipe(), for: photo, over: nil, asShot: asShot)
+        let saved = try Sidecar.save(EditRecipe(), for: photo, asShot: asShot)
         #expect(try Sidecar.read(for: photo)?.recipe == EditRecipe())
         // And returning to the camera's crop removes it again.
-        #expect(try Sidecar.save(asShot, for: photo, over: saved, asShot: asShot) == nil)
+        #expect(try Sidecar.save(asShot, for: photo, asShot: asShot) == nil)
         #expect(try Sidecar.read(for: photo) == nil)
     }
 

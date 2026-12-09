@@ -48,6 +48,7 @@ struct ContentView: View {
         // Inside the folder picker's view: two presentations on one view can keep one from opening.
         .revertConfirmation(library)
         .removalConfirmation(library)
+        .virtualCopyDialogs(library)
         .fileImporter(isPresented: $library.isChoosingFolder, allowedContentTypes: [.folder],
                       allowsMultipleSelection: library.folderPickerAllowsSeveral) { result in
             switch result {

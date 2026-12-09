@@ -605,9 +605,12 @@ public final class Library {
         for photo in edits.keys where photo.folder == folder {
             guard let url = url(ofPhoto: photo.name, in: photo.folder) else { continue }
             let read = await Task.detached { Result { try Sidecar.read(for: url) } }.value
+            // Only this photo's part counts: a save of another copy changes the file too.
             guard case .success(let sidecar) = read, var edit = edits[photo], edit.unsaved == nil, edit.recipe == edit.history.recipe,
-                  sidecar != edit.sidecar else { continue }
-            let recipe = sidecar?.recipe ?? edit.cameraEdit
+                  sidecar?.recipe(for: photo.copy) != edit.sidecar?.recipe(for: photo.copy) else { continue }
+            // A copy deleted elsewhere keeps its edit in memory until the folder's listing drops it.
+            if photo.copy != nil, sidecar?.recipe(for: photo.copy) == nil { continue }
+            let recipe = sidecar?.recipe(for: photo.copy) ?? edit.cameraEdit
             edit.sidecar = sidecar
             edit.history.record(recipe, label: "Changed Elsewhere")
             edit.recipe = recipe
@@ -698,8 +701,7 @@ public final class Library {
 
     /// What other apps recorded in XMP for the selected photo; `nil` until it has been read.
     public var selectedPhotoMetadata: PhotoMetadata? {
-        guard let photo = browse.selectedPhoto else { return nil }
-        return contents[photo.folder]?.photos.first { $0.name == photo.name }?.metadata
+        browse.selectedPhoto.flatMap(metadata(of:))
     }
 
     /// Sets the stars of `photos`, every selected photo by default, and saves them to their XMP sidecars.
@@ -725,35 +727,48 @@ public final class Library {
     }
 
     private func metadata(of photo: PhotoReference) -> PhotoMetadata? {
-        contents[photo.folder]?.photos.first { $0.name == photo.name }?.metadata
+        guard let listing = listing(of: photo), let listed = contents[photo.folder]?.photos[listing.index] else { return nil }
+        return listing.copy.map { listed.copies[$0].metadata } ?? listed.metadata
     }
 
     private func changeMetadata(of photos: [PhotoReference], _ change: (inout PhotoMetadata) -> Void) {
         for photo in photos {
-            guard let index = contents[photo.folder]?.photos.firstIndex(where: { $0.name == photo.name }) else { continue }
-            var metadata = contents[photo.folder]?.photos[index].metadata ?? .unrated
+            guard let listing = listing(of: photo) else { continue }
+            var metadata = metadata(of: photo) ?? .unrated
             change(&metadata)
-            contents[photo.folder]?.photos[index].metadata = metadata
+            if let copy = listing.copy {
+                contents[photo.folder]?.photos[listing.index].copies[copy].metadata = metadata
+            } else {
+                contents[photo.folder]?.photos[listing.index].metadata = metadata
+            }
             changedPhotos.insert(photo)
             saveMetadata(of: photo)
         }
     }
 
-    /// Writes the photo's rating and flag to its XMP sidecar off the main thread (decision 0022).
+    /// Writes the photo's rating and flag to its XMP sidecar off the main thread (decision 0022),
+    /// or a copy's to the `.proof` sidecar it is kept in (decision 0091).
     /// Without write access the change stays in memory, and is saved once the folder is granted.
     private func saveMetadata(of photo: PhotoReference) {
-        guard let url = url(ofPhoto: photo.name, in: photo.folder),
-              let metadata = contents[photo.folder]?.photos.first(where: { $0.name == photo.name })?.metadata
-        else { return }
+        guard let url = url(ofPhoto: photo.name, in: photo.folder), let metadata = metadata(of: photo) else { return }
         guard ensureCanWrite(nextTo: url) else {
             unsavedMetadata.insert(photo)
             return
         }
         unsavedMetadata.remove(photo)
         let previous = metadataWrite
+        let copy = photo.copy
         metadataWrite = Task {
             await previous?.value
-            let result = await Task.detached { try XMPSidecar.save(metadata, for: url) }.result
+            let result = await Task.detached {
+                if let copy {
+                    try Sidecar.update(for: url) { contents in
+                        if let index = contents.copies.firstIndex(where: { $0.id == copy }) { contents.copies[index].metadata = metadata }
+                    }
+                } else {
+                    try XMPSidecar.save(metadata, for: url)
+                }
+            }.result
             if case .failure(let error) = result {
                 errorMessage = "The rating and flag of “\(displayName(of: photo))” couldn't be saved. (\(error.localizedDescription))"
             }
@@ -936,7 +951,8 @@ public final class Library {
         for photo in photos where edits[photo] != nil { commitEdit(of: photo) }
         return photos.compactMap { photo in
             url(ofPhoto: photo.name, in: photo.folder).map {
-                ExportQueue.Item(url: $0, recipe: edits[photo]?.recipe, rating: metadata(of: photo)?.rating ?? 0)
+                ExportQueue.Item(url: $0, recipe: edits[photo]?.recipe ?? listedRecipe(of: photo), rating: metadata(of: photo)?.rating ?? 0,
+                                 copyName: copyName(of: photo))
             }
         }
     }
@@ -944,7 +960,7 @@ public final class Library {
     /// A thumbnail of `photo` with the edit it would export with, for the export sheet's border preview.
     public func exportPreview(of photo: PhotoReference) async -> CGImage? {
         guard let url = url(ofPhoto: photo.name, in: photo.folder) else { return nil }
-        let recipe = edits[photo]?.recipe
+        let recipe = edits[photo]?.recipe ?? listedRecipe(of: photo)
         return await Task.detached {
             await ThumbnailCache.shared.thumbnail(for: url, edit: recipe ?? (try? Sidecar.read(for: url))??.recipe)
         }.value
@@ -1117,6 +1133,192 @@ public final class Library {
         }
     }
 
+    // MARK: Virtual copies
+
+    /// Where `photo` is listed in its folder's contents: its photo's index, and for a copy, its
+    /// place among the photo's copies. `nil` when it isn't listed.
+    private func listing(of photo: PhotoReference) -> (index: Int, copy: Int?)? {
+        guard let photos = contents[photo.folder]?.photos,
+              let index = photos.firstIndex(where: { $0.name == photo.name }) else { return nil }
+        guard let id = photo.copy else { return (index, nil) }
+        return photos[index].copies.firstIndex { $0.id == id }.map { (index, $0) }
+    }
+
+    /// The listed copy `photo` is, `nil` for an original.
+    private func listedCopy(_ photo: PhotoReference) -> (copy: VirtualCopy, place: Int)? {
+        guard let listing = listing(of: photo), let place = listing.copy,
+              let copy = contents[photo.folder]?.photos[listing.index].copies[place] else { return nil }
+        return (copy, place)
+    }
+
+    /// The name a virtual copy is shown and exported with, `nil` for an original (decision 0091).
+    public func copyName(of photo: PhotoReference) -> String? {
+        listedCopy(photo).map { $0.copy.displayName(place: $0.place) }
+    }
+
+    /// `photo`'s versions: the photo itself, then its copies, in order.
+    public func versions(of photo: PhotoReference) -> [PhotoReference] {
+        guard let index = listing(of: photo.original)?.index, let listed = contents[photo.folder]?.photos[index] else { return [photo] }
+        return [photo.original] + listed.copies.map { PhotoReference(folder: photo.folder, name: photo.name, copy: $0.id) }
+    }
+
+    /// Shows `photo`, one of the versions of the photo shown, opening its stack so the filmstrip
+    /// and swipes reach it.
+    public func showVersion(_ photo: PhotoReference) {
+        if photo.copy != nil, let first = StackMark.first(of: photo, in: visiblePhotos, marks: stackMarks) { openStacks.insert(first) }
+        browse.selectedPhoto = photo
+    }
+
+    /// The name `photo` would have without one given with Rename Copy.
+    public func generatedCopyName(of photo: PhotoReference) -> String? {
+        listedCopy(photo).map { listed in
+            var copy = listed.copy
+            copy.name = nil
+            return copy.displayName(place: listed.place)
+        }
+    }
+
+    /// The edit a photo or copy has on disk as Proof last listed it, for a copy not opened yet.
+    private func listedRecipe(of photo: PhotoReference) -> EditRecipe? {
+        listedCopy(photo)?.copy.recipe
+    }
+
+    /// Photo › Create Virtual Copy can act on `photo`.
+    public func canCreateVirtualCopy(of photo: PhotoReference?) -> Bool {
+        guard let photo, photo.isEditable, !isCropping, !isRemovingSpots, !isMasking else { return false }
+        return listing(of: photo) != nil
+    }
+
+    /// Photo › Create Virtual Copy: adds a copy of the edit `photo` has now, the selected photo by
+    /// default, after the photo's other copies, and selects it, so Edit shows it when open. Its
+    /// stack opens to show it. The original file is never written to.
+    public func createVirtualCopy(of photo: PhotoReference? = nil) {
+        guard let photo = photo ?? browse.selectedPhoto, canCreateVirtualCopy(of: photo) else { return }
+        stepCommitter.cancel()
+        guard loadEdit(of: photo) else { return }
+        commitEdit(of: photo)
+        guard let edit = edits[photo] else { return }
+        let copy = VirtualCopy(recipe: edit.history.recipe)
+        guard changeSidecar(of: photo, asShot: edit.cameraEdit, failure: "A copy of “\(displayName(of: photo))” couldn't be made.",
+                            { $0.copies.append(copy) }) else { return }
+        let reference = PhotoReference(folder: photo.folder, name: photo.name, copy: copy.id)
+        changedPhotos.insert(reference)
+        if let image = editedThumbnails[photo] { editedThumbnails[reference] = image }
+        if let first = StackMark.first(of: reference, in: visiblePhotos, marks: stackMarks) { openStacks.insert(first) }
+        browse.selectedPhoto = reference
+    }
+
+    /// The copy Rename Copy is asking a name for.
+    public var copyBeingRenamed: PhotoReference?
+
+    /// The name given to `photo` with Rename Copy, or empty when it is named after its edit.
+    public func givenName(of photo: PhotoReference) -> String {
+        listedCopy(photo)?.copy.name ?? ""
+    }
+
+    /// Photo › Rename Copy: asks for a name for `photo`, the selected photo by default, when it is a copy.
+    public func requestRenameCopy(_ photo: PhotoReference? = nil) {
+        guard let photo = photo ?? browse.selectedPhoto, listedCopy(photo) != nil else { return }
+        copyBeingRenamed = photo
+    }
+
+    /// Names the copy `name`. An empty name names it after its edit again.
+    public func renameCopy(_ photo: PhotoReference, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = photo.copy, listedCopy(photo)?.copy.name ?? "" != name else { return }
+        changeSidecar(of: photo, failure: "“\(displayName(of: photo))” couldn't be renamed.") { contents in
+            if let index = contents.copies.firstIndex(where: { $0.id == id }) { contents.copies[index].name = name.isEmpty ? nil : name }
+        }
+    }
+
+    /// The copy the delete confirmation is asking about.
+    public private(set) var copyPendingDeletion: PhotoReference?
+    public var isConfirmingCopyDeletion = false {
+        didSet { if !isConfirmingCopyDeletion { copyPendingDeletion = nil } }
+    }
+
+    /// Photo › Delete Copy: asks before deleting `photo`, the selected photo by default, when it is a copy.
+    public func requestDeleteCopy(_ photo: PhotoReference? = nil) {
+        guard let photo = photo ?? browse.selectedPhoto, listedCopy(photo) != nil, !isCropping else { return }
+        copyPendingDeletion = photo
+        isConfirmingCopyDeletion = true
+    }
+
+    /// The confirmation's Delete button: removes the copy's edit, rating and flag, and nothing
+    /// else. The selection moves to its original.
+    public func deletePendingCopy() {
+        guard let photo = copyPendingDeletion, let id = photo.copy else { return }
+        stepCommitter.cancel()
+        guard changeSidecar(of: photo, failure: "“\(displayName(of: photo))” couldn't be deleted.", {
+            $0.copies.removeAll { $0.id == id }
+        }) else { return }
+        edits[photo] = nil
+        editedThumbnails[photo] = nil
+        openedPhotos.remove(photo)
+        changedPhotos.remove(photo)
+        if browse.selectedPhoto == photo { browse.selectedPhoto = photo.original }
+        browse.keep(only: shownPhotos)
+    }
+
+    /// Photo › Make This the Original: swaps `photo`'s edit, rating and flag with its original's,
+    /// so the original has the version chosen and the copy the one it had, and selects the
+    /// original. The copy is named after its edit. Each keeps its own undo history.
+    public func makeOriginal(_ photo: PhotoReference? = nil) {
+        guard let photo = photo ?? browse.selectedPhoto, let id = photo.copy, listedCopy(photo) != nil, !isCropping else { return }
+        let original = photo.original
+        stepCommitter.cancel()
+        guard loadEdit(of: original), loadEdit(of: photo) else { return }
+        commitEdit(of: original)
+        commitEdit(of: photo)
+        let originalMetadata = metadata(of: original) ?? .unrated, copyMetadata = metadata(of: photo) ?? .unrated
+        guard changeSidecar(of: photo, asShot: edits[original]?.cameraEdit ?? EditRecipe(),
+                            failure: "“\(displayName(of: photo))” couldn't be made the original.", { contents in
+            guard let index = contents.copies.firstIndex(where: { $0.id == id }) else { return }
+            (contents.recipe, contents.copies[index].recipe) = (contents.copies[index].recipe, contents.recipe)
+            contents.copies[index].metadata = PhotoMetadata(rating: originalMetadata.rating, flag: originalMetadata.flag)
+            contents.copies[index].name = nil
+        }) else { return }
+        (edits[original], edits[photo]) = (edits[photo], edits[original])
+        (editedThumbnails[original], editedThumbnails[photo]) = (editedThumbnails[photo], editedThumbnails[original])
+        changeMetadata(of: [original]) {
+            $0.rating = copyMetadata.rating
+            $0.flag = copyMetadata.flag
+        }
+        if let index = listing(of: original)?.index { contents[original.folder]?.photos[index].isEdited = true }
+        browse.selectedPhoto = original
+    }
+
+    /// Changes the `.proof` sidecar of `photo`'s original as it is on disk (`Sidecar.update`), and
+    /// lists the copies it has afterward. Every edit of the photo in memory takes the sidecar now
+    /// on disk, so the change isn't taken for one made elsewhere. Returns whether it was saved;
+    /// when it wasn't, `errorMessage` begins with `failure`.
+    @discardableResult
+    private func changeSidecar(of photo: PhotoReference, asShot: EditRecipe = EditRecipe(), failure: String,
+                               _ change: (inout Sidecar.Contents) -> Void) -> Bool {
+        guard let url = url(ofPhoto: photo.name, in: photo.folder) else { return false }
+        guard ensureCanWrite(nextTo: url) else {
+            errorMessage = "\(failure) Proof doesn't have permission to save in its folder."
+            return false
+        }
+        do {
+            let sidecar = try Sidecar.update(for: url, asShot: edits[photo.original]?.cameraEdit ?? asShot, change)
+            didWrite(sidecar, of: photo)
+            return true
+        } catch {
+            errorMessage = "\(failure) (\(error.localizedDescription))"
+            return false
+        }
+    }
+
+    /// Takes `sidecar`, just written for `photo`'s original, as the one on disk: in each edit of the
+    /// photo in memory, and in the listing of its copies.
+    private func didWrite(_ sidecar: Sidecar?, of photo: PhotoReference) {
+        for key in edits.keys where key.original == photo.original { edits[key]?.sidecar = sidecar }
+        guard let index = listing(of: photo.original)?.index else { return }
+        contents[photo.folder]?.photos[index].copies = sidecar?.copies ?? []
+        contents[photo.folder]?.photos[index].isEdited = sidecar != nil
+    }
+
     // MARK: Removing linked photos
 
     /// The window's undo manager, through which Browse's Undo puts removed photos back (#347):
@@ -1162,7 +1364,8 @@ public final class Library {
     /// Whether Remove from Proof… applies to `photos`: all of them are linked from Photos, and
     /// Browse is showing. Edit is about the photo open in it.
     public func canRemoveFromProof(_ photos: [PhotoReference]) -> Bool {
-        !isEditing && !photos.isEmpty && photos.allSatisfy { $0.folder == LinkedPhotoStore.folder }
+        // A copy is deleted with Delete Copy; removing its photo would take every version.
+        !isEditing && !photos.isEmpty && photos.allSatisfy { $0.folder == LinkedPhotoStore.folder && $0.copy == nil }
     }
 
     /// The photos the removal confirmation is asking about.
@@ -1381,7 +1584,9 @@ public final class Library {
         do {
             let sidecar = try Sidecar.read(for: url)
             let cameraEdit = EditRecipe(asShot: CameraSettings(contentsOf: url))
-            let recipe = sidecar?.recipe ?? cameraEdit
+            // A copy deleted on another device has no edit to open.
+            if photo.copy != nil, sidecar?.recipe(for: photo.copy) == nil { return false }
+            let recipe = sidecar?.recipe(for: photo.copy) ?? cameraEdit
             edits[photo] = PhotoEdit(recipe: recipe, history: EditHistory(recipe, original: cameraEdit), sidecar: sidecar, cameraEdit: cameraEdit,
                                      isRAW: photo.isRAW)
         } catch {
@@ -2709,7 +2914,7 @@ public final class Library {
         defer { edits[photo] = edit }
         guard edit.unsaved != .unreadable else { return }
         // Back to what's on disk: nothing to write, and no reason to ask for access.
-        if edit.history.recipe == edit.sidecar?.recipe ?? edit.cameraEdit, !(reverting && edit.sidecar != nil) {
+        if edit.history.recipe == edit.sidecar?.recipe(for: photo.copy) ?? edit.cameraEdit, !(reverting && edit.sidecar != nil) {
             edit.unsaved = nil
             return
         }
@@ -2718,11 +2923,12 @@ public final class Library {
             return
         }
         do {
-            if reverting {
+            // Reverting the original deletes the sidecar, unless its copies are kept in it.
+            if reverting, photo.copy == nil, try Sidecar.read(for: url)?.copies.isEmpty != false {
                 try Sidecar.delete(for: url)
                 edit.sidecar = nil
             } else {
-                edit.sidecar = try Sidecar.save(edit.history.recipe, for: url, over: edit.sidecar, asShot: edit.cameraEdit)
+                edit.sidecar = try Sidecar.save(edit.history.recipe, copy: photo.copy, for: url, asShot: edit.cameraEdit)
             }
             edit.unsaved = nil
         } catch {
@@ -2731,8 +2937,9 @@ public final class Library {
                 ? "The edit to “\(displayName(of: photo))” couldn't be removed. (\(error.localizedDescription))"
                 : "The edit to “\(displayName(of: photo))” couldn't be saved. (\(error.localizedDescription))"
         }
-        if let index = contents[photo.folder]?.photos.firstIndex(where: { $0.name == photo.name }) {
-            contents[photo.folder]?.photos[index].isEdited = edit.sidecar != nil
+        if edit.unsaved == nil {
+            edits[photo] = edit
+            didWrite(edit.sidecar, of: photo)
         }
         // Like a rating change, an edit doesn't make the photo vanish from the Edited filter.
         changedPhotos.insert(photo)
@@ -3078,8 +3285,9 @@ public final class Library {
     /// How a photo is named to the person: a linked photo by its original's file name, since its
     /// name in Proof is made from its cloud identifier.
     public func displayName(of photo: PhotoReference) -> String {
-        guard photo.folder == LinkedPhotoStore.folder else { return photo.name }
-        return linkedPhotos?.link(named: photo.name)?.originalName ?? photo.name
+        let name = photo.folder == LinkedPhotoStore.folder
+            ? linkedPhotos?.link(named: photo.name)?.originalName ?? photo.name : photo.name
+        return copyName(of: photo).map { "\(name) (\($0))" } ?? name
     }
 
     /// Links the photos picked in the system's photo picker, by their identifiers in the Photos
