@@ -6,7 +6,9 @@ import UIKit
 /// The Spot Removal tool on the photo, for a finger or Apple Pencil: a tap covers the spot under
 /// it, filled from a nearby area Proof chooses, and a drag paints a stroke over a longer mark,
 /// such as a hair. A press on a spot, or on the selected spot's source, selects it and drags it.
-/// Two fingers pinch to zoom and drag to pan, since one finger paints. A hovering Pencil, or the
+/// Two fingers pinch to zoom and drag to pan, since one finger paints; a second finger landing
+/// after the first has started a stroke or moved a spot takes that back, so zooming never leaves
+/// a stray stroke. A hovering Pencil, or the
 /// pointer, shows the next spot's size. On iPhone, tapping a spot offers Delete beside it, as the
 /// Curve does for a point. A temporary tool, so it may sit on the photo.
 struct SpotOverlay: View {
@@ -31,7 +33,7 @@ struct SpotOverlay: View {
             let hovered = hover.flatMap { layout.part(at: $0, spots: spots, selected: selected) }
             // Points from the drawable's pixels, which the zoom works in, to the tool's points.
             let pixelsPerPoint = zoom.viewSize.width / max(geometry.size.width, 1)
-            ToolTouches { touch in
+            ToolTouches(secondFingerZooms: true) { touch in
                 switch touch {
                 case let .moved(start, location):
                     removalOffer = nil
@@ -44,6 +46,8 @@ struct SpotOverlay: View {
                     if tappedExisting && UIDevice.current.userInterfaceIdiom == .phone {
                         removalOffer = library.selectedSpot
                     }
+                case .cancelled:
+                    press.cancel(library: library)
                 case let .hover(location):
                     hover = location
                 case let .zoom(factor, center):

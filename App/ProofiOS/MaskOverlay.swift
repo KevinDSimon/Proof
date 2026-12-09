@@ -72,6 +72,8 @@ struct MaskOverlay: View {
                 case let .pan(delta):
                     removalOffer = nil
                     zoom.pan(by: CGVector(dx: delta.dx * pixelsPerPoint, dy: delta.dy * pixelsPerPoint))
+                case .cancelled:
+                    break  // Only Spot Removal lets a second finger take a drag back.
                 case .zoomEnded:
                     zoom.settle()
                 }

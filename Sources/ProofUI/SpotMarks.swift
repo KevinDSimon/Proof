@@ -145,6 +145,9 @@ public struct SpotPress {
     private var dragging: (part: SpotPart, start: CGPoint)?
     /// Where the stroke being painted last took a point, in points, while painting.
     public private(set) var painted: CGPoint?
+    /// The spots and the selection from before the press began moving a spot or painting, so
+    /// `cancel` can put them back.
+    private var before: (spots: [Spot], selected: Int?)?
 
     /// How far a press moves, in points, before it paints rather than clicks.
     static let clickDistance = 4.0
@@ -160,6 +163,8 @@ public struct SpotPress {
     /// a spot or painting.
     @discardableResult
     public mutating func moved(from start: CGPoint, to location: CGPoint, layout: SpotLayout, library: Library) -> Bool {
+        // A slider whose drag was interrupted may not say it ended, which would leave its preview on.
+        if library.isPreviewingSpot { library.isPreviewingSpot = false }
         let translation = CGSize(width: location.x - start.x, height: location.y - start.y)
         if let last = painted {
             guard hypot(location.x - last.x, location.y - last.y) >= Self.pointSpacing,
@@ -171,6 +176,7 @@ public struct SpotPress {
         if dragging == nil {
             let spots = library.selectedEdit?.recipe.spots ?? []
             let selected = library.selectedSpot.flatMap { spots.indices.contains($0) ? $0 : nil }
+            before = (spots, library.selectedSpot)
             guard let part = layout.part(at: start, spots: spots, selected: selected) else {
                 guard hypot(translation.width, translation.height) >= Self.clickDistance,
                       layout.photo.contains(start),
@@ -198,11 +204,21 @@ public struct SpotPress {
         return true
     }
 
+    /// Takes back what the press did, as when a second finger lands to zoom: a stroke it was
+    /// painting is removed and a spot it was moving goes back, with no undo step.
+    public mutating func cancel(library: Library) {
+        if isActive, let before { library.cancelSpotPress(restoring: before.spots, selected: before.selected) }
+        dragging = nil
+        painted = nil
+        before = nil
+    }
+
     /// The press lifted at `location`, `distance` points from where it landed. Returns whether
     /// it covered a new spot.
     @discardableResult
     public mutating func ended(at location: CGPoint, distance: Double, layout: SpotLayout, library: Library,
                                renderer: RAWRenderer) -> Bool {
+        before = nil
         if dragging != nil {
             dragging = nil
             library.isAdjusting = false
@@ -244,7 +260,8 @@ public struct SpotMarks: View {
     public var body: some View {
         let spots = library.selectedEdit?.recipe.spots ?? []
         let selected = library.selectedSpot.flatMap { spots.indices.contains($0) ? $0 : nil }
-        Canvas { context, _ in
+        Canvas { context, size in
+            if library.isPreviewingSpot { drawPreview(in: &context, size: size, spots: spots, selected: selected) }
             var circles = Path(), chosen = Path(), sourceCircle = Path(), link = Path()
             for (index, spot) in spots.enumerated() {
                 let center = layout.shown(spot.center)
@@ -281,6 +298,43 @@ public struct SpotMarks: View {
             shadowed.stroke(sourceCircle, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             shadowed.stroke(link, with: .color(.white), lineWidth: 1)
             shadowed.stroke(outline, with: .color(.white.opacity(0.7)), lineWidth: 1)
+        }
+    }
+
+    /// The red of a mask's overlay (`proofMaskOverlay`), as it shows over the photo.
+    private static let previewRed = Color(.sRGBLinear, red: 0.8, green: 0, blue: 0)
+
+    /// While Size or Feather is dragged, the area the selected spot covers, or the next spot would
+    /// cover in the middle of the photo shown, tinted red as a mask's overlay is: full within the
+    /// feather, fading out across it.
+    private func drawPreview(in context: inout GraphicsContext, size: CGSize, spots: [Spot], selected: Int?) {
+        var spot: Spot
+        if let selected {
+            spot = spots[selected]
+        } else {
+            let shown = layout.photo.intersection(CGRect(origin: .zero, size: size))
+            guard !shown.isNull, let center = layout.point(at: CGPoint(x: shown.midX, y: shown.midY)) else { return }
+            spot = library.nextSpot
+            spot.center = center
+        }
+        let red = Self.previewRed.opacity(0.55 * min(max(spot.opacity / 100, 0), 1))
+        let area = layout.outline(of: spot)
+        guard !spot.isStroke else {
+            context.fill(area, with: .color(red))
+            return
+        }
+        let center = layout.shown(spot.center)
+        let radius = layout.shownRadius(spot.radius)
+        let solid = 1 - min(max(spot.feather / 100, 0), 1)
+        context.fill(area, with: .radialGradient(
+            Gradient(stops: [.init(color: red, location: 0), .init(color: red, location: solid),
+                             .init(color: red.opacity(0), location: 1)]),
+            center: center, startRadius: 0, endRadius: radius))
+        // The outline of a spot not yet placed; a placed one draws its own.
+        if selected == nil {
+            var shadowed = context
+            shadowed.addFilter(.shadow(color: .black.opacity(0.6), radius: 1.5))
+            shadowed.stroke(area, with: .color(.white), lineWidth: 2)
         }
     }
 }

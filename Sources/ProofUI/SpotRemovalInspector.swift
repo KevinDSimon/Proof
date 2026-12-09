@@ -75,14 +75,14 @@ public struct SpotSliders: View {
                     * pixelsPerRadius
             },
             reset: { library.changeSpot { $0.radius = Spot.defaultRadius } },
-            isAdjusting: { library.isAdjusting = $0 })
+            isAdjusting: { library.isAdjusting = $0; library.isPreviewingSpot = $0 })
             .help("The spot's width in pixels of the photo ([ and ] on the photo)")
         AdjustmentSlider(
             title: "Feather",
             value: Binding(get: { spot.feather }, set: { value in library.changeSpot { $0.feather = value } }),
             range: Spot.featherRange, fineStep: 1, step: 5, coarseStep: 20, fractionDigits: 0,
             reset: { library.changeSpot { $0.feather = Spot.defaultFeather } },
-            isAdjusting: { library.isAdjusting = $0 })
+            isAdjusting: { library.isAdjusting = $0; library.isPreviewingSpot = $0 })
         AdjustmentSlider(
             title: "Opacity",
             value: Binding(get: { spot.opacity }, set: { value in library.changeSpot { $0.opacity = value } }),
