@@ -136,6 +136,15 @@ extension StackMark {
         }
     }
 
+    /// `shown`, with each shown photo's virtual copies after it even when its stack is collapsed:
+    /// what swiping in Edit on iPad and iPhone moves through, so a photo's versions come one after
+    /// another as photos do (#538). A JPEG or HEIC in a collapsed stack stays hidden.
+    public static func shownWithCopies(_ photos: [ListedPhoto], marks: [PhotoReference: StackMark],
+                                       open: Set<PhotoReference>) -> [ListedPhoto] {
+        let shown = Set(shown(photos, marks: marks, open: open).map(\.id))
+        return photos.filter { shown.contains($0.id) || ($0.copy != nil && shown.contains($0.id.original)) }
+    }
+
     /// The first photo of the stack `photo` is in, `photo` itself if it is the first, or `nil`
     /// when it isn't in one. `marks` are `marks(in: photos)`.
     public static func first(of photo: PhotoReference, in photos: [ListedPhoto],

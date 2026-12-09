@@ -399,8 +399,12 @@ private struct PhotoView: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { photoAreaBottom = $0 }
         .animation(.snappy(duration: 0.25), value: library.isFilmstripShown)
         .background(Color.interfaceBackground.ignoresSafeArea())
-        .navigationTitle(library.windowTitle)
+        // As on iPhone: a copy's own name, with its photo's under it, and the title opens a menu
+        // of the photo's versions, with Create, Rename and Delete (#538).
+        .navigationTitle(selectedPhoto.flatMap(library.copyName(of:)) ?? library.windowTitle)
+        .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(VersionsTitleMenu(library: library, photo: hasVersionsMenu ? selectedPhoto : nil))
         .navigationBarBackButtonHidden(library.isCropping || library.isRemovingSpots || library.isMasking)
         .inspector(isPresented: $library.isInspectorShown) {
             Group {
@@ -590,7 +594,35 @@ private struct PhotoView: View {
 
     private var isEditable: Bool { library.browse.selectedPhoto?.isEditable != false }
 
+    private var selectedPhoto: PhotoReference? { library.browse.selectedPhoto }
+
+    private var subtitle: String {
+        if library.browse.isShowingOriginal { return "Original" }
+        guard let photo = selectedPhoto, photo.copy != nil else { return "" }
+        return library.displayName(of: photo.original)
+    }
+
+    /// Not while a tool is open, since its Done or Cancel must end it first.
+    private var hasVersionsMenu: Bool {
+        isEditable && !library.isCropping && !library.isRemovingSpots && !library.isMasking
+    }
+
     private var photo: some View { EditPhoto(library: library, renderer: renderer) }
+}
+
+/// The title menu only when there is a photo to show the versions of: an empty
+/// `toolbarTitleMenu` still draws its chevron beside the title.
+private struct VersionsTitleMenu: ViewModifier {
+    let library: Library
+    let photo: PhotoReference?
+
+    func body(content: Content) -> some View {
+        if let photo {
+            content.toolbarTitleMenu { VersionsMenu(library: library, photo: photo) }
+        } else {
+            content
+        }
+    }
 }
 
 /// The photo in Edit, or why it can't be shown.
@@ -701,9 +733,13 @@ struct EditCanvas: View {
         }
     }
 
+    /// A copy in a collapsed stack comes after its photo, and showing it opens the stack, so the
+    /// filmstrip and the grid show it selected (#538).
     private func step(_ move: BrowseState.Move) {
-        let photos = library.shownPhotos
-        library.browse.move(move, in: photos, columns: photos.count)
+        let photos = library.swipedPhotos
+        var browse = library.browse
+        browse.move(move, in: photos, columns: photos.count)
+        if let photo = browse.selectedPhoto, photo != library.browse.selectedPhoto { library.showVersion(photo) }
     }
 }
 

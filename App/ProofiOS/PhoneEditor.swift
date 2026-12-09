@@ -404,9 +404,10 @@ struct PhoneEditor: View {
 }
 
 
-/// The photo's title menu in Edit: its versions, the one shown checked, to move between them,
-/// then Create Virtual Copy, and Rename Copy… and Delete Copy… for a copy (#137, decision 0091).
-private struct VersionsMenu: View {
+/// The photo's title menu in Edit on iPhone and iPad: its versions, the one shown checked, to move
+/// between them, then Create Virtual Copy, and Rename Copy… and Delete Copy… for a copy (#137,
+/// #538, decision 0091).
+struct VersionsMenu: View {
     let library: Library
     let photo: PhotoReference
 
