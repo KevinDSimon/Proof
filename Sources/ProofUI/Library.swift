@@ -1004,7 +1004,12 @@ public final class Library {
         let photos = photos ?? selectedPhotosInOrder
         stepCommitter.cancel()
         showEdited()
+        var measuring: [PhotoReference] = []
         for photo in photos where photo.isEditable && loadEdit(of: photo) {
+            if copied.uprightMode != nil {
+                measuring.append(photo)
+                continue
+            }
             commitEdit(of: photo)
             edits[photo]!.recipe = edits[photo]!.recipe.pasting(copied)
             commitEdit(of: photo, label: "Paste Settings")
@@ -1012,6 +1017,50 @@ public final class Library {
         if isEditing, let shown = browse.selectedPhoto, photos.contains(shown), let recipe = selectedEdit?.recipe {
             let pasted = Set(copied.items.compactMap(\.group))
             closedGroups.subtract(pasted.subtracting(AdjustmentGroup.initiallyOff(for: recipe)))
+        }
+        if !measuring.isEmpty { pasteUpright(copied, to: measuring) }
+    }
+
+    /// Photos waiting for Paste to find their lines for Upright.
+    public private(set) var photosAwaitingUpright: Set<PhotoReference> = []
+    /// Finds lines for pasted Upright, one photo after another, so the canvas's renderer stays free.
+    @ObservationIgnored private var pasteRenderer: RAWRenderer?
+    /// The latest paste finding lines; a later one waits for it, so steps keep their order.
+    @ObservationIgnored private var uprightPasting: Task<Void, Never>?
+
+    /// Pastes `copied` onto each of `photos` once its own lines are found, so Upright straightens
+    /// each by what is in it (#534), as one undo step, as other pastes are. About a second a photo.
+    private func pasteUpright(_ copied: CopiedSettings, to photos: [PhotoReference]) {
+        photosAwaitingUpright.formUnion(photos)
+        let previous = uprightPasting
+        uprightPasting = Task {
+            await previous?.value
+            if pasteRenderer == nil { pasteRenderer = try? RAWRenderer() }
+            var failed = 0
+            for photo in photos {
+                defer { photosAwaitingUpright.remove(photo) }
+                guard loadEdit(of: photo), let recipe = edits[photo]?.recipe,
+                      let url = url(ofPhoto: photo.name, in: photo.folder) else { continue }
+                var found: (segments: [LineSegment], size: CGSize) = ([], .zero)
+                do {
+                    guard let pasteRenderer else { throw RAWRendererError.renderFailed }
+                    try await pasteRenderer.open(url)
+                    // With the pasted lens corrections, which change where lines run.
+                    found = try await pasteRenderer.uprightSegments(recipe: recipe.pasting(copied))
+                } catch {
+                    failed += 1
+                }
+                // The edit may have changed while the lines were found.
+                guard let current = edits[photo]?.recipe else { continue }
+                commitEdit(of: photo)
+                edits[photo]!.recipe = current.pasting(copied, segments: found.segments, size: found.size)
+                commitEdit(of: photo, label: "Paste Settings")
+            }
+            if failed > 0 {
+                errorMessage = failed == 1
+                    ? "Upright couldn't look for lines in one photo, which kept its own Transform."
+                    : "Upright couldn't look for lines in \(failed) photos, which kept their own Transform."
+            }
         }
     }
 
@@ -1957,7 +2006,7 @@ public final class Library {
     private var keptLevelLine: (line: LevelLine, turn: Crop)?
     /// Auto is looking for the horizon.
     public private(set) var isFindingHorizon = false
-    /// Auto found no horizon, which the crop tool shows for a moment.
+    /// Auto found nothing to level by, which the crop tool shows for a moment.
     public private(set) var foundNoHorizon = false
     /// Auto white balance or Auto Tone is measuring the photo.
     public private(set) var isAutoAdjusting = false
@@ -2506,8 +2555,8 @@ public final class Library {
         changeEdit(label: label, change)
     }
 
-    /// Straightens to the horizon Vision finds in the selected photo. When there is none, the
-    /// angle stays as it was and `foundNoHorizon` is set for two seconds.
+    /// Straightens by the straight edges or the horizon in the selected photo
+    /// (`Horizon.correction(in:)`). When neither settles it, the angle stays as it was and `foundNoHorizon` is set for two seconds.
     public func autoStraighten(with renderer: RAWRenderer) async {
         guard isCropping, !isFindingHorizon, let photo = browse.selectedPhoto, let url = selectedPhotoURL,
               let recipe = selectedEdit?.recipe else { return }

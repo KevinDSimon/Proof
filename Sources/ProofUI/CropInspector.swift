@@ -61,7 +61,7 @@ public struct CropInspector: View {
                         library.isAdjusting = adjusting
                     })
                 InspectorField("Level") {
-                    if library.foundNoHorizon { Text("No horizon found") }
+                    if library.foundNoHorizon { Text("Nothing to level by") }
                 } content: {
                     HStack {
                         // As Guided Upright's Draw Guides: one button in and out of drawing, with
@@ -81,7 +81,7 @@ public struct CropInspector: View {
                             Text("Auto").frame(maxWidth: .infinity, maxHeight: Self.levelButtonHeight)
                         }
                         .disabled(renderer == nil || library.isFindingHorizon)
-                        .help("Straighten to the horizon found in the photo")
+                        .help("Straighten by the straight edges or horizon in the photo")
                     }
                 }
                 InspectorField("Rotate and Flip") {

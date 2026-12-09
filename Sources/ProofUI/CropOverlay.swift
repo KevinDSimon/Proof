@@ -59,7 +59,7 @@ public struct CropOverlay: View {
                     .pointerStyle(dragStart == nil ? .grabIdle : .grabActive)
                     #endif
                     .gesture(drag(layout: layout) { start, delta in start.moved(by: delta) })
-                    .accessibilityHidden(true)
+                    .modifier(CropAccessibility(library: library, frame: frame, aspect: aspect))
                 ForEach(CropHandle.allCases, id: \.self) { handle in
                     let area = handle.hitArea(on: layout.box, reach: Self.reach.handle)
                     Color.clear
@@ -335,6 +335,47 @@ public struct CropOverlay: View {
             CGPoint(x: box.midX + Double(handle.horizontal) * box.width / 2,
                     y: box.midY + Double(handle.vertical) * box.height / 2)
         }
+    }
+}
+
+/// The rectangle as one VoiceOver element, covering it (#87): its value is its size and place,
+/// a swipe up or down grows or shrinks it, and actions move it and each edge a step at a time.
+/// The handles and corners, which can only be dragged, stay hidden.
+private struct CropAccessibility: ViewModifier {
+    let library: Library
+    let frame: CropFrame
+    let aspect: AspectRatio?
+
+    private static let edges: [(handle: CropHandle, name: String)] = [(.top, "Top"), (.bottom, "Bottom"),
+                                                                      (.left, "Left"), (.right, "Right")]
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement()
+            .accessibilityLabel("Crop")
+            .accessibilityValue(frame.spokenDescription)
+            .accessibilityHint("Swipe up or down to resize")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: library.setCropFrame(frame.resized(steps: 1, aspect: aspect))
+                case .decrement: library.setCropFrame(frame.resized(steps: -1, aspect: aspect))
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Move Left") { library.setCropFrame(frame.stepped(dx: -1, dy: 0)) }
+            .accessibilityAction(named: "Move Right") { library.setCropFrame(frame.stepped(dx: 1, dy: 0)) }
+            .accessibilityAction(named: "Move Up") { library.setCropFrame(frame.stepped(dx: 0, dy: -1)) }
+            .accessibilityAction(named: "Move Down") { library.setCropFrame(frame.stepped(dx: 0, dy: 1)) }
+            .accessibilityActions {
+                ForEach(Self.edges, id: \.name) { edge in
+                    Button("Extend \(edge.name) Edge") {
+                        library.setCropFrame(frame.steppingEdge(edge.handle, outward: true, aspect: aspect))
+                    }
+                    Button("Pull In \(edge.name) Edge") {
+                        library.setCropFrame(frame.steppingEdge(edge.handle, outward: false, aspect: aspect))
+                    }
+                }
+            }
     }
 }
 

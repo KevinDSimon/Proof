@@ -33,6 +33,42 @@ struct CopiedSettingsTests {
         #expect(pasted == Self.source)
     }
 
+    @Test("Pasting a Transform set by Upright straightens each photo by its own lines")
+    func pastingUpright() throws {
+        let size = PerspectiveTransformTests.size
+        var copiedRecipe = EditRecipe()
+        copiedRecipe.transform = PerspectiveTransform(vertical: -20, rotate: 1, aspect: 10, upright: .vertical)
+        let copied = CopiedSettings(from: copiedRecipe, items: [.transform])
+        #expect(copied.uprightMode == .vertical)
+        // This photo's building leans back further and is turned the other way.
+        let lines = PerspectiveTransformTests.building(seenThrough: PerspectiveTransform(vertical: -35, rotate: -2,
+                                                                                        constrainCrop: false))
+        var target = EditRecipe()
+        target.crop = Crop(angle: 4)
+        let pasted = target.pasting(copied, segments: lines, size: size)
+        #expect(abs(pasted.transform.vertical - -35) < 0.5)
+        #expect(abs(pasted.transform.rotate - -2) < 0.1)
+        #expect(pasted.transform.aspect == 10 && pasted.transform.upright == .vertical)
+        #expect(pasted.crop?.angle == 0)
+    }
+
+    @Test("A photo with no lines keeps its own Transform; Guided and hand-set sliders paste as values")
+    func pastingUprightWithoutLines() {
+        var copiedRecipe = EditRecipe()
+        copiedRecipe.transform = PerspectiveTransform(vertical: -20, upright: .auto)
+        var target = EditRecipe()
+        target.transform = PerspectiveTransform(horizontal: 12)
+        let pasted = target.pasting(CopiedSettings(from: copiedRecipe, items: [.transform]), segments: [], size: .zero)
+        #expect(pasted.transform == target.transform)
+
+        copiedRecipe.transform.upright = .guided
+        #expect(CopiedSettings(from: copiedRecipe, items: [.transform]).uprightMode == nil)
+        copiedRecipe.transform.upright = nil
+        #expect(CopiedSettings(from: copiedRecipe, items: [.transform]).uprightMode == nil)
+        copiedRecipe.transform.upright = .auto
+        #expect(CopiedSettings(from: copiedRecipe, items: [.exposure]).uprightMode == nil)
+    }
+
     @Test("Film is ticked by default and pastes the copied film, on the Film card")
     func pastesFilm() {
         #expect(SettingsItem.defaultItems.contains(.film))

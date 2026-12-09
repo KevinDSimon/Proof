@@ -15,4 +15,4 @@ Issue #237. Decision 0048 says every control and badge has a VoiceOver label, li
 
 ## Consequences
 - What can be checked without VoiceOver is checked: the slider step, the touch target size and the contrast are tested, and the layouts were looked at in the iPhone and iPad simulators at the largest text size. VoiceOver itself needs a real device.
-- The crop rectangle can't be moved with VoiceOver; the aspect ratios, Rotate, Flip and Straighten can.
+- The crop rectangle can't be moved with VoiceOver; the aspect ratios, Rotate, Flip and Straighten can. Later (#87): the rectangle is one VoiceOver element named Crop, on the Mac, iPad and iPhone. Its value is its size and place, such as "80% wide, 70% tall, centered"; a swipe up or down grows or shrinks it around its center by a twentieth of the photo on each side, keeping a locked ratio; and its actions move it a twentieth of the photo each way and extend or pull in each edge by as much. The handles and corners stay hidden, since they can only be dragged.
