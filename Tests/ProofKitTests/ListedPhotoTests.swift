@@ -114,5 +114,21 @@ struct ListedPhotoTests {
         #expect(StackMark.first(of: second, in: photos, marks: marks) == second)
         #expect(StackMark.first(of: photos[5].id, in: photos, marks: marks) == nil)
     }
+
+    @Test("Swiping in Edit reaches the copies of a collapsed stack's photos, but not its JPEG")
+    func swipedCopies() {
+        let here = folder("Trip")
+        var raw = FolderContents.Photo(name: "IMG_1.CR3", isEdited: true)
+        raw.copies = [VirtualCopy(recipe: EditRecipe()), VirtualCopy(recipe: EditRecipe())]
+        var jpeg = FolderContents.Photo(name: "IMG_1.JPG", isEdited: true)
+        jpeg.copies = [VirtualCopy(recipe: EditRecipe())]
+        let single = FolderContents.Photo(name: "IMG_2.JPG", isEdited: false)
+        let photos = [raw, jpeg, single].flatMap { ListedPhoto.listing($0, in: here) }
+        let marks = StackMark.marks(in: photos)
+
+        let swiped = StackMark.shownWithCopies(photos, marks: marks, open: [])
+        #expect(swiped.map(\.id) == [photos[0].id, photos[1].id, photos[2].id, photos[5].id])
+        #expect(StackMark.shownWithCopies(photos, marks: marks, open: [photos[0].id]).map(\.id) == photos.map(\.id))
+    }
 }
 

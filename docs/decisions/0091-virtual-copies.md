@@ -18,6 +18,7 @@ The issue left open whether copies live as several edits in one sidecar or as a 
 - **Listing.** Reading a folder reads the `.proof` sidecar of each edited photo to list its copies, as it already reads XMP sidecars for ratings. Photos without a sidecar cost nothing more.
 - **Names.** A copy without a `name` is named after its film stock, such as "Kodak Portra 400", or "Copy 2", "Copy 3" by its place without one, so the name follows the edit until it is renamed. Clearing a name brings back the generated one. Exports add the name to the file name.
 - **In stacks.** Copies follow their original in its stack (#157), so the filmstrip and the arrow keys move between them. A JPEG or HEIC with copies is a stack of its own.
+- **On iPad and iPhone** (#538). The title in Edit opens a menu of the photo's versions, with Create Virtual Copy, Rename Copy… and Delete Copy…. Swiping on the photo moves through a photo's versions as through photos, including copies hidden in a collapsed stack, which opens to show the copy. Make This the Original stays on the Mac.
 - **No side-by-side compare.** Moving between versions in the filmstrip is what's needed; compare was dropped from #137.
 
 ## Consequences

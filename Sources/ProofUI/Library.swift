@@ -496,6 +496,12 @@ public final class Library {
         StackMark.shown(visiblePhotos, marks: stackMarks, open: openStacks)
     }
 
+    /// `shownPhotos` with the copies a collapsed stack hides, in order: what swiping in Edit on iPad
+    /// and iPhone moves through (#538).
+    public var swipedPhotos: [ListedPhoto] {
+        StackMark.shownWithCopies(visiblePhotos, marks: stackMarks, open: openStacks)
+    }
+
     /// The photos after `photo` in its stack, in order, when `photo` is the first photo of a
     /// collapsed stack; otherwise none.
     public func hiddenStackPhotos(of photo: PhotoReference) -> [PhotoReference] {
