@@ -505,6 +505,10 @@ public struct MasksInspector: View {
             heading("Presence")
             MaskAdjustmentSliders(library: library, adjustments: [\.texture, \.clarity, \.dehaze, \.saturation])
         }
+        #if os(macOS)
+        // Its sliders reset with a double-click, as the photo's adjustments do (#535).
+        .environment(\.showsCardControls, false)
+        #endif
     }
 
     private func heading(_ title: String) -> some View {

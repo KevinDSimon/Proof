@@ -3,7 +3,9 @@ import SwiftUI
 
 /// One group of the inspector as a card, with its title just above it in the grouped style of
 /// Apple's lists (#470). Reset and an optional switch sit across from the title; turning the switch
-/// off closes the card, and what that means for the photo is up to the caller. In a panel that sets
+/// off closes the card, and what that means for the photo is up to the caller. Where
+/// `showsCardControls` is false, as in the Mac's adjustments, the card has neither and always shows
+/// its controls (#535). In a panel that sets
 /// `foldedCards`, or given `isExpanded`, a titled card also has a disclosure arrow that folds it.
 /// The cards are laid out by hand rather than as a grouped `Form`, which on macOS removes the
 /// filled background from pop-up buttons inside it.
@@ -41,6 +43,7 @@ public struct InspectorCard<Content: View>: View {
     @Environment(\.foldedCards) private var foldedCards
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.showsCardControls) private var showsCardControls
 
     public init(title: String? = nil, isOn: Binding<Bool>? = nil, canSwitch: Bool = true, canReset: Bool = false,
                 reset: (() -> Void)? = nil, isExpanded: Binding<Bool>? = nil,
@@ -56,7 +59,7 @@ public struct InspectorCard<Content: View>: View {
 
     public var body: some View {
         let expanded = expandedBinding
-        let showsContent = (expanded?.wrappedValue ?? true) && (isOn?.wrappedValue ?? true)
+        let showsContent = (expanded?.wrappedValue ?? true) && (!showsCardControls || isOn?.wrappedValue ?? true)
         VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
             if let title {
                 header(title, expanded: expanded)
@@ -102,7 +105,11 @@ public struct InspectorCard<Content: View>: View {
             { withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { expanded.wrappedValue.toggle() } }
         }
         return Group {
-            if dynamicTypeSize.isAccessibilitySize {
+            if !showsCardControls {
+                // The title alone, which may wrap at the larger text sizes with nothing beside it.
+                headerTitle(title, expanded: expanded, fold: fold)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if dynamicTypeSize.isAccessibilitySize {
                 // At the accessibility text sizes the title takes its own line, with Reset and the
                 // switch under it, since the three don't fit across the card.
                 VStack(alignment: .leading, spacing: 8) {
@@ -149,6 +156,12 @@ public struct InspectorCard<Content: View>: View {
     }
 
     @ViewBuilder private func headerControls(_ title: String) -> some View {
+        if showsCardControls {
+            switchAndReset(title)
+        }
+    }
+
+    @ViewBuilder private func switchAndReset(_ title: String) -> some View {
         if let reset {
             Group {
             #if os(macOS)
@@ -238,6 +251,10 @@ public struct InspectorField<Content: View, Status: View>: View {
 public extension EnvironmentValues {
     /// Which cards are folded, for a panel whose titled cards can fold; `nil` where they can't.
     @Entry var foldedCards: Binding<FoldedCards>? = nil
+    /// Whether cards show their switch and Reset. The Mac's adjustments have neither: a slider
+    /// resets with a double-click, the photo with Revert to Original, and a change to a card an
+    /// edit switched off switches it back on (#535).
+    @Entry var showsCardControls = true
 }
 
 public extension Library {

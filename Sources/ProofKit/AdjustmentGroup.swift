@@ -60,6 +60,39 @@ extension EditRecipe {
         return group == .lens ? !lens.isNeutral : rendersDifferently(without: group)
     }
 
+    /// The switched-off groups whose settings differ from `previous`'s while both have them off, so
+    /// a change made where the card has no switch switches the card back on (#535). The fields
+    /// compared for each group are the ones `without(_:)` leaves out.
+    public func switchedOffGroupsChanged(from previous: EditRecipe) -> Set<AdjustmentGroup> {
+        switchedOff.intersection(previous.switchedOff).filter { !hasSameSettings(as: previous, in: $0) }
+    }
+
+    func hasSameSettings(as other: EditRecipe, in group: AdjustmentGroup) -> Bool {
+        switch group {
+        case .film: film == other.film
+        case .whiteBalance:
+            basic.whiteBalance == other.basic.whiteBalance && basic.temperature == other.basic.temperature
+                && basic.tint == other.basic.tint
+        case .basic:
+            // White balance and metering are the rest of `basic`, which this card's switch leaves.
+            Self.basicTone(basic) == Self.basicTone(other.basic) && blackAndWhite.isOn == other.blackAndWhite.isOn
+        case .selectiveColor: selectiveColor == other.selectiveColor
+        case .curve: curve == other.curve
+        case .detail: detail == other.detail
+        case .lens: lens == other.lens
+        case .transform: transform == other.transform
+        case .effects:
+            vignette == other.vignette && grain == other.grain && halation == other.halation
+                && diffusion == other.diffusion && bloom == other.bloom
+        case .look: look == other.look
+        }
+    }
+
+    private static func basicTone(_ basic: BasicAdjustments) -> [Double] {
+        [basic.exposure, basic.contrast, basic.texture, basic.clarity, basic.dehaze, basic.highlights,
+         basic.shadows, basic.whites, basic.blacks, basic.vibrance, basic.saturation]
+    }
+
     /// The recipe with the adjustments of `groups` left out, as it renders while their switches
     /// are off. `switchedOff` is left as it is.
     public func without(_ groups: Set<AdjustmentGroup>) -> EditRecipe {

@@ -87,6 +87,10 @@ public struct AdjustmentsInspector: View {
         }
         // Every titled card here can fold; the crop tool's single card can't.
         .environment(\.foldedCards, Binding(get: { library.foldedCards }, set: { library.foldedCards = $0 }))
+        #if os(macOS)
+        // No switches or Reset beside the photo on the Mac (#535); iPad keeps them.
+        .environment(\.showsCardControls, false)
+        #endif
     }
 
     /// Every card below the Looks card.
