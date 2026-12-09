@@ -56,4 +56,20 @@ struct ExportQueueTests {
         queue.clear()
         #expect(queue.entries.isEmpty)
     }
+
+    @Test("Progress is reported when photos are queued, as each one finishes, and when the queue stops")
+    func progressReports() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let queue = ExportQueue()
+        var reports: [(finished: Int, isRunning: Bool)] = []
+        queue.onProgress = { reports.append((queue.finished, queue.isRunning)) }
+        queue.start([ExportQueue.Item(url: folder.appending(path: "missing.dng"), recipe: nil, rating: 0),
+                     ExportQueue.Item(url: sample, recipe: nil, rating: 0)],
+                    settings: ExportSettings(), folder: folder)
+        try await waitUntilFinished(queue)
+
+        #expect(reports.map(\.finished) == [0, 1, 2, 2])
+        #expect(reports.last?.isRunning == false)
+    }
 }
