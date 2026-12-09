@@ -1,3 +1,5 @@
+import Foundation
+
 /// One checkbox in the Copy Settings sheet, as in Lightroom's: a slider, a section of a card,
 /// or a card with one control. The sheet groups them by card, with Profile, Crop, Spot Removal and Masks on their own.
 public enum SettingsItem: String, CaseIterable, Codable, Hashable, Sendable {
@@ -70,6 +72,14 @@ public struct CopiedSettings: Equatable, Sendable {
         self.recipe = recipe
         self.items = items
     }
+
+    /// The Upright mode that pasting runs on each photo from its own lines (#534): the one that
+    /// set the copied Transform. `nil` when Transform isn't copied, or its sliders were set by
+    /// hand or by Guided, whose guides fit only the photo they were drawn on; those paste as values.
+    public var uprightMode: UprightMode? {
+        guard items.contains(.transform), let mode = recipe.transform.upright, mode != .guided else { return nil }
+        return mode
+    }
 }
 
 extension EditRecipe {
@@ -134,6 +144,22 @@ extension EditRecipe {
             case .bloom: recipe.bloom = source.bloom
             case .look: recipe.look = source.look
             }
+        }
+        return recipe
+    }
+
+    /// The recipe with `copied` pasted, and Transform's sliders chosen by the copied Upright mode
+    /// from `segments`, the lines found in this photo of `size`, as choosing the mode here would:
+    /// the crop's straighten angle goes back to zero. With no lines to go by, the photo keeps its
+    /// own Transform, since the copied sliders fit only the copied photo.
+    public func pasting(_ copied: CopiedSettings, segments: [LineSegment], size: CGSize) -> EditRecipe {
+        var recipe = pasting(copied)
+        guard let mode = copied.uprightMode else { return recipe }
+        if let solved = Upright.solve(mode, segments: segments, size: size, from: recipe.transform) {
+            recipe.transform = solved
+            recipe.crop?.angle = 0
+        } else {
+            recipe.transform = transform
         }
         return recipe
     }

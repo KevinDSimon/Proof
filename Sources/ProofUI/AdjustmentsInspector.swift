@@ -554,7 +554,7 @@ public struct AdjustmentsInspector: View {
     /// What Upright is doing, beside its name: looking for lines, or having found none.
     @ViewBuilder
     private var uprightStatus: some View {
-        if library.isFindingLines {
+        if library.isFindingLines || library.browse.selectedPhoto.map(library.photosAwaitingUpright.contains) == true {
             ProgressView()
                 .accessibilityLabel("Finding lines")
             Text("Finding lines…")
