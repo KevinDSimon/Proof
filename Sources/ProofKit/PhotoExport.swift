@@ -27,25 +27,27 @@ public enum PhotoExport {
     }
 
     /// Renders `photo` with `recipe` as `settings` describe and writes it into `folder`, named
-    /// after the photo and never over an existing file. `renderer` should be one used only for
+    /// after the photo, and the virtual copy `copyName` when it is one, never over an existing file. `renderer` should be one used only for
     /// exports, so a full-resolution render never holds up the canvas. Returns the file written.
     /// Blocks on file I/O.
-    public static func export(_ photo: URL, recipe: EditRecipe, lut: PreparedLUT?, details: Details,
+    public static func export(_ photo: URL, recipe: EditRecipe, lut: PreparedLUT?, details: Details, copyName: String? = nil,
                               settings: ExportSettings, into folder: URL, with renderer: RAWRenderer) async throws -> URL {
         let image = try await renderer.export(photo, recipe: recipe, lut: lut, settings: settings)
         let source = CGImageSourceCreateWithURL(photo as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
             .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:]
         let properties = properties(from: source, size: CGSize(width: image.width, height: image.height),
                                     details: details, settings: settings)
-        let destination = destination(for: photo, format: settings.format, in: folder)
+        let destination = destination(for: photo, copyName: copyName, format: settings.format, in: folder)
         try write(image, to: destination, format: settings.format, quality: settings.quality, properties: properties)
         return destination
     }
 
-    /// `folder`'s file for `photo` in `format`: the photo's name with the format's extension, and
-    /// "-2", "-3" and so on before it while a file of that name exists.
-    public static func destination(for photo: URL, format: ExportSettings.Format, in folder: URL) -> URL {
-        let name = photo.deletingPathExtension().lastPathComponent
+    /// `folder`'s file for `photo` in `format`: the photo's name, then a space and `copyName` for a
+    /// virtual copy (decision 0091), with the format's extension, and "-2", "-3" and so on before
+    /// it while a file of that name exists. A copy's name can't add a folder or hide the file.
+    public static func destination(for photo: URL, copyName: String? = nil, format: ExportSettings.Format, in folder: URL) -> URL {
+        var name = photo.deletingPathExtension().lastPathComponent
+        if let copyName = copyName.map(fileNamePart), !copyName.isEmpty { name += " " + copyName }
         var candidate = folder.appendingPathComponent(name).appendingPathExtension(format.fileExtension)
         var number = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
@@ -53,6 +55,12 @@ public enum PhotoExport {
             number += 1
         }
         return candidate
+    }
+
+    /// `text` as part of a file name: `/` and `:` become `-`, and leading dots and spaces are dropped.
+    static func fileNamePart(_ text: String) -> String {
+        String(text.map { $0 == "/" || $0 == ":" ? "-" : $0 }.drop { $0 == "." || $0.isWhitespace })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The ImageIO properties for an exported file of `size`: the original's Exif, Exif aux, TIFF

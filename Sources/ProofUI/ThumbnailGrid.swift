@@ -318,7 +318,9 @@ public struct ThumbnailGrid: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .aspectRatio(1, contentMode: .fit)
-            Text(library.displayName(of: photo.id))
+            // A copy sits beside its original, so its own name is enough; the tooltip and
+            // VoiceOver give the file's name too.
+            Text(photo.copyName ?? library.displayName(of: photo.id))
                 .font(.tileName)
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 // Two lines at the accessibility text sizes, up to the second of them, where a
@@ -414,7 +416,15 @@ public struct ThumbnailGrid: View {
         images.wrappedValue = images.wrappedValue.filter { ids.contains($0.key) }
         finished.wrappedValue.formIntersection(ids)
         let unfinished = photos.filter { !finished.wrappedValue.contains($0.id) }
-        let urls = unfinished.compactMap { photo in
+        // A virtual copy shares its original's file, so it is rendered with its own edit, one at a time.
+        for photo in unfinished where photo.copy != nil {
+            guard let url = library.url(ofPhoto: photo.name, in: photo.folder), let recipe = photo.copy?.recipe else { continue }
+            let image = await Task.detached { await ThumbnailCache.shared.thumbnail(for: url, edit: recipe) }.value
+            guard !Task.isCancelled else { return }
+            finished.wrappedValue.insert(photo.id)
+            if let image { images.wrappedValue[photo.id] = image }
+        }
+        let urls = unfinished.filter { $0.copy == nil }.compactMap { photo in
             library.url(ofPhoto: photo.name, in: photo.folder).map { (photo.id, $0, photo.photo.isEdited) }
         }
         let references = Dictionary(urls.map { ($0.1, $0.0) }, uniquingKeysWith: { first, _ in first })

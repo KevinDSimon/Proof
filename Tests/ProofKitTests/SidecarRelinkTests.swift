@@ -40,7 +40,7 @@ struct SidecarRelinkTests {
     @Test("A new sidecar stores the size of its original")
     func newSidecarStoresFingerprint() throws {
         let url = try photo("L1000957.DNG", size: 100)
-        let saved = try Sidecar.save(edited(exposure: 1), for: url, over: nil)
+        let saved = try Sidecar.save(edited(exposure: 1), for: url)
         #expect(saved?.original == OriginalFingerprint(size: 100))
         #expect(try Sidecar.read(for: url)?.original == OriginalFingerprint(size: 100))
         #expect(saved?.hasUnrecognizedFields == false)
@@ -55,7 +55,7 @@ struct SidecarRelinkTests {
         #expect(read.original == nil)
         #expect(!read.hasUnrecognizedFields)
 
-        try Sidecar.save(edited(exposure: 2), for: url, over: read)
+        try Sidecar.save(edited(exposure: 2), for: url)
         let saved = try #require(try Sidecar.read(for: url))
         #expect(saved.original == OriginalFingerprint(size: 100))
         #expect(saved.recipe == edited(exposure: 2))
@@ -64,23 +64,23 @@ struct SidecarRelinkTests {
     @Test("A saved fingerprint stays as first written when the edit changes")
     func fingerprintIsKept() throws {
         let url = try photo("L1000957.DNG", size: 100)
-        let first = try Sidecar.save(edited(exposure: 1), for: url, over: nil)
+        let first = try Sidecar.save(edited(exposure: 1), for: url)
         try Data(repeating: 1, count: 200).write(to: url)
-        let second = try Sidecar.save(edited(exposure: 2), for: url, over: first)
+        let second = try Sidecar.save(edited(exposure: 2), for: url)
         #expect(second?.original == OriginalFingerprint(size: 100))
     }
 
     @Test("A sidecar whose only extra field is the fingerprint is still deleted when the edit is neutral")
     func fingerprintDoesNotBlockDeletion() throws {
         let url = try photo("L1000957.DNG", size: 100)
-        let saved = try Sidecar.save(edited(exposure: 1), for: url, over: nil)
-        #expect(try Sidecar.save(EditRecipe(), for: url, over: saved) == nil)
+        let saved = try Sidecar.save(edited(exposure: 1), for: url)
+        #expect(try Sidecar.save(EditRecipe(), for: url) == nil)
         #expect(!exists("L1000957.DNG.proof"))
     }
 
     @Test("A sidecar follows its photo when the photo is renamed in the same folder")
     func relinksRenamedPhoto() throws {
-        try Sidecar.save(edited(exposure: 1), for: photo("L1000957.DNG", size: 100), over: nil)
+        try Sidecar.save(edited(exposure: 1), for: photo("L1000957.DNG", size: 100))
         try photo("L1000958.DNG", size: 120)
         try rename("L1000957.DNG", to: "Coast.DNG")
 
@@ -92,8 +92,8 @@ struct SidecarRelinkTests {
 
     @Test("Several renamed photos each get their own sidecar back")
     func relinksSeveral() throws {
-        try Sidecar.save(edited(exposure: 1), for: photo("A.DNG", size: 100), over: nil)
-        try Sidecar.save(edited(exposure: 2), for: photo("B.DNG", size: 200), over: nil)
+        try Sidecar.save(edited(exposure: 1), for: photo("A.DNG", size: 100))
+        try Sidecar.save(edited(exposure: 2), for: photo("B.DNG", size: 200))
         try rename("A.DNG", to: "Coast 1.DNG")
         try rename("B.DNG", to: "Coast 2.DNG")
 
@@ -104,7 +104,7 @@ struct SidecarRelinkTests {
 
     @Test("A sidecar that matches two photos is left alone")
     func ambiguousMatchIsLeftAlone() throws {
-        try Sidecar.save(edited(exposure: 1), for: photo("L1000957.DNG", size: 100), over: nil)
+        try Sidecar.save(edited(exposure: 1), for: photo("L1000957.DNG", size: 100))
         try photo("Other.DNG", size: 100)
         try rename("L1000957.DNG", to: "Coast.DNG")
 
@@ -116,8 +116,8 @@ struct SidecarRelinkTests {
 
     @Test("Two sidecars that match the same photo are both left alone")
     func twoSidecarsForOnePhotoAreLeftAlone() throws {
-        try Sidecar.save(edited(exposure: 1), for: photo("A.DNG", size: 100), over: nil)
-        try Sidecar.save(edited(exposure: 2), for: photo("B.DNG", size: 100), over: nil)
+        try Sidecar.save(edited(exposure: 1), for: photo("A.DNG", size: 100))
+        try Sidecar.save(edited(exposure: 2), for: photo("B.DNG", size: 100))
         try FileManager.default.removeItem(at: folder.appendingPathComponent("A.DNG"))
         try rename("B.DNG", to: "Coast.DNG")
 
@@ -128,8 +128,8 @@ struct SidecarRelinkTests {
 
     @Test("A photo with its own sidecar never takes another one")
     func photoWithSidecarIsSkipped() throws {
-        try Sidecar.save(edited(exposure: 1), for: photo("A.DNG", size: 100), over: nil)
-        try Sidecar.save(edited(exposure: 2), for: photo("B.DNG", size: 100), over: nil)
+        try Sidecar.save(edited(exposure: 1), for: photo("A.DNG", size: 100))
+        try Sidecar.save(edited(exposure: 2), for: photo("B.DNG", size: 100))
         try FileManager.default.removeItem(at: folder.appendingPathComponent("A.DNG"))
 
         #expect(try Sidecar.relink(in: folder).isEmpty)
@@ -140,7 +140,7 @@ struct SidecarRelinkTests {
     func unmatchedIsLeftAlone() throws {
         let json = #"{"formatVersion": 3, "processVersion": 1, "basic": {"exposure": 1}, "layers": []}"#
         try Data(json.utf8).write(to: folder.appendingPathComponent("Old.DNG.proof"))
-        try Sidecar.save(edited(exposure: 1), for: photo("Deleted.DNG", size: 300), over: nil)
+        try Sidecar.save(edited(exposure: 1), for: photo("Deleted.DNG", size: 300))
         try FileManager.default.removeItem(at: folder.appendingPathComponent("Deleted.DNG"))
         try photo("Coast.DNG", size: 100)
 

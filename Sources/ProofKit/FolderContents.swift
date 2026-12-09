@@ -22,14 +22,17 @@ public struct FolderContents: Equatable, Sendable {
         /// A photo linked from the Photos library on another device that isn't in this device's
         /// library (#345).
         public var isMissing: Bool
+        /// Its virtual copies, read from its `.proof` sidecar (decision 0091).
+        public var copies: [VirtualCopy]
 
         public init(name: String, isEdited: Bool, metadata: PhotoMetadata? = nil, isInCloud: Bool = false,
-                    isMissing: Bool = false) {
+                    isMissing: Bool = false, copies: [VirtualCopy] = []) {
             self.name = name
             self.isEdited = isEdited
             self.metadata = metadata
             self.isInCloud = isInCloud
             self.isMissing = isMissing
+            self.copies = copies
         }
     }
 
@@ -56,7 +59,7 @@ public struct FolderContents: Equatable, Sendable {
             let isEdited = FileManager.default.fileExists(atPath: EditRecipe.sidecarURL(for: url).path)
             let photo = Photo(name: url.lastPathComponent, isEdited: isEdited,
                               metadata: XMPSidecar.existing(for: url).flatMap(readSidecar),
-                              isInCloud: isInCloud(values))
+                              isInCloud: isInCloud(values), copies: isEdited ? copies(of: url) : [])
             return FolderContents(subfolders: [], photos: [photo])
         }
 
@@ -78,15 +81,21 @@ public struct FolderContents: Equatable, Sendable {
             } else if isPhoto(values) {
                 let keys = PhotoMetadata.sidecarKeys(for: name, besideRAW: hasRAW(named: name, among: rawNames))
                 let candidates = keys.flatMap { sidecars[$0] ?? [] }
-                photos.append(Photo(name: name, isEdited: names.contains(name + ".proof"),
+                let isEdited = names.contains(name + ".proof")
+                photos.append(Photo(name: name, isEdited: isEdited,
                                     metadata: newestSidecar(of: candidates).flatMap(readSidecar),
-                                    isInCloud: isInCloud(values)))
+                                    isInCloud: isInCloud(values), copies: isEdited ? copies(of: entry) : []))
             }
         }
         let finderOrder = { (a: String, b: String) in a.localizedStandardCompare(b) == .orderedAscending }
         return FolderContents(
             subfolders: subfolders.sorted(by: finderOrder),
             photos: photos.sorted { photoOrder($0.name, $1.name) })
+    }
+
+    /// The virtual copies in the `.proof` sidecar of `photo`, none when it can't be read.
+    public static func copies(of photo: URL) -> [VirtualCopy] {
+        ((try? Sidecar.read(for: photo)) ?? nil)?.copies ?? []
     }
 
     /// Fills in metadata read from the photos themselves, by photo name. A photo that already has

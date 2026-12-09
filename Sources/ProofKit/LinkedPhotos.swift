@@ -605,9 +605,11 @@ public final class LinkedPhotoStore: Sendable {
         let photos = links.map { link in
             let name = link.name
             let xmp = PhotoMetadata.sidecarKeys(for: name, besideRAW: false).flatMap { byName[$0] ?? [] }
-            return FolderContents.Photo(name: name, isEdited: byName[(name + ".proof").lowercased()] != nil,
+            let sidecar = byName[(name + ".proof").lowercased()]?.first
+            return FolderContents.Photo(name: name, isEdited: sidecar != nil,
                                         metadata: FolderContents.newestSidecar(of: xmp).flatMap(FolderContents.readSidecar),
-                                        isInCloud: !isDownloaded(link), isMissing: missing.contains(link.cloudIdentifier))
+                                        isInCloud: !isDownloaded(link), isMissing: missing.contains(link.cloudIdentifier),
+                                        copies: sidecar.map { FolderContents.copies(of: $0.deletingPathExtension()) } ?? [])
         }
         return FolderContents(subfolders: [], photos: photos)
     }

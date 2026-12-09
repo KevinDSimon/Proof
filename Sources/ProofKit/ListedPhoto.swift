@@ -1,15 +1,22 @@
 import Foundation
 
 /// Identifies a photo by its folder and file name, so photos with the same name in different
-/// folders are told apart when All Photos shows them together.
+/// folders are told apart when All Photos shows them together. A virtual copy is its photo's
+/// reference with the copy's `id` (decision 0091).
 public struct PhotoReference: Codable, Hashable, Sendable {
     public var folder: FileReference
     public var name: String
+    /// The virtual copy's `id`, `nil` for the original's own edit.
+    public var copy: String?
 
-    public init(folder: FileReference, name: String) {
+    public init(folder: FileReference, name: String, copy: String? = nil) {
         self.folder = folder
         self.name = name
+        self.copy = copy
     }
+
+    /// The photo itself, without the copy.
+    public var original: PhotoReference { PhotoReference(folder: folder, name: name) }
 
     /// Every format Proof lists opens in Edit: RAW, JPEG and HEIC (#239).
     public var isEditable: Bool { FolderContents.isPhoto(name: name) }
@@ -19,22 +26,43 @@ public struct PhotoReference: Codable, Hashable, Sendable {
     public var isRAW: Bool { FolderContents.isRAW(name: name) }
 }
 
-/// A photo as the grid and filmstrip show it: what was read of it and the folder it is in.
+/// A photo as the grid and filmstrip show it: what was read of it and the folder it is in. A
+/// virtual copy is listed as a photo of its own, after its original, with its own rating and flag.
 public struct ListedPhoto: Equatable, Identifiable, Sendable {
     public var folder: FileReference
     public var photo: FolderContents.Photo
+    /// The virtual copy this is, `nil` for the original.
+    public var copy: VirtualCopy?
+    /// The name the copy is shown and exported with (`VirtualCopy.displayName(place:)`).
+    public var copyName: String?
 
     public init(folder: FileReference, photo: FolderContents.Photo) {
         self.folder = folder
         self.photo = photo
     }
 
-    public var id: PhotoReference { PhotoReference(folder: folder, name: photo.name) }
+    /// `photo`'s copy at `place` among its copies, rated and flagged as the copy is.
+    public init(folder: FileReference, photo: FolderContents.Photo, copyAt place: Int) {
+        let copy = photo.copies[place]
+        self.folder = folder
+        self.photo = photo
+        self.photo.metadata = copy.metadata
+        self.photo.isEdited = true
+        self.copy = copy
+        copyName = copy.displayName(place: place)
+    }
+
+    public var id: PhotoReference { PhotoReference(folder: folder, name: photo.name, copy: copy?.id) }
     public var name: String { photo.name }
 
-    /// The photos of one folder, in its order.
+    /// The photo and then its copies.
+    public static func listing(_ photo: FolderContents.Photo, in folder: FileReference) -> [ListedPhoto] {
+        [ListedPhoto(folder: folder, photo: photo)] + photo.copies.indices.map { ListedPhoto(folder: folder, photo: photo, copyAt: $0) }
+    }
+
+    /// The photos of one folder, in its order, each followed by its copies.
     public static func photos(of folder: FileReference, in contents: [FileReference: FolderContents]) -> [ListedPhoto] {
-        (contents[folder]?.photos ?? []).map { ListedPhoto(folder: folder, photo: $0) }
+        (contents[folder]?.photos ?? []).flatMap { listing($0, in: folder) }
     }
 
     /// Every photo under `root` that has been read, in sidebar order: a folder's own photos come
@@ -61,8 +89,8 @@ extension FilterCriteria {
 
 /// How a photo is marked as part of a stack: a RAW and the JPEG or HEIC of the same name beside it
 /// (#157). An open stack shows every photo, side by side, as ordinary tiles; the first, the RAW,
-/// also shows how many there are. A collapsed one shows only the first. Virtual copies (#137)
-/// will join these stacks.
+/// also shows how many there are. A collapsed one shows only the first. A photo's virtual copies
+/// follow it in its stack (decision 0091).
 public enum StackMark: Equatable, Sendable {
     case first(count: Int)
     case member
@@ -70,8 +98,9 @@ public enum StackMark: Equatable, Sendable {
 
 extension StackMark {
     /// The stack marks of `photos`, in the order they are shown. A stack is a run of photos in one
-    /// folder with the same name but for the extension, ignoring case, that begins with a RAW,
-    /// as `FolderContents` orders them. A JPEG whose RAW is filtered out isn't marked.
+    /// folder with the same name but for the extension, ignoring case, as `FolderContents` orders
+    /// them, with their copies. It begins with a RAW, or with a JPEG or HEIC followed by its own
+    /// copies. A JPEG whose RAW is filtered out, or a copy whose original is, starts none.
     public static func marks(in photos: [ListedPhoto]) -> [PhotoReference: StackMark] {
         var marks: [PhotoReference: StackMark] = [:]
         var start = photos.startIndex
@@ -79,7 +108,8 @@ extension StackMark {
             let key = stackKey(photos[start])
             var end = start + 1
             while end < photos.endIndex, stackKey(photos[end]) == key { end += 1 }
-            if end - start > 1, photos[start].id.isRAW {
+            let first = photos[start].id
+            if end - start > 1, first.copy == nil, first.isRAW || photos[start + 1].id.original == first {
                 marks[photos[start].id] = .first(count: end - start)
                 for photo in photos[(start + 1)..<end] { marks[photo.id] = .member }
             }

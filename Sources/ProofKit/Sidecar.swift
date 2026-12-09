@@ -5,6 +5,8 @@ import Foundation
 /// When the file is created and deleted is set out in decision 0007.
 public struct Sidecar: Equatable, Sendable {
     public private(set) var recipe: EditRecipe
+    /// The photo's virtual copies, in the order they were made (decision 0091).
+    public private(set) var copies: [VirtualCopy]
     /// The photo the sidecar was first written for, which relinks it after a rename. `nil` in
     /// sidecars written before Proof stored it; the next save adds it.
     public private(set) var original: OriginalFingerprint?
@@ -14,31 +16,90 @@ public struct Sidecar: Equatable, Sendable {
     private var json: JSONValue
 
     /// Reads a sidecar's contents. Unrecognized fields are kept; recognized ones that are
-    /// missing take their defaults.
+    /// missing take their defaults. A copy that can't be read, or repeats an earlier one's `id`, is skipped.
     public init(data: Data) throws {
         recipe = try JSONDecoder().decode(EditRecipe.self, from: data)
         json = try JSONDecoder().decode(JSONValue.self, from: data)
         original = (try? JSONDecoder().decode(OriginalField.self, from: data))?.original
-        hasUnrecognizedFields = json.removingField(Self.originalKey).hasFields(missingFrom: try JSONValue(recipe))
+        copies = []
+        if case .array(let values)? = json.field(Self.copiesKey) {
+            for value in values {
+                guard let copy = try? value.decoded(as: VirtualCopy.self), !copies.contains(where: { $0.id == copy.id }) else { continue }
+                copies.append(copy)
+            }
+        }
+        hasUnrecognizedFields = json.removingField(Self.originalKey).removingField(Self.copiesKey)
+            .hasFields(missingFrom: try JSONValue(recipe))
+    }
+
+    /// The edit of the original, for `copy` `nil`, or of the copy with that `id`; `nil` when there is no such copy.
+    public func recipe(for copy: String?) -> EditRecipe? {
+        guard let copy else { return recipe }
+        return copies.first { $0.id == copy }?.recipe
     }
 
     /// The JSON for `recipe`, written over this sidecar's so unrecognized fields stay as they were.
     /// `original` is stored only when the sidecar has no fingerprint yet.
     public func data(saving recipe: EditRecipe, original: OriginalFingerprint? = nil) throws -> Data {
-        var merged = try JSONValue(recipe).merged(over: json)
-        if self.original == nil, let original { merged = try merged.settingField(Self.originalKey, to: JSONValue(original)) }
+        try data(saving: Contents(recipe: recipe, copies: copies), original: original)
+    }
+
+    /// The JSON for `contents`, written over this sidecar's. Each copy is written over the copy with
+    /// its `id` that was read, so its unrecognized fields stay too; copies not in `contents` are left out.
+    func data(saving contents: Contents, original: OriginalFingerprint? = nil) throws -> Data {
+        var merged = try JSONValue(contents.recipe).merged(over: json.removingField(Self.copiesKey))
+        if !contents.copies.isEmpty {
+            var read: [String: JSONValue] = [:]
+            if case .array(let values)? = json.field(Self.copiesKey) {
+                for value in values {
+                    if case .string(let id)? = value.field("id"), read[id] == nil { read[id] = value }
+                }
+            }
+            let copies = try contents.copies.map { copy in
+                let value = try JSONValue(copy)
+                return read[copy.id].map { value.merged(over: $0) } ?? value
+            }
+            merged = merged.settingField(Self.copiesKey, to: .array(copies))
+        }
+        if self.original == nil, let original { merged = merged.settingField(Self.originalKey, to: try JSONValue(original)) }
         return try Self.encoder.encode(merged)
     }
 
     /// The JSON for a new sidecar.
     public static func data(for recipe: EditRecipe, original: OriginalFingerprint? = nil) throws -> Data {
         var json = try JSONValue(recipe)
-        if let original { json = try json.settingField(originalKey, to: JSONValue(original)) }
+        if let original { json = json.settingField(originalKey, to: try JSONValue(original)) }
         return try encoder.encode(json)
+    }
+
+    /// The parts of a sidecar Proof edits: the original's edit and its copies.
+    public struct Contents: Equatable, Sendable {
+        public var recipe: EditRecipe
+        public var copies: [VirtualCopy]
+
+        public init(recipe: EditRecipe, copies: [VirtualCopy] = []) {
+            self.recipe = recipe
+            self.copies = copies
+        }
+
+        /// The edit of the original, for `copy` `nil`, or of that copy. Setting a copy that isn't there does nothing.
+        public subscript(copy: String?) -> EditRecipe? {
+            get { copy.map { id in copies.first { $0.id == id }?.recipe } ?? recipe }
+            set {
+                guard let newValue else { return }
+                if let copy {
+                    if let index = copies.firstIndex(where: { $0.id == copy }) { copies[index].recipe = newValue }
+                } else {
+                    recipe = newValue
+                }
+            }
+        }
     }
 
     /// The sidecar field that holds `original`, beside the recipe's fields.
     static let originalKey = "original"
+    /// The sidecar field that holds the copies.
+    static let copiesKey = "copies"
 
     private struct OriginalField: Decodable {
         var original: OriginalFingerprint?
@@ -66,32 +127,45 @@ public struct Sidecar: Equatable, Sendable {
         return try result.get()
     }
 
-    /// Saves `recipe` next to `original`, over `existing` (the sidecar as last read or written,
-    /// `nil` if there was none), with `NSFileCoordinator`. A recipe the photo opens with anyway,
-    /// `asShot` (see `CameraSettings`), deletes the file instead, unless it has unrecognized
-    /// fields. A sidecar without a fingerprint of the original gets one. Returns the sidecar now
-    /// on disk. Blocks on file I/O.
+    /// Saves `recipe` as the edit of the original, or with `copy` as that copy's, next to
+    /// `original`. The rest of the sidecar is kept as it is on disk now. See `update`.
     @discardableResult
-    public static func save(_ recipe: EditRecipe, for original: URL, over existing: Sidecar?,
+    public static func save(_ recipe: EditRecipe, copy: String? = nil, for original: URL,
                             asShot: EditRecipe = EditRecipe()) throws -> Sidecar? {
+        try update(for: original, asShot: asShot) { $0[copy] = recipe }
+    }
+
+    /// Changes the sidecar next to `original` as it is on disk, in one coordinated write, so
+    /// changes to the original's edit and to each copy made one after another all stay. With no
+    /// sidecar, `change` starts from `asShot`. When the result has no copies and an edit the
+    /// photo opens with anyway, `asShot` (see `CameraSettings`), the file is deleted instead,
+    /// unless it has unrecognized fields. A sidecar without a fingerprint of the original gets one.
+    /// Returns the sidecar now on disk. Blocks on file I/O.
+    @discardableResult
+    public static func update(for original: URL, asShot: EditRecipe = EditRecipe(),
+                              _ change: (inout Contents) -> Void) throws -> Sidecar? {
         let url = EditRecipe.sidecarURL(for: original)
-        if recipe.isAsShot(asShot), existing?.hasUnrecognizedFields != true {
-            try delete(for: original)
-            return nil
-        }
-        let fingerprint = existing?.original == nil ? OriginalFingerprint(contentsOf: original) : nil
-        let data = try existing.map { try $0.data(saving: recipe, original: fingerprint) }
-            ?? data(for: recipe, original: fingerprint)
+        var result: Result<Sidecar?, Error> = .success(nil)
         try coordinate { coordinator, error in
-            coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: error) { url in
-                do {
+            coordinator.coordinate(writingItemAt: url, options: .forMerging, error: error) { url in
+                result = Result {
+                    let existing = FileManager.default.fileExists(atPath: url.path)
+                        ? try Sidecar(data: Data(contentsOf: url)) : nil
+                    var contents = existing.map { Contents(recipe: $0.recipe, copies: $0.copies) } ?? Contents(recipe: asShot)
+                    change(&contents)
+                    if contents.copies.isEmpty, contents.recipe.isAsShot(asShot), existing?.hasUnrecognizedFields != true {
+                        if existing != nil { try FileManager.default.removeItem(at: url) }
+                        return nil
+                    }
+                    let fingerprint = existing?.original == nil ? OriginalFingerprint(contentsOf: original) : nil
+                    let data = try existing.map { try $0.data(saving: contents, original: fingerprint) }
+                        ?? Sidecar(data: Sidecar.data(for: contents.recipe)).data(saving: contents, original: fingerprint)
                     try data.write(to: url, options: .atomic)
-                } catch let caught {
-                    error?.pointee = caught as NSError
+                    return try Sidecar(data: data)
                 }
             }
         }
-        return try Sidecar(data: data)
+        return try result.get()
     }
 
     /// Deletes the sidecar next to `original` with `NSFileCoordinator`, whatever it holds, as
@@ -228,6 +302,17 @@ enum JSONValue: Codable, Equatable, Sendable {
         default:
             return self
         }
+    }
+
+    /// The value of this object's field `key`, `nil` when it has none or isn't an object.
+    func field(_ key: String) -> JSONValue? {
+        guard case .object(let fields) = self else { return nil }
+        return fields[key]
+    }
+
+    /// This value decoded as `type`.
+    func decoded<T: Decodable>(as type: T.Type) throws -> T {
+        try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
     }
 
     /// This object without the field `key`. Other values are returned as they are.

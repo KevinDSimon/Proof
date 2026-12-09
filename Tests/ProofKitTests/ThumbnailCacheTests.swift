@@ -260,7 +260,7 @@ struct ThumbnailCacheTests {
     func streamReadsSidecars() async throws {
         let edited = try makePhoto("A.DNG")
         let plain = try makePhoto("B.DNG")
-        try Sidecar.save(edit(exposure: 1), for: edited, over: nil)
+        try Sidecar.save(edit(exposure: 1), for: edited)
         let renderer = FakeRenderer()
         let cache = ThumbnailCache(directory: root.appendingPathComponent("Cache"),
                                    renderEdit: { renderer.render($0, $1) })

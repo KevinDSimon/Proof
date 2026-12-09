@@ -113,7 +113,7 @@ struct JPEGEditingTests {
         let url = folder.appendingPathComponent("IMG.JPG")
         try FileManager.default.copyItem(at: Self.sample, to: url)
         let original = try Data(contentsOf: url)
-        try Sidecar.save(.exposure(0.5), for: url, over: nil)
+        try Sidecar.save(.exposure(0.5), for: url)
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("IMG.JPG.proof").path))
         #expect(try Sidecar.read(for: url)?.recipe == .exposure(0.5))
         #expect(try Data(contentsOf: url) == original)

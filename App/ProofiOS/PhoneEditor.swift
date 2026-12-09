@@ -98,7 +98,6 @@ struct PhoneEditor: View {
         .onChange(of: library.selectedLayer) { maskTab = PhoneMaskPanel.tab(for: library, current: maskTab) }
         .background(Color.interfaceBackground.ignoresSafeArea())
         .navigationTitle(title)
-        .navigationSubtitle(library.browse.isShowingOriginal && !isInCanvasMode ? "Original" : "")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isInTool || isInCanvasMode)
         .toolbar(isFullScreen ? .hidden : .automatic, for: .navigationBar, .bottomBar)
@@ -116,14 +115,7 @@ struct PhoneEditor: View {
             isPerspective = false
         }
         .toolbar { toolbar }
-        // While Masks is open, the title is the selected mask's name and opens a menu of the masks
-        // and what can be done to the selected one (#288).
-        .modifier(MaskTitleMenu(isShown: library.isMasking) {
-            PhoneMaskMenu(library: library, renderer: renderer) { index in
-                newMaskName = library.layers.indices.contains(index) ? library.layers[index].name : ""
-                renamingMask = index
-            }
-        })
+        .toolbar { ToolbarItem(placement: .principal) { titleView } }
         .alert("Rename Mask", isPresented: Binding(get: { renamingMask != nil }, set: { if !$0 { renamingMask = nil } })) {
             TextField("Name", text: $newMaskName)
             Button("Rename") {
@@ -151,7 +143,62 @@ struct PhoneEditor: View {
         if library.isSamplingWhiteBalance { return "White Balance" }
         if library.isRemovingSpots { return "Spot Removal" }
         if library.isMasking { return library.shownLayer?.name ?? "Masks" }
-        return library.windowTitle
+        // A copy's own name, with the file's under it, so both fit.
+        return photo.flatMap(library.copyName(of:)) ?? library.windowTitle
+    }
+
+    /// The title, always centered, with its subtitle under it. The system's own title moves to the
+    /// leading edge when it doesn't fit beside the bar's buttons, so the title jumped between the
+    /// two as names changed. While Masks is open it opens a menu of the masks and what can be done
+    /// to the selected one (#288); otherwise one of the photo's versions (#137).
+    @ViewBuilder private var titleView: some View {
+        let hasMenu = library.isMasking || (isEditable && !isInTool && !isInCanvasMode && photo != nil)
+        let label = VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if hasMenu {
+                    Image(systemName: "chevron.down.circle.fill")
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.secondary)
+                        .imageScale(.medium)
+                }
+            }
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .foregroundStyle(.primary)
+        if hasMenu {
+            Menu {
+                if library.isMasking {
+                    PhoneMaskMenu(library: library, renderer: renderer) { index in
+                        newMaskName = library.layers.indices.contains(index) ? library.layers[index].name : ""
+                        renamingMask = index
+                    }
+                } else if let photo {
+                    VersionsMenu(library: library, photo: photo)
+                }
+            } label: { label }
+            .accessibilityLabel(subtitle.isEmpty ? title : "\(title), \(subtitle)")
+            .accessibilityHint(library.isMasking ? "Shows the masks" : "Shows the photo's versions")
+        } else {
+            label
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var subtitle: String {
+        if library.browse.isShowingOriginal && !isInCanvasMode { return "Original" }
+        if !isInTool, !isInCanvasMode, let photo, photo.copy != nil { return library.displayName(of: photo.original) }
+        return ""
     }
 
     // MARK: Modes
@@ -356,17 +403,30 @@ struct PhoneEditor: View {
     private var isEditable: Bool { photo?.isEditable != false }
 }
 
-/// The title menu only while Masks is open: an empty `toolbarTitleMenu` still draws its chevron
-/// beside the photo's name.
-private struct MaskTitleMenu<Menu: View>: ViewModifier {
-    let isShown: Bool
-    @ViewBuilder let menu: () -> Menu
 
-    func body(content: Content) -> some View {
-        if isShown {
-            content.toolbarTitleMenu { menu() }
-        } else {
-            content
+/// The photo's title menu in Edit: its versions, the one shown checked, to move between them,
+/// then Create Virtual Copy, and Rename Copy… and Delete Copy… for a copy (#137, decision 0091).
+private struct VersionsMenu: View {
+    let library: Library
+    let photo: PhotoReference
+
+    var body: some View {
+        let versions = library.versions(of: photo)
+        if versions.count > 1 {
+            Picker("Versions", selection: Binding(get: { photo }, set: { library.showVersion($0) })) {
+                ForEach(versions, id: \.self) { version in
+                    Text(library.copyName(of: version) ?? library.displayName(of: version)).tag(version)
+                }
+            }
+            .pickerStyle(.inline)
+        }
+        Section {
+            Button("Create Virtual Copy", systemImage: "plus.square.on.square") { library.createVirtualCopy(of: photo) }
+                .disabled(!library.canCreateVirtualCopy(of: photo))
+            if photo.copy != nil {
+                Button("Rename Copy…", systemImage: "pencil") { library.requestRenameCopy(photo) }
+                Button("Delete Copy…", systemImage: "trash", role: .destructive) { library.requestDeleteCopy(photo) }
+            }
         }
     }
 }
