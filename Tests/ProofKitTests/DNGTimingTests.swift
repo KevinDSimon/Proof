@@ -186,33 +186,38 @@ struct DNGTimingTests {
         #expect(time < 20_000, "\(Self.ms(time))")
     }
 
-    /// Core Image splitting a render into parts, as it does with its default memory limit and as
-    /// the export falls back to when the memory target is too small, must not change the pixels.
-    /// Takes about 80 s, most of it the render in parts.
-    @Test("A full-size export in one pass has the pixels of one Core Image splits into parts")
-    func memoryTargetKeepsPixelsTiming() async throws {
+    /// Core Image splitting a render into parts, as it does with its default memory limit on iPad
+    /// and iPhone, must not change the pixels by more than a level of rounding, at 8 bits for JPEG
+    /// and at 16 for TIFF (#413). Takes about 15 s.
+    @Test("A full-size export in one pass has the pixels of one Core Image splits into parts",
+          arguments: [ExportSettings.Format.jpeg, .tiff])
+    func memoryTargetKeepsPixelsTiming(format: ExportSettings.Format) async throws {
         let url = try #require(timingDNG)
-        let settings = ExportSettings(format: .jpeg)
+        let settings = ExportSettings(format: format)
         let whole = try await RAWRenderer(device: MTLCreateSystemDefaultDevice(), exportMemoryTarget: 4096)
             .export(url, recipe: Self.toneEdit, lut: nil, settings: settings)
         let start = ContinuousClock.now
         let parts = try await RAWRenderer(device: MTLCreateSystemDefaultDevice(), exportMemoryTarget: nil)
             .export(url, recipe: Self.toneEdit, lut: nil, settings: settings)
-        print("Tone edit export render in parts: \(Self.ms((ContinuousClock.now - start) / .milliseconds(1)))")
+        print("Tone edit \(format.title) export render in parts: \(Self.ms((ContinuousClock.now - start) / .milliseconds(1)))")
         #expect(parts.width == whole.width && parts.height == whole.height)
+        #expect(parts.bitsPerComponent == format.bitsPerChannel)
         let a = try #require(whole.dataProvider?.data as Data?), b = try #require(parts.dataProvider?.data as Data?)
         try #require(a.count == b.count)
-        var largest = 0, differing = 0
-        a.withUnsafeBytes { pa in
-            b.withUnsafeBytes { pb in
-                for i in 0..<pa.count where pa[i] != pb[i] {
-                    largest = max(largest, abs(Int(pa[i]) - Int(pb[i])))
-                    differing += 1
-                }
-            }
+        // In levels of the format's own bit depth: little-endian 16-bit values for TIFF.
+        func values(_ data: Data) -> [Int] {
+            format.bitsPerChannel == 16
+                ? data.withUnsafeBytes { $0.bindMemory(to: UInt16.self).map(Int.init) }
+                : data.map(Int.init)
         }
-        print("Values that differ: \(differing) of \(a.count), by at most \(largest)")
-        #expect(largest <= 1)
+        var largest = 0, differing = 0
+        for (x, y) in zip(values(a), values(b)) where x != y {
+            largest = max(largest, abs(x - y))
+            differing += 1
+        }
+        print("\(format.title) values that differ: \(differing) of \(a.count / (format.bitsPerChannel / 8)), by at most \(largest)")
+        // One level at 8 bits is 257 at 16.
+        #expect(largest <= (format.bitsPerChannel == 16 ? 257 : 1))
     }
 
     /// The edit from #392, made here so it doesn't depend on the sidecar.

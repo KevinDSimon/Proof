@@ -192,6 +192,34 @@ struct PhotoExportTests {
         #expect(try largestDifference(baked, onePass) <= 2)
     }
 
+    /// A Mac's export context fails a render that needs more than its memory target, and the
+    /// export renders it again in parts (#392). Only that refusal is retried (#413).
+    @Test("An export over its memory target renders again in parts, with the same pixels")
+    func memoryRefusalRendersInParts() async throws {
+        let device = MTLCreateSystemDefaultDevice()
+        let settings = ExportSettings(format: .jpeg)
+        let url = ExposureMeteringTests.sampleJPEG
+        // Clarity and Dehaze measure the whole photo, which needs more than 1 MB in one part.
+        var recipe = EditRecipe.exposure(0.3)
+        recipe.basic.clarity = 30
+        recipe.basic.dehaze = 20
+        let refused = try await RAWRenderer(device: device, exportMemoryTarget: 1)
+            .export(url, recipe: recipe, lut: nil, settings: settings)
+        let onePass = try await RAWRenderer(device: device, exportMemoryTarget: 4096)
+            .export(url, recipe: recipe, lut: nil, settings: settings)
+        #expect(try largestDifference(refused, onePass) <= 1)
+    }
+
+    @Test("Only Core Image's memory refusal counts as one")
+    func recognizesMemoryRefusal() {
+        let refusal = NSError(domain: "CIContextRenderDestination", code: 5, userInfo: [
+            "CINonLocalizedDescriptionKey": "Failed to render part of the image because memory requirement of 356028416 too big (tile 12x8)",
+        ])
+        #expect(RAWRenderer.isMemoryRefusal(refusal))
+        #expect(!RAWRenderer.isMemoryRefusal(NSError(domain: "CIContextRenderDestination", code: 1)))
+        #expect(!RAWRenderer.isMemoryRefusal(RAWRendererError.renderFailed))
+    }
+
     @Test("A TIFF export has 16 bits per channel", .enabled(if: sampleDNG != nil))
     func sixteenBitTIFF() async throws {
         let renderer = try RAWRenderer()
