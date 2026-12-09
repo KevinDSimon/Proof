@@ -1,7 +1,7 @@
 # 0081. System font and default sizes
 
 Date: 2026-12-04
-Status: Accepted. Supersedes the SF Mono and the footnote headings of 0080, Reset shown only with changes (0080, #432), the hidden switch of #450, and on the Mac the folding cards of 0034.
+Status: Accepted. Supersedes the SF Mono and the footnote headings of 0080, Reset shown only with changes (0080, #432), the hidden switch of #450, and on the Mac the folding cards of 0034. On the Mac, its always-shown Reset and switches are superseded by 0090.
 
 ## Context
 Decision 0080 set SF Mono across the app and made group headings `.footnote` in `.secondary`. In use, the monospaced text read as a costume rather than a Mac or iPhone app, and the headings, small controls and tile names were too small beside the photo (#473).

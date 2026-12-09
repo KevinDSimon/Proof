@@ -113,6 +113,27 @@ struct AdjustmentGroupTests {
         #expect(noDetail.detail == DetailAdjustments() && noDetail.curve == recipe.curve)
     }
 
+    @Test("A change to a switched-off group's settings is found for that group alone, so it can switch it back on")
+    func switchedOffGroupsChanged() {
+        var previous = Self.edited
+        previous.switchedOff = Set(AdjustmentGroup.allCases)
+        for group in AdjustmentGroup.allCases {
+            // `without` changes exactly the settings a group's switch covers.
+            let changed = previous.without([group])
+            #expect(changed.switchedOffGroupsChanged(from: previous) == [group], "\(group)")
+        }
+        var cropped = previous
+        cropped.crop = Crop(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
+        #expect(cropped.switchedOffGroupsChanged(from: previous).isEmpty)
+        // A group switched on or off by the change itself is left as the change set it.
+        var switchedOn = previous.without([.curve])
+        switchedOn.switchedOff.remove(.curve)
+        #expect(switchedOn.switchedOffGroupsChanged(from: previous).isEmpty)
+        var on = Self.edited
+        on.basic.exposure = 2
+        #expect(on.switchedOffGroupsChanged(from: Self.edited).isEmpty)
+    }
+
     @Test("A switched-off card's adjustments are kept in the edit but left out of how it renders")
     func switchedOffRenders() {
         var recipe = Self.edited

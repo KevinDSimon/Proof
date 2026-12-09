@@ -824,7 +824,11 @@ public final class Library {
     public func changeEdit(label: String? = nil, _ change: (inout EditRecipe) -> Void) {
         guard let photo = browse.selectedPhoto, edits[photo] != nil else { return }
         showEdited()
+        let previous = edits[photo]!.recipe
         change(&edits[photo]!.recipe)
+        // The Mac's cards and the iPhone's sheets have no switches, so a change to a group an edit
+        // switched off switches it back on, in the same undo step (#535).
+        edits[photo]!.recipe.switchedOff.subtract(edits[photo]!.recipe.switchedOffGroupsChanged(from: previous))
         // A later change before the step is made gets the step named by what changed.
         pendingStepLabel = label
         stepCommitter.cancel()
