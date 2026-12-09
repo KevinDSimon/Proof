@@ -88,6 +88,9 @@ public final class ExportQueue {
     public var isDelivered = false
     /// Holds the next photo back, as while the iOS app is in the background.
     public let pause = PauseGate()
+    /// Called when photos are queued, as each one finishes, and when the queue stops, so the iOS
+    /// app can report progress to the system in the background, where its views don't update.
+    public var onProgress: (() -> Void)?
 
     private var jobs: [Job] = []
     private var task: Task<Void, Never>?
@@ -140,6 +143,7 @@ public final class ExportQueue {
         entries += items.enumerated().map { Entry(id: first + $0, url: $1.url, recipe: $1.recipe) }
         total += items.count
         reading += 1
+        onProgress?()
         Task {
             let read = await Task.detached(priority: .utility) {
                 items.enumerated().map { offset, item in
@@ -160,6 +164,7 @@ public final class ExportQueue {
             await run()
             task = nil
             current = nil
+            onProgress?()
             // Jobs queued after a cancel, while the last render finished.
             startWorker()
         }
@@ -246,12 +251,14 @@ public final class ExportQueue {
         exported.append(url)
         entries[entry].state = .exported
         finished += 1
+        onProgress?()
     }
 
     private func fail(_ entry: Int, reason: String) {
         failures.append(Failure(name: entries[entry].name, reason: reason))
         entries[entry].state = .failed(reason: reason)
         finished += 1
+        onProgress?()
     }
 
     private static func reason(for error: Error) -> String {

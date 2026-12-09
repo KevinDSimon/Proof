@@ -5,7 +5,15 @@ import SwiftUI
 @main
 struct ProofApp: App {
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
-    @State private var library = Library(platform: .iOS)
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var library: Library
+    private let backgroundExport: BackgroundExport
+
+    init() {
+        let library = Library(platform: .iOS)
+        _library = State(initialValue: library)
+        backgroundExport = BackgroundExport(exports: library.exports)
+    }
 
     var body: some Scene {
         // One window, as on the Mac. The interface is dark in both system appearances through
@@ -14,6 +22,7 @@ struct ProofApp: App {
             ContentView(library: library)
         }
         .commands { ProofCommands(library: library) }
+        .onChange(of: scenePhase) { backgroundExport.isInBackground = scenePhase == .background }
     }
 }
 
@@ -23,7 +32,6 @@ struct ProofApp: App {
 struct ContentView: View {
     @Bindable var library: Library
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.scenePhase) private var scenePhase
     /// In compact width, the grids pushed onto the library: the row's, then each subfolder opened
     /// from it (#313). The last is the selection.
     @State private var compactPath: [BrowseScreen] = []
@@ -61,9 +69,6 @@ struct ContentView: View {
         .sheet(isPresented: library.exportSheet(presentedWhere: { !library.isEditing })) {
             ExportSheet(library: library)
         }
-        // iOS takes the GPU from an app in the background, so an export waits there, between
-        // photos, and carries on when Proof returns.
-        .onChange(of: scenePhase) { library.exports.pause.isPaused = scenePhase == .background }
         // Select ends on another row, and on opening a photo from the menu.
         .onChange(of: library.selection) {
             library.isSelectingPhotos = false
