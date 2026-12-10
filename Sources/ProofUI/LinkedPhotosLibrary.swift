@@ -43,7 +43,7 @@ enum PhotosLink {
                 found.unsupported += 1
                 continue
             }
-            found.photos.append(LinkedPhoto(localIdentifier: identifier, cloudIdentifier: cloudIdentifier.stringValue,
+            found.photos.append(LinkedPhoto(localIdentifier: identifier, cloudIdentifier: cloudIdentifier.archivalStringValue,
                                             originalName: original.fileName, creationDate: asset.creationDate))
         }
         return found
@@ -60,7 +60,7 @@ enum PhotosLink {
             // and Move to Folder checks a copy against it.
             let size = resource.responds(to: NSSelectorFromString("fileSize"))
                 ? (resource.value(forKey: "fileSize") as? NSNumber)?.intValue : nil
-            return LinkedPhoto.Resource(kind: kind, fileName: resource.originalFilename, fileSize: size)
+            return LinkedPhoto.Resource(kind: kind, fileName: resource.filename ?? "", fileSize: size)
         }
     }
 
@@ -78,7 +78,7 @@ enum PhotosLink {
             PHAsset.fetchAssets(with: .image, options: options).enumerateObjects { asset, _, _ in
                 candidates.append(SharedPhotoMatch.Candidate(
                     id: asset.localIdentifier, creationDate: asset.creationDate,
-                    fileNames: PHAssetResource.assetResources(for: asset).map(\.originalFilename)))
+                    fileNames: PHAssetResource.assetResources(for: asset).compactMap(\.filename)))
             }
             return SharedPhotoMatch.match(photo, among: candidates)
         }
@@ -90,10 +90,16 @@ enum PhotosLink {
         if let asset = PHAsset.fetchAssets(withLocalIdentifiers: [photo.localIdentifier], options: nil).firstObject {
             return asset
         }
-        let cloudIdentifier = PHCloudIdentifier(stringValue: photo.cloudIdentifier)
-        guard case .success(let local)? = PHPhotoLibrary.shared().localIdentifierMappings(for: [cloudIdentifier])[cloudIdentifier]
+        guard let cloudIdentifier = cloudIdentifier(photo.cloudIdentifier),
+              case .success(let local)? = PHPhotoLibrary.shared().localIdentifierMappings(for: [cloudIdentifier])[cloudIdentifier]
         else { return nil }
         return PHAsset.fetchAssets(withLocalIdentifiers: [local], options: nil).firstObject
+    }
+
+    /// A saved cloud identifier as PhotoKit's. The archival form reads identifiers saved before
+    /// macOS 27 and iOS 27 through the old `stringValue`, so links made then still resolve.
+    static func cloudIdentifier(_ saved: String) -> PHCloudIdentifier? {
+        PHCloudIdentifier(archivalStringValue: saved)
     }
 }
 
@@ -114,7 +120,7 @@ struct PhotosLibrarySource: PhotoLibrarySource {
     func writeFile(named name: String, of photo: LinkedPhoto, to url: URL,
                    progress: @escaping @Sendable (Double) -> Void) async throws {
         guard let asset = PhotosLink.asset(of: photo),
-              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.originalFilename == name })
+              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.filename == name })
         else { throw SourceError.notFound }
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
@@ -144,12 +150,14 @@ struct PhotosLibrarySource: PhotoLibrarySource {
         PHAsset.fetchAssets(withLocalIdentifiers: Array(byLocal.keys), options: nil).enumerateObjects { asset, _, _ in
             if let cloud = byLocal[asset.localIdentifier] { found[cloud] = asset.localIdentifier }
         }
-        let unresolved = photos.filter { found[$0.cloudIdentifier] == nil }.map { PHCloudIdentifier(stringValue: $0.cloudIdentifier) }
+        // Keyed by the saved string, not PhotoKit's, so a result always matches the link it came from.
+        let unresolved = photos.filter { found[$0.cloudIdentifier] == nil }
+            .compactMap { photo in PhotosLink.cloudIdentifier(photo.cloudIdentifier).map { (saved: photo.cloudIdentifier, cloud: $0) } }
         guard !unresolved.isEmpty else { return found }
-        let mapped = PHPhotoLibrary.shared().localIdentifierMappings(for: unresolved)
+        let mapped = PHPhotoLibrary.shared().localIdentifierMappings(for: unresolved.map(\.cloud))
         var byMapped: [String: String] = [:]
-        for cloud in unresolved {
-            if case .success(let local)? = mapped[cloud] { byMapped[local] = cloud.stringValue }
+        for (saved, cloud) in unresolved {
+            if case .success(let local)? = mapped[cloud] { byMapped[local] = saved }
         }
         // A mapping can name a photo that has since been deleted, so each is fetched.
         PHAsset.fetchAssets(withLocalIdentifiers: Array(byMapped.keys), options: nil).enumerateObjects { asset, _, _ in

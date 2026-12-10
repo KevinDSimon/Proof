@@ -106,11 +106,11 @@ extension View {
     /// will go, and the pointer that turns the photo outside a crop corner.
     func macInspectorControls() -> some View {
         environment(\.doubleClickCheck, .mac)
-            .environment(\.rotatePointer) { corner in Image(nsImage: RotateCursor.image(for: corner)) }
+            .environment(\.rotatePointer, EnvironmentAction { corner in Image(nsImage: RotateCursor.image(for: corner)) })
             .environment(\.editKeyWatch, .mac)
-            .environment(\.popUpMenu) { title, items in AnyView(MenuPopUp(title: title, items: items)) }
-            .environment(\.showsRemovalPointer) { removing in
+            .environment(\.popUpMenu, EnvironmentAction { menu in AnyView(MenuPopUp(title: menu.title, items: menu.items)) })
+            .environment(\.showsRemovalPointer, EnvironmentAction { removing in
                 if removing { NSCursor.disappearingItem.push() } else { NSCursor.pop() }
-            }
+            })
     }
 }

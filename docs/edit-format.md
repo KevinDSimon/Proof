@@ -17,7 +17,7 @@ The sidecar travels with the photo when the folder is copied or synced, so a NAS
 
 A photo linked from the Photos library (decision 0062) has no folder of its own, so its sidecars are kept in a `Photos Library` folder in the `Documents` folder of Proof's iCloud container, `iCloud.com.kevinsimon.proof`, which syncs it to every device signed in to the same iCloud account. Without iCloud, the folder is `Proof/Photos Library` in Application Support, and the edits stay on that device. The folder isn't shown in the Files app.
 
-The sidecars are named as though a photo called `<key>.<ext>` were in that folder. `<key>` is the first 32 hexadecimal digits of the SHA-256 digest of the photo's `PHCloudIdentifier` string, which is the same on every device with that iCloud Photos library; the identifier itself holds characters such as `/` and differs only in case from others, so it can't be a file name. `<ext>` is the lowercased extension of the original Proof uses: the RAW of a RAW+JPEG photo, otherwise its JPEG or HEIC. For a RAW and a HEIC:
+The sidecars are named as though a photo called `<key>.<ext>` were in that folder. `<key>` is the first 32 hexadecimal digits of the SHA-256 digest of the photo's `PHCloudIdentifier` string (its `archivalStringValue`, the same text the older `stringValue` gave, so sidecars saved before macOS 27 and iOS 27 keep their names), which is the same on every device with that iCloud Photos library; the identifier itself holds characters such as `/` and differs only in case from others, so it can't be a file name. `<ext>` is the lowercased extension of the original Proof uses: the RAW of a RAW+JPEG photo, otherwise its JPEG or HEIC. For a RAW and a HEIC:
 
 ```
 3f2a9c0d1e4b5a6978e0d1c2b3a49586.dng.proof

@@ -64,7 +64,7 @@ struct SidecarRelinkTests {
     @Test("A saved fingerprint stays as first written when the edit changes")
     func fingerprintIsKept() throws {
         let url = try photo("L1000957.DNG", size: 100)
-        let first = try Sidecar.save(edited(exposure: 1), for: url)
+        _ = try Sidecar.save(edited(exposure: 1), for: url)
         try Data(repeating: 1, count: 200).write(to: url)
         let second = try Sidecar.save(edited(exposure: 2), for: url)
         #expect(second?.original == OriginalFingerprint(size: 100))
@@ -73,7 +73,7 @@ struct SidecarRelinkTests {
     @Test("A sidecar whose only extra field is the fingerprint is still deleted when the edit is neutral")
     func fingerprintDoesNotBlockDeletion() throws {
         let url = try photo("L1000957.DNG", size: 100)
-        let saved = try Sidecar.save(edited(exposure: 1), for: url)
+        _ = try Sidecar.save(edited(exposure: 1), for: url)
         #expect(try Sidecar.save(EditRecipe(), for: url) == nil)
         #expect(!exists("L1000957.DNG.proof"))
     }

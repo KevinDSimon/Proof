@@ -44,7 +44,7 @@ struct SidecarTests {
 
     @Test("Returning every value to neutral deletes the sidecar")
     func neutralDeletes() throws {
-        let saved = try Sidecar.save(edited(exposure: 1), for: photo)
+        _ = try Sidecar.save(edited(exposure: 1), for: photo)
         #expect(try Sidecar.save(EditRecipe(), for: photo) == nil)
         #expect(!sidecarExists)
     }
@@ -139,7 +139,7 @@ struct SidecarTests {
     func removedCropIsRemoved() throws {
         var recipe = edited(exposure: 1)
         recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-        let saved = try Sidecar.save(recipe, for: photo)
+        _ = try Sidecar.save(recipe, for: photo)
         recipe.crop = nil
         try Sidecar.save(recipe, for: photo)
         #expect(try Sidecar.read(for: photo)?.recipe.crop == nil)

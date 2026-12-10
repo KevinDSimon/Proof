@@ -132,7 +132,7 @@ struct ContentView: View {
                 if case .grid(let item) = screen { compactGrid(item) }
             }
         }
-        .environment(\.openSubfolder) { compactPath.append(.grid(.folder($0))) }
+        .environment(\.openSubfolder, EnvironmentAction { compactPath.append(.grid(.folder($0))) })
         .environment(\.foldersFollowFiles, true)
         // A row picked, or the selection changed by Proof itself, such as a removed folder's.
         .onChange(of: library.selection, initial: true) { _, selection in
