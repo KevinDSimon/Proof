@@ -93,11 +93,19 @@ public struct SpotLayout {
         guard spot.isStroke else {
             return Path(ellipseIn: CGRect(x: points[0].x - radius, y: points[0].y - radius, width: radius * 2, height: radius * 2))
         }
-        var line = Path()
-        line.addLines(painting ? Spot.smoothed(points, spacing: radius * 0.5)
-                               : Spot.smoothed(points, spacing: radius * 0.25, passes: 0))
-        // Normalized, so where the stroke crosses itself only the outer edge shows.
-        return line.strokedPath(StrokeStyle(lineWidth: radius * 2, lineCap: .round, lineJoin: .round)).normalized()
+        return Self.area(along: painting ? Spot.smoothed(points, spacing: radius * 0.5)
+                                         : Spot.smoothed(points, spacing: radius * 0.25, passes: 0),
+                         radius: radius)
+    }
+
+    /// The area within `radius` of `line`, normalized so where the stroke crosses itself only the
+    /// outer edge shows. By the nonzero rule: the default even-odd rule left the round joins at
+    /// each tight turn, which overlap the stroke, as ticks across it and spikes inside the curve.
+    static func area(along line: [CGPoint], radius: Double) -> Path {
+        var path = Path()
+        path.addLines(line)
+        return path.strokedPath(StrokeStyle(lineWidth: radius * 2, lineCap: .round, lineJoin: .round))
+            .normalized(eoFill: false)
     }
 
     /// How far `location` is from a spot's center, or from a stroke's path, in points.
