@@ -846,10 +846,14 @@ public final class Library {
         guard let photo = browse.selectedPhoto, edits[photo] != nil else { return }
         showEdited()
         let previous = edits[photo]!.recipe
-        change(&edits[photo]!.recipe)
+        // Changed as a copy, so a change that reads the library, such as Size reading the photo's
+        // size, doesn't read `edits` while it is being written, which stops the app.
+        var recipe = previous
+        change(&recipe)
         // The Mac's cards and the iPhone's sheets have no switches, so a change to a group an edit
         // switched off switches it back on, in the same undo step (#535).
-        edits[photo]!.recipe.switchedOff.subtract(edits[photo]!.recipe.switchedOffGroupsChanged(from: previous))
+        recipe.switchedOff.subtract(recipe.switchedOffGroupsChanged(from: previous))
+        edits[photo]!.recipe = recipe
         // A later change before the step is made gets the step named by what changed.
         pendingStepLabel = label
         stepCommitter.cancel()
@@ -1657,6 +1661,9 @@ public final class Library {
     public private(set) var nextSpot = Spot(x: 0, y: 0, sourceX: 0, sourceY: 0)
     /// A source is being looked for, for the spot at this place in `spots`.
     public private(set) var findingSourceFor: Int?
+    /// Size or Feather is being dragged: the photo shows the area the spot covers, tinted as a
+    /// mask's overlay is, so its size and edge can be seen before a spot is placed.
+    public var isPreviewingSpot = false
 
     /// Opens or closes the Spot Removal tool.
     public func toggleSpotRemoval() {
@@ -1676,6 +1683,7 @@ public final class Library {
     public func finishRemovingSpots() {
         isRemovingSpots = false
         selectedSpot = nil
+        isPreviewingSpot = false
     }
 
     /// The spot the controls show: the selected one, or the settings the next one gets.
@@ -1829,6 +1837,14 @@ public final class Library {
             if let center { recipe.spots[index].center = center }
             if let source { recipe.spots[index].source = source }
         }
+    }
+
+    /// Takes back a press on the tool that a second finger turned into a zoom: the stroke it was
+    /// painting or the spot it was moving. The spots return to `spots`, with no undo step.
+    public func cancelSpotPress(restoring spots: [Spot], selected: Int?) {
+        changeEdit { $0.spots = spots }
+        selectedSpot = selected
+        isAdjusting = false
     }
 
     public func removeSpot(at index: Int) {

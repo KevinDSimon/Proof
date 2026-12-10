@@ -38,6 +38,8 @@ struct WhiteBalancePicker: View {
                     library.zoom.zoom(by: factor, keeping: CGPoint(x: center.x * pixelsPerPoint, y: center.y * pixelsPerPoint))
                 case let .pan(delta):
                     library.zoom.pan(by: CGVector(dx: delta.dx * pixelsPerPoint, dy: delta.dy * pixelsPerPoint))
+                case .cancelled:
+                    break  // Only Spot Removal lets a second finger take a drag back.
                 case .zoomEnded:
                     library.zoom.settle()
                 }
