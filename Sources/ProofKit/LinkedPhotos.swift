@@ -371,7 +371,7 @@ public final class LinkedPhotoStore: Sendable {
             let written = await write(files, of: photo, to: folder) { fraction in
                 progress(done + fraction / Double(photos.count))
             }
-            guard let written,
+            guard written != nil,
                   copySidecars(of: photo, among: sidecars, to: folder.appendingPathComponent(original.fileName))
             else {
                 for url in written ?? [] { try? manager.removeItem(at: url) }

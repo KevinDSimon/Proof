@@ -200,9 +200,9 @@ public final class Library {
         downloadingPhotos.insert(photo)
         Task {
             let downloaded = await CloudDownload.download(url) { fraction in
-                Task { @MainActor [weak self] in
-                    guard let self, downloadingPhotos.contains(photo) else { return }
-                    downloadProgress[photo] = fraction
+                Task { @MainActor in
+                    guard self.downloadingPhotos.contains(photo) else { return }
+                    self.downloadProgress[photo] = fraction
                 }
             }
             downloadingPhotos.remove(photo)
@@ -1535,7 +1535,7 @@ public final class Library {
             let result = await Task.detached {
                 await Result {
                     try await linkedPhotos.move(links, to: folder) { fraction in
-                        Task { @MainActor [weak self] in self?.moving?.fractionDone = fraction }
+                        Task { @MainActor in self.moving?.fractionDone = fraction }
                     }
                 }
             }.value

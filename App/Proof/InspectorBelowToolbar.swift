@@ -35,9 +35,10 @@ struct InspectorBelowToolbar: NSViewRepresentable {
             guard window != nil else { return }
             observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification,
                                                               object: nil, queue: .main) { [weak self] note in
-                let splitWindow = (note.object as? NSView)?.window.map(ObjectIdentifier.init)
+                // Posted on the main queue, so the split view's window is read on the main actor.
+                let splitView = note.object as? NSView
                 MainActor.assumeIsolated {
-                    guard let self, let window = self.window, splitWindow == ObjectIdentifier(window) else { return }
+                    guard let self, let window = self.window, splitView?.window === window else { return }
                     self.keepInspectorBelowToolbar()
                 }
             }

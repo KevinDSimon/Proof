@@ -398,5 +398,5 @@ private extension CropHandle {
 
 public extension EnvironmentValues {
     /// The Mac's pointer outside a crop corner, for that corner; `nil` for the system's own.
-    @Entry var rotatePointer: (@MainActor @Sendable (CropHandle) -> Image)? = nil
+    @Entry var rotatePointer: EnvironmentAction<CropHandle, Image>? = nil
 }

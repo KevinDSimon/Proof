@@ -63,7 +63,7 @@ public struct ThumbnailGrid: View {
     @State private var cellFrames: [PhotoReference: CGRect] = [:]
     /// The same frames on screen, to tell a tap on a photo from one beside it.
     @State private var cellGlobalFrames: [PhotoReference: CGRect] = [:]
-    private static let gridSpace = "ThumbnailGrid"
+    private nonisolated static let gridSpace = "ThumbnailGrid"
     #endif
 
     /// The cell size a pinch sets, kept between launches.
@@ -86,7 +86,7 @@ public struct ThumbnailGrid: View {
                           spacing: Self.spacing) {
                     ForEach(folders, id: \.self) { folder in
                         FolderTile(library: library, folder: folder,
-                                   open: openSubfolder ?? { library.selection = .folder($0) })
+                                   open: openSubfolder.map { open in { open($0) } } ?? { library.selection = .folder($0) })
                     }
                     let stacks = library.stackMarks
                     ForEach(photos) { photo in

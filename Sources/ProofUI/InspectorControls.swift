@@ -22,7 +22,7 @@ public struct PopUpMenu: View {
 
     public var body: some View {
         if let platformMenu {
-            platformMenu(title, items)
+            platformMenu((title, items))
         } else {
             Menu {
                 Self.content(items)
@@ -89,9 +89,9 @@ public struct EditKeyWatch: Sendable {
 
 public extension EnvironmentValues {
     /// The Mac's pop-up button for `PopUpMenu`; `nil` for SwiftUI's `Menu`.
-    @Entry var popUpMenu: (@MainActor @Sendable (String, [PopUpMenu.Item]) -> AnyView)? = nil
+    @Entry var popUpMenu: EnvironmentAction<(title: String, items: [PopUpMenu.Item]), AnyView>? = nil
     @Entry var editKeyWatch = EditKeyWatch.none
     /// Shows or hides the pointer that says a dragged item will be removed when released. Touch
     /// has no pointer; the item disappears from under the finger instead.
-    @Entry var showsRemovalPointer: @MainActor @Sendable (Bool) -> Void = { _ in }
+    @Entry var showsRemovalPointer = EnvironmentAction<Bool, Void> { _ in }
 }
