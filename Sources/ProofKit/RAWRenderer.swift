@@ -411,10 +411,24 @@ public actor RAWRenderer {
     /// renders the photo through `recipe`'s film and `lut` instead (`cameraMatchedExposure`).
     public func meteredExposure(recipe: EditRecipe, metering: Metering, lut: PreparedLUT? = nil) throws -> Double {
         if metering == .camera { return try cameraMatchedExposure(recipe: recipe, lut: lut) }
-        var measured = Self.measuring(recipe)
-        measured.crop = nil
-        let sampled = try sampledImage(of: measured, decodesFlat: recipe.rendered.decodesFlat)
+        let input = Self.meteringInput(of: recipe)
+        let sampled = try sampledImage(of: input.measured, decodesFlat: input.decodesFlat)
         return metering.exposure(for: sampled.pixels, width: sampled.width, height: sampled.height)
+    }
+
+    /// What `meteredExposure` reads of an edit for a metering other than Camera. Two edits with the
+    /// same input meter alike on the same photo, so an Exposure metered for one fits the other, as
+    /// when choosing a stock takes the one its preview metered (#553).
+    public struct MeteringInput: Equatable, Sendable {
+        let measured: EditRecipe
+        let decodesFlat: Bool
+    }
+
+    /// `recipe`'s `MeteringInput`: the photo as it reaches the film, uncropped, decoded flat with a film.
+    public static func meteringInput(of recipe: EditRecipe) -> MeteringInput {
+        var measured = measuring(recipe)
+        measured.crop = nil
+        return MeteringInput(measured: measured, decodesFlat: recipe.rendered.decodesFlat)
     }
 
     /// The Exposure Match Camera Brightness sets for the open photo (decision 0072): the one at

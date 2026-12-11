@@ -2365,11 +2365,21 @@ public final class Library {
     public func chooseFilm(_ stock: FilmStock?, with renderer: RAWRenderer?) {
         guard let recipe = selectedEdit?.recipe else { return }
         let current = recipe.film
+        let metering = recipe.metering(onChoosing: stock)
+        // The film previews metered this photo as choosing the stock would; taking their Exposure
+        // sets the film and it in one change, so the canvas renders once and nothing decodes again.
+        var chosen = recipe
+        chosen.chooseFilm(stock)
+        chosen.switchedOff.remove(.film)
+        let previewed = metering == .default ? selectedPhotoURL.flatMap { filmPreviews.meteredExposure(on: $0, for: chosen) } : nil
         if stock != current?.stock {
-            changeEdit(label: "Film") { $0.chooseFilm(stock) }
+            changeEdit(label: "Film") { recipe in
+                recipe.chooseFilm(stock)
+                if let previewed { recipe.basic.setMetered(previewed, by: .default) }
+            }
         }
         if stock != nil, !isOn(.film) { setOn(.film, true) }
-        guard let metering = recipe.metering(onChoosing: stock), let renderer else { return }
+        guard previewed == nil, let metering, let renderer else { return }
         Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
 

@@ -20,6 +20,15 @@ public final class FilmPreviews {
     @ObservationIgnored private let renderer = try? RAWRenderer()
     @ObservationIgnored private var previewed = FilmPreviewRecord()
     @ObservationIgnored private var previewTask: Task<Void, Never>?
+    /// The Exposure the stocks' previews were metered at, and the photo and edit it was metered for.
+    @ObservationIgnored private var metered: (url: URL, input: RAWRenderer.MeteringInput, stops: Double)?
+
+    /// The Exposure the previews metered, if it was metered on `url` as `recipe` would be with
+    /// `.default`, so choosing a stock can take it instead of metering again (#553).
+    public func meteredExposure(on url: URL, for recipe: EditRecipe) -> Double? {
+        guard let metered, metered.url == url, metered.input == RAWRenderer.meteringInput(of: recipe) else { return nil }
+        return metered.stops
+    }
 
     public init() {}
 
@@ -41,6 +50,9 @@ public final class FilmPreviews {
             if target.metersStocks {
                 try? await renderer.open(target.url)
                 metered = try? await renderer.meteredExposure(recipe: target.meteringRecipe, metering: .default)
+                if let metered {
+                    self.metered = (target.url, RAWRenderer.meteringInput(of: target.meteringRecipe), metered)
+                }
             }
             // They differ only in the film and the Exposure, so the file is decoded once for each
             // exposure: None's at the photo's own, and the stocks' at the metered one.

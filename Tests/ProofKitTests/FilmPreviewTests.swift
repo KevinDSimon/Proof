@@ -270,4 +270,42 @@ struct FilmPreviewTests {
         recipe.basic.exposure = 0.5
         #expect(LookPreviewTarget(url: URL(fileURLWithPath: "/photo.dng"), recipe: recipe).recipe.basic.exposure == 0.5)
     }
+
+    @Test("The stocks' previews meter what choosing a stock would, so its Exposure can be taken (#553)")
+    func previewMetersAsChoosing() {
+        var recipe = EditRecipe()
+        recipe.basic.setTemperature(4800)
+        recipe.basic.contrast = 20
+        recipe.crop = Crop(x: 0.1, y: 0.1, width: 0.6, height: 0.6)
+        recipe.switchedOff = [.film]
+        let target = FilmPreviewTarget(url: URL(fileURLWithPath: "/photo.dng"), recipe: recipe)
+        for stock in [FilmStock.kodakGold200, .ilfordHP5Plus] {
+            var chosen = recipe
+            chosen.chooseFilm(stock)
+            chosen.switchedOff.remove(.film)
+            #expect(RAWRenderer.meteringInput(of: target.meteringRecipe) == RAWRenderer.meteringInput(of: chosen))
+        }
+        // Another white balance reaches the film differently, so the previews' Exposure doesn't fit.
+        var warmer = recipe
+        warmer.basic.setTemperature(6500)
+        warmer.chooseFilm(.kodakGold200)
+        warmer.switchedOff.remove(.film)
+        #expect(RAWRenderer.meteringInput(of: target.meteringRecipe) != RAWRenderer.meteringInput(of: warmer))
+        // Without the film the photo isn't decoded flat, so it meters differently too.
+        #expect(RAWRenderer.meteringInput(of: target.meteringRecipe) != RAWRenderer.meteringInput(of: recipe))
+    }
+
+    @Test("On a real photo, the previews' metered Exposure is the one choosing a stock meters (#553)",
+          .enabled(if: sampleDNG != nil))
+    func previewMeteringOnRealPhoto() async throws {
+        let url = try #require(sampleDNG)
+        let renderer = try RAWRenderer()
+        try await renderer.open(url)
+        let recipe = EditRecipe()
+        let target = FilmPreviewTarget(url: url, recipe: recipe)
+        let previewed = try await renderer.meteredExposure(recipe: target.meteringRecipe, metering: .default)
+        var chosen = recipe
+        chosen.chooseFilm(.fujifilmC200)
+        #expect(try await renderer.meteredExposure(recipe: chosen, metering: .default) == previewed)
+    }
 }
