@@ -235,6 +235,73 @@ struct DNGTimingTests {
         return recipe
     }
 
+    /// Auto as the Auto menu runs it, for #552: without a film, white balance and then the Tone
+    /// sliders (`autoAdjustments`); with one, white balance, the metered Exposure and the other
+    /// Tone sliders at it (`Library.meterOnce`). Each run measures again on the open photo, as
+    /// choosing Auto twice does; the first includes the file's first decode.
+    @Test("Auto timings, with and without a film")
+    func autoTimings() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(timingDNG))
+        var plain: [Double] = []
+        for _ in 0..<4 {
+            let start = ContinuousClock.now
+            _ = try await renderer.autoAdjustments(recipe: EditRecipe())
+            plain.append((ContinuousClock.now - start) / .milliseconds(1))
+        }
+        report("Auto without a film", plain)
+        let filmed = EditRecipe(film: Film(.kodakPortra400))
+        var withFilm: [Double] = []
+        for _ in 0..<4 {
+            let start = ContinuousClock.now
+            _ = try await Self.autoWithFilm(renderer, recipe: filmed)
+            withFilm.append((ContinuousClock.now - start) / .milliseconds(1))
+        }
+        report("Auto with a film", withFilm)
+    }
+
+    /// Choosing a stock on a photo without one, for #552, as the iPhone's Film sheet does it: the
+    /// canvas renders the stock, its Exposure is metered, and the canvas renders at that Exposure.
+    /// Each run steps to another stock, so the canvas can't reuse the last render.
+    @Test("Choosing a film timings, with the canvas renders around it")
+    func chooseFilmTimings() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(timingDNG))
+        _ = try await renderer.render(fitting: Self.phoneCanvas, recipe: EditRecipe())
+        let stocks: [FilmStock] = [.kodakPortra400, .kodakGold200, .fujifilmC200, .kodakEktar100]
+        var renders: [Double] = [], meterings: [Double] = [], totals: [Double] = []
+        for stock in stocks {
+            var recipe = EditRecipe()
+            recipe.chooseFilm(stock)
+            let start = ContinuousClock.now
+            _ = try await renderer.render(fitting: Self.phoneCanvas, recipe: recipe)
+            let rendered = ContinuousClock.now
+            let stops = try await renderer.meteredExposure(recipe: recipe, metering: .default)
+            let metered = ContinuousClock.now
+            recipe.basic.setMetered(stops, by: .default)
+            _ = try await renderer.render(fitting: Self.phoneCanvas, recipe: recipe)
+            renders.append((rendered - start) / .milliseconds(1))
+            meterings.append((metered - rendered) / .milliseconds(1))
+            totals.append((ContinuousClock.now - start) / .milliseconds(1))
+        }
+        report("Choosing a film: first canvas render", renders)
+        report("Choosing a film: metering", meterings)
+        report("Choosing a film: both renders and metering", totals)
+    }
+
+    /// An iPhone Pro's screen in pixels, which the canvas fits the photo to.
+    static let phoneCanvas = CGSize(width: 1206, height: 2622)
+
+    /// Auto on a photo with a film, in the order `Library.meterOnce` measures it.
+    static func autoWithFilm(_ renderer: RAWRenderer, recipe: EditRecipe) async throws
+        -> (whiteBalance: WhiteBalance?, exposure: Double, tone: AutoAdjust.Tone) {
+        let whiteBalance = try? await renderer.autoWhiteBalance(recipe: recipe)
+        var balanced = recipe
+        balanced.setAutoWhiteBalance(whiteBalance)
+        let stops = try await renderer.meteredExposure(recipe: balanced, metering: .default)
+        return (whiteBalance, stops, try await renderer.autoTone(recipe: balanced, exposure: stops))
+    }
+
     /// The preview the camera embedded in the file, decoded no larger than `maxPixelSize` on its
     /// long side. A smaller size is much faster because the JPEG decoder skips detail it would
     /// discard. Never decodes the RAW data: if the file has no preview this returns nil.

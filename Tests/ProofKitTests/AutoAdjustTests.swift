@@ -213,6 +213,39 @@ struct AutoAdjustTests {
         #expect(try await renderer.autoTone(recipe: recipe) == light)
     }
 
+    @Test("On a real photo without a film, Auto finds white balance and tone in range and repeats exactly",
+          .enabled(if: sampleDNG != nil))
+    func sampleAutoWithoutFilm() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleDNG))
+        let found = try await renderer.autoAdjustments(recipe: EditRecipe())
+        print("Auto without a film: \(found)")
+        let whiteBalance = try #require(found.whiteBalance)
+        #expect(WhiteBalance.temperatureRange.contains(whiteBalance.temperature))
+        #expect(abs(found.tone.exposure) <= 3)
+        #expect(try await renderer.autoAdjustments(recipe: EditRecipe()) == found)
+    }
+
+    @Test("On a real photo with a film, Auto finds white balance, Exposure and tone in range and repeats exactly",
+          .enabled(if: sampleDNG != nil))
+    func sampleAutoWithFilm() async throws {
+        let renderer = try RAWRenderer()
+        try await renderer.open(try #require(sampleDNG))
+        let recipe = EditRecipe(film: Film(.kodakPortra400))
+        let whiteBalance = try #require(try await renderer.autoWhiteBalance(recipe: recipe))
+        #expect(WhiteBalance.temperatureRange.contains(whiteBalance.temperature))
+        var balanced = recipe
+        balanced.setAutoWhiteBalance(whiteBalance)
+        let stops = try await renderer.meteredExposure(recipe: balanced, metering: .default)
+        let tone = try await renderer.autoTone(recipe: balanced, exposure: stops)
+        print("Auto with a film: \(whiteBalance), Exposure \(stops), \(tone)")
+        #expect(abs(stops) <= 3)
+        // Tone rounds Exposure to its slider's step; Auto sets the metered value itself.
+        #expect(abs(tone.exposure - stops) <= 0.05)
+        #expect(try await renderer.meteredExposure(recipe: balanced, metering: .default) == stops)
+        #expect(try await renderer.autoTone(recipe: balanced, exposure: stops) == tone)
+    }
+
     @Test("Auto sets white balance and tone as one change, which one undo takes back")
     func autoSetsWhiteBalanceAndTone() async throws {
         let renderer = try RAWRenderer()
