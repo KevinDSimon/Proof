@@ -42,7 +42,9 @@ private struct PhoneFilmStrip: View {
         }
         .task(id: previewTarget) {
             guard let previewTarget else { return }
-            library.filmPreviews.makePreviews(of: previewTarget)
+            library.filmPreviews.makePreviews(of: previewTarget, with: renderer) { [library] in
+                library.selectedPhotoURL == previewTarget.url
+            }
         }
     }
 

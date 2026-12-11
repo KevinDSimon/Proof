@@ -241,6 +241,32 @@ struct FilmPreviewTests {
         }
     }
 
+    @Test("Previews of the open photo match a photo not open, and stay right as its kept decodes are reused (#556)")
+    func previewsOfOpenPhoto() async throws {
+        let url = ExposureMeteringTests.sampleJPEG
+        let stocks: [FilmStock?] = [nil, .kodakPortra400, .ilfordHP5Plus]
+        func recipes(contrast: Double, exposure: Double) -> [EditRecipe] {
+            var recipe = EditRecipe()
+            recipe.basic.contrast = contrast
+            let target = FilmPreviewTarget(url: url, recipe: recipe)
+            return stocks.map { target.recipe(for: $0, metered: exposure) }
+        }
+        func pixels(_ images: [CGImage]) throws -> [[UInt8]] {
+            try images.map { Array(try #require($0.dataProvider?.data) as Data) }
+        }
+        let open = try RAWRenderer()
+        try await open.open(url)
+        // The open photo's are made first, then with only Contrast changed, which reuses the kept
+        // decodes, then with another Exposure, which decodes again; each against a renderer that
+        // has no photo open and decodes the file afresh.
+        for (contrast, exposure) in [(0.0, 1.0), (30, 1), (30, -0.5)] {
+            let fresh = try RAWRenderer()
+            let shared = try await open.thumbnails(of: url, recipes: recipes(contrast: contrast, exposure: exposure), maxPixelSize: 120)
+            let alone = try await fresh.thumbnails(of: url, recipes: recipes(contrast: contrast, exposure: exposure), maxPixelSize: 120)
+            #expect(try pixels(shared) == pixels(alone))
+        }
+    }
+
     @Test("A stock's preview leaves out the photo's LUT and None's keeps it, as choosing them would (#456)")
     func filmPreviewsFollowChoosing() {
         var recipe = EditRecipe()
