@@ -108,6 +108,9 @@ public actor RAWRenderer {
 
     /// For the histogram only. Float, so sparse bins keep their precision; nonisolated, so
     /// measuring never queues behind the next render on the actor. `CIContext` is thread-safe.
+    /// Auto and the other measurements of the open photo render through `context` instead: a
+    /// context builds its own GPU programs the first time it renders a stage, which took about
+    /// 0.9 s on the first Auto of each launch, and its cache keeps each repeat at a few ms (#554).
     private nonisolated let histogramContext: CIContext
     /// Draws the canvas and makes placeholders, on a command queue of its own, so a new photo's
     /// preview or blank frame never waits behind the decode of the photo before it.
@@ -311,7 +314,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         // Rows come from the top of `extent` first, as `render(toBitmap:)` writes them.
@@ -379,7 +382,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard !extent.isNull, width > 0, height > 0 else { return nil }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         var sum = SIMD3<Double>(0, 0, 0)
@@ -467,7 +470,7 @@ public actor RAWRenderer {
         proxy.basic.exposure = base
         guard let raw = Self.apply(proxy, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
                                    stopsAfterDecode: true),
-              let decodedImage = histogramContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
+              let decodedImage = context.createCGImage(raw, from: raw.extent, format: .RGBAh,
                                                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
         else { throw RAWRendererError.renderFailed }
         let decoded = CIImage(cgImage: decodedImage).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
@@ -482,7 +485,7 @@ public actor RAWRenderer {
             let width = Int(extent.width), height = Int(extent.height)
             guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
             var bitmap = [Float](repeating: 0, count: width * height * 4)
-            histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+            context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                     bounds: extent, format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
             let pixels = stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) }
             return CameraMatch.brightness(of: pixels, width: width, height: height)
@@ -512,7 +515,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         return await Task.detached(priority: .userInitiated) { [bitmap] in
@@ -539,7 +542,7 @@ public actor RAWRenderer {
         guard width > 2, height > 2 else { throw RAWRendererError.renderFailed }
         // Gamma-encoded, so an edge counts the same in the shadows as in the highlights.
         var bitmap = [UInt8](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4, bounds: extent, format: .RGBA8,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4, bounds: extent, format: .RGBA8,
                                 colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         let segments = await Task.detached(priority: .userInitiated) { [bitmap] in
             var gray = [Float](repeating: 0, count: width * height)
@@ -605,7 +608,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         return (stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) },
