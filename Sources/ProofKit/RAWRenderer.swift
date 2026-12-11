@@ -34,6 +34,10 @@ public actor RAWRenderer {
     private let regionMaps = BakedMaps()
     private var filter: CIRAWFilter?
     private var openURL: URL?
+    /// The open photo's decodes that `thumbnails(of:)` made, newest last, a few hundred pixels each.
+    private var thumbnailDecodes: [(key: ThumbnailDecode, image: ThumbnailDecode.Image)] = []
+    /// Enough for the previews' two decodes, None's and the stocks', across a few edits.
+    static let keptThumbnailDecodes = 6
     /// The open photo's profiles, with what the decoder gives under each, read before any render
     /// changes the filter.
     private var profiles: CameraProfiles?
@@ -108,6 +112,9 @@ public actor RAWRenderer {
 
     /// For the histogram only. Float, so sparse bins keep their precision; nonisolated, so
     /// measuring never queues behind the next render on the actor. `CIContext` is thread-safe.
+    /// Auto and the other measurements of the open photo render through `context` instead: a
+    /// context builds its own GPU programs the first time it renders a stage, which took about
+    /// 0.9 s on the first Auto of each launch, and its cache keeps each repeat at a few ms (#554).
     private nonisolated let histogramContext: CIContext
     /// Draws the canvas and makes placeholders, on a command queue of its own, so a new photo's
     /// preview or blank frame never waits behind the decode of the photo before it.
@@ -157,6 +164,7 @@ public actor RAWRenderer {
         context.clearCaches()
         diffusionCache.clear()
         regionMaps.clear()
+        thumbnailDecodes = []
         self.filter = filter
         defaultDecoder = filter.decoderVersion
         profiles = CameraProfiles(of: filter)
@@ -174,6 +182,7 @@ public actor RAWRenderer {
         context.clearCaches()
         diffusionCache.clear()
         regionMaps.clear()
+        thumbnailDecodes = []
     }
 
     /// The open photo's filter, set to decode with the profile `recipe` asks for, with the camera's
@@ -311,7 +320,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         // Rows come from the top of `extent` first, as `render(toBitmap:)` writes them.
@@ -379,7 +388,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard !extent.isNull, width > 0, height > 0 else { return nil }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         var sum = SIMD3<Double>(0, 0, 0)
@@ -411,10 +420,24 @@ public actor RAWRenderer {
     /// renders the photo through `recipe`'s film and `lut` instead (`cameraMatchedExposure`).
     public func meteredExposure(recipe: EditRecipe, metering: Metering, lut: PreparedLUT? = nil) throws -> Double {
         if metering == .camera { return try cameraMatchedExposure(recipe: recipe, lut: lut) }
-        var measured = Self.measuring(recipe)
-        measured.crop = nil
-        let sampled = try sampledImage(of: measured, decodesFlat: recipe.rendered.decodesFlat)
+        let input = Self.meteringInput(of: recipe)
+        let sampled = try sampledImage(of: input.measured, decodesFlat: input.decodesFlat)
         return metering.exposure(for: sampled.pixels, width: sampled.width, height: sampled.height)
+    }
+
+    /// What `meteredExposure` reads of an edit for a metering other than Camera. Two edits with the
+    /// same input meter alike on the same photo, so an Exposure metered for one fits the other, as
+    /// when choosing a stock takes the one its preview metered (#553).
+    public struct MeteringInput: Equatable, Sendable {
+        let measured: EditRecipe
+        let decodesFlat: Bool
+    }
+
+    /// `recipe`'s `MeteringInput`: the photo as it reaches the film, uncropped, decoded flat with a film.
+    public static func meteringInput(of recipe: EditRecipe) -> MeteringInput {
+        var measured = measuring(recipe)
+        measured.crop = nil
+        return MeteringInput(measured: measured, decodesFlat: recipe.rendered.decodesFlat)
     }
 
     /// The Exposure Match Camera Brightness sets for the open photo (decision 0072): the one at
@@ -453,7 +476,7 @@ public actor RAWRenderer {
         proxy.basic.exposure = base
         guard let raw = Self.apply(proxy, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
                                    stopsAfterDecode: true),
-              let decodedImage = histogramContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
+              let decodedImage = context.createCGImage(raw, from: raw.extent, format: .RGBAh,
                                                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
         else { throw RAWRendererError.renderFailed }
         let decoded = CIImage(cgImage: decodedImage).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
@@ -468,7 +491,7 @@ public actor RAWRenderer {
             let width = Int(extent.width), height = Int(extent.height)
             guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
             var bitmap = [Float](repeating: 0, count: width * height * 4)
-            histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+            context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                     bounds: extent, format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
             let pixels = stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) }
             return CameraMatch.brightness(of: pixels, width: width, height: height)
@@ -498,7 +521,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         return await Task.detached(priority: .userInitiated) { [bitmap] in
@@ -525,7 +548,7 @@ public actor RAWRenderer {
         guard width > 2, height > 2 else { throw RAWRendererError.renderFailed }
         // Gamma-encoded, so an edge counts the same in the shadows as in the highlights.
         var bitmap = [UInt8](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4, bounds: extent, format: .RGBA8,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4, bounds: extent, format: .RGBA8,
                                 colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         let segments = await Task.detached(priority: .userInitiated) { [bitmap] in
             var gray = [Float](repeating: 0, count: width * height)
@@ -591,7 +614,7 @@ public actor RAWRenderer {
         let width = Int(extent.width), height = Int(extent.height)
         guard width > 0, height > 0 else { throw RAWRendererError.renderFailed }
         var bitmap = [Float](repeating: 0, count: width * height * 4)
-        histogramContext.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
+        context.render(image, toBitmap: &bitmap, rowBytes: width * 4 * MemoryLayout<Float>.size,
                                 bounds: extent, format: .RGBAf,
                                 colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         return (stride(from: 0, to: bitmap.count, by: 4).map { SIMD3(bitmap[$0], bitmap[$0 + 1], bitmap[$0 + 2]) },
@@ -762,46 +785,65 @@ public actor RAWRenderer {
     /// takes its settings, such as white balance and noise reduction, from the first recipe,
     /// except the exposure and the tone curve: the file is decoded once for each exposure among
     /// `recipes`, with and without a film.
+    /// When `url` is the open photo, its decoder is used, and decodes are kept until another photo
+    /// opens: previews made again after an edit that leaves the decode alone, such as Contrast,
+    /// don't decode at all, and one that changes it, such as Exposure, doesn't open the file again.
+    /// Opening a 60 MP DNG and decoding it took about 2 s each time the previews were made (#556).
     public func thumbnails(of url: URL, recipes: [EditRecipe], lut: PreparedLUT? = nil, maxPixelSize: Int) throws -> [CGImage] {
         guard let first = recipes.first else { return [] }
-        guard let filter = CIRAWFilter(imageURL: url), filter.nativeSize != .zero else {
-            throw RAWRendererError.unsupportedFile(url)
+        let isOpen = url == openURL
+        let filter: CIRAWFilter
+        let asShot: WhiteBalance, cameraDetail: CameraDetail, cameraLens: CameraLens
+        if isOpen {
+            filter = try decoder(for: first)
+            (asShot, cameraDetail, cameraLens) = (self.asShot, self.cameraDetail, self.cameraLens)
+        } else {
+            guard let opened = CIRAWFilter(imageURL: url), opened.nativeSize != .zero else {
+                throw RAWRendererError.unsupportedFile(url)
+            }
+            filter = opened
+            Self.select(first.profile, on: filter)
+            asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
+            cameraDetail = CameraDetail(of: filter)
+            cameraLens = CameraLens(of: filter)
         }
-        Self.select(first.profile, on: filter)
         let size = CGSize(width: maxPixelSize, height: maxPixelSize)
-        filter.scaleFactor = Float(Self.scaleFactor(nativeSize: filter.nativeSize, orientation: filter.orientation,
-                                                    crop: first.crop, fitting: size))
-        let asShot = WhiteBalance(temperature: Double(filter.neutralTemperature), tint: Double(filter.neutralTint))
-        let cameraDetail = CameraDetail(of: filter)
-        let cameraLens = CameraLens(of: filter)
+        let scale = Self.scaleFactor(nativeSize: isOpen ? nativeSize : filter.nativeSize, orientation: filter.orientation,
+                                     crop: first.crop, fitting: size)
+        filter.scaleFactor = Float(scale)
         // The decode, made once into a bitmap that each recipe's render starts from. The decoder
         // takes the exposure, so each exposure has its own: the stocks' previews at the metered
         // one and None's at the photo's own.
         // A film's is decoded without the tone curve, so None's has a decode of its own (#435).
-        struct Decode: Hashable { var exposure: Double, flat: Bool }
-        var decodes: [Decode: CIImage] = [:]
-        func decode(_ recipe: EditRecipe) throws -> CIImage {
-            let key = Decode(exposure: recipe.rendered.basic.exposure, flat: recipe.rendered.decodesFlat)
-            if let decoded = decodes[key] { return decoded }
-            guard let raw = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
-                                       stopsAfterDecode: true),
-                  let decoded = thumbnailContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
-                                                               colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
-            else { throw RAWRendererError.renderFailed }
-            let image = CIImage(cgImage: decoded).transformed(by: CGAffineTransform(translationX: raw.extent.minX,
-                                                                                    y: raw.extent.minY))
-            decodes[key] = image
-            return image
-        }
-        return try recipes.map { recipe in
-            let decodedImage = try decode(recipe)
+        // The open photo's renders go through its own context, whose GPU programs are already built.
+        let renderContext = isOpen ? context : thumbnailContext
+        var decodes = isOpen ? thumbnailDecodes : []
+        defer { if isOpen { thumbnailDecodes = Array(decodes.suffix(Self.keptThumbnailDecodes)) } }
+        var thumbnails: [CGImage] = []
+        for recipe in recipes {
+            let key = ThumbnailDecode(recipe, scale: scale)
+            let decoded: ThumbnailDecode.Image
+            if let kept = decodes.first(where: { $0.key == key }) {
+                decoded = kept.image
+            } else {
+                guard let raw = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens,
+                                           stopsAfterDecode: true),
+                      let bitmap = renderContext.createCGImage(raw, from: raw.extent, format: .RGBAh,
+                                                                  colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)
+                else { throw RAWRendererError.renderFailed }
+                decoded = ThumbnailDecode.Image(bitmap: bitmap, origin: raw.extent.origin)
+                decodes.append((key, decoded))
+            }
+            let decodedImage = CIImage(cgImage: decoded.bitmap)
+                .transformed(by: CGAffineTransform(translationX: decoded.origin.x, y: decoded.origin.y))
             guard let image = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail,
                                          cameraLens: cameraLens, lut: lut, decoded: decodedImage),
-                  let thumbnail = thumbnailContext.createCGImage(Self.opaque(image), from: Self.opaqueRect(of: image.extent), format: .RGBA8,
+                  let thumbnail = renderContext.createCGImage(Self.opaque(image), from: Self.opaqueRect(of: image.extent), format: .RGBA8,
                                                                  colorSpace: Self.colorSpace)
             else { throw RAWRendererError.renderFailed }
-            return thumbnail
+            thumbnails.append(thumbnail)
         }
+        return thumbnails
     }
 
     /// `url` with `recipe` applied at the size `settings` ask for, in their color space, for
@@ -1261,5 +1303,30 @@ public actor RAWRenderer {
     static func oriented(_ nativeSize: CGSize, _ orientation: CGImagePropertyOrientation) -> CGSize {
         let quarterTurn: Set<CGImagePropertyOrientation> = [.left, .leftMirrored, .right, .rightMirrored]
         return quarterTurn.contains(orientation) ? CGSize(width: nativeSize.height, height: nativeSize.width) : nativeSize
+    }
+}
+
+/// What a decode for `RAWRenderer.thumbnails(of:)` depends on: the settings the decoder takes
+/// from the edit, and the scale. Two recipes with the same key decode alike.
+struct ThumbnailDecode: Equatable, Sendable {
+    /// A decode, as a bitmap and where its extent starts.
+    struct Image: Sendable {
+        let bitmap: CGImage
+        let origin: CGPoint
+    }
+
+    let measured: EditRecipe
+    let exposure: Double
+    let decodesFlat: Bool
+    let processVersion: Int
+    let scale: CGFloat
+
+    init(_ recipe: EditRecipe, scale: CGFloat) {
+        measured = RAWRenderer.measuring(recipe)
+        exposure = recipe.rendered.basic.exposure
+        decodesFlat = recipe.rendered.decodesFlat
+        // Sharpening and noise reduction move out of the decoder at process versions 8 and 10.
+        processVersion = recipe.processVersion
+        self.scale = scale
     }
 }

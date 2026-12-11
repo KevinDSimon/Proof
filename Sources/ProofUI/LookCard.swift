@@ -78,7 +78,9 @@ struct FilmPicker: View {
         .onChange(of: library.browse.selectedPhoto) { chosenGroup = nil }
         .task(id: previewTarget) {
             guard let previewTarget else { return }
-            library.filmPreviews.makePreviews(of: previewTarget)
+            library.filmPreviews.makePreviews(of: previewTarget, with: renderer) { [library] in
+                library.selectedPhotoURL == previewTarget.url
+            }
         }
     }
 
