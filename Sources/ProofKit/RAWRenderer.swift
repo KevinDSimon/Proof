@@ -83,7 +83,7 @@ public actor RAWRenderer {
     /// "CIContextRenderDestination error 5" (#413). It renders on a command queue of its own.
     private lazy var exportDiffusionCache = DiffusionCache(context: exportContext,
                                                            commandQueue: device.makeCommandQueue() ?? commandQueue,
-                                                           limit: .infinity)
+                                                           limit: .infinity, exact: true)
     /// The megabytes of intermediates `exportContext` may hold for one render, `nil` for Core
     /// Image's default. Tests set it to compare the two.
     let exportMemoryTarget: Int?

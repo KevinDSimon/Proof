@@ -115,15 +115,16 @@ struct DiffusionTests {
         }
     }
 
-    @Test("A change of grade mixes the kept spread again; another image under the filter makes it again")
-    func keepsSpread() throws {
+    /// For the canvas and, `exact`, for export, which make the spread in different formats (#557).
+    @Test("A change of grade mixes the kept spread again; another image under the filter makes it again", arguments: [false, true])
+    func keepsSpread(exact: Bool) throws {
         let queue = try #require(MTLCreateSystemDefaultDevice()?.makeCommandQueue())
         // As the renderer's: half floats in linear light, where lights brighter than 1 must keep
         // their glow.
         let context = CIContext(mtlCommandQueue: queue, options: [
             .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, .workingFormat: CIFormat.RGBAh,
         ])
-        let cache = DiffusionCache(context: context, commandQueue: queue)
+        let cache = DiffusionCache(context: context, commandQueue: queue, exact: exact)
         let size = 200
         func light(at x0: Int) -> CIImage {
             Pixels.image(width: size, height: size) { x, y in
@@ -174,11 +175,11 @@ struct DiffusionTests {
         recipe.diffusion = DiffusionFilter(.proMist, strength: 0.25)
         let key = DiffusionCache.Key(input: RAWRenderer.diffusionInput(recipe), scale: 1, extent: photo.extent)
         let limited = DiffusionCache(context: context, commandQueue: queue, limit: 100 * 100)
-        #expect(limited.kept(for: key, of: photo, making: { $0 }) == nil)
+        #expect(limited.kept(for: key, of: photo, making: { photo, _ in photo }) == nil)
         let unlimited = DiffusionCache(context: context, commandQueue: queue, limit: .infinity)
-        let kept = try #require(unlimited.kept(for: key, of: photo, making: { $0 }))
+        let kept = try #require(unlimited.kept(for: key, of: photo, making: { photo, _ in photo }))
         #expect(kept.photo.extent == photo.extent && kept.spread.extent == photo.extent)
-        #expect(DiffusionCache(context: context, commandQueue: queue).kept(for: key, of: photo, making: { $0 }) != nil)
+        #expect(DiffusionCache(context: context, commandQueue: queue).kept(for: key, of: photo, making: { photo, _ in photo }) != nil)
     }
 
     @Test("Edits after the filter and its grade leave the image under it the same; edits before it don't")
