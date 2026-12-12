@@ -255,17 +255,17 @@ enum LensDiffusion {
         let top = byLevel.keys.max() ?? 0
 
         // `photo` at the origin, then each copy half the one before, in whole pixels with the
-        // edge repeated into the last. The copies are kept in Core Image's cache unless `photo`
-        // is `DiffusionCache`'s copy, which is new for each image under the filter.
-        func spread(of photo: CIImage, cachingCopies: Bool) -> CIImage? {
+        // edge repeated into the last, each as `copied` keeps it: in Core Image's cache, or as
+        // `DiffusionCache` makes it for each image under the filter.
+        func spread(of photo: CIImage, copied: (CIImage) -> CIImage?) -> CIImage? {
             var copies = [photo]
             for n in stride(from: 1, through: top, by: 1) {
                 let previous = copies[n - 1].extent
                 let rect = CGRect(x: 0, y: 0, width: (previous.width / 2).rounded(.up), height: (previous.height / 2).rounded(.up))
-                copies.append(copies[n - 1].clampedToExtent()
+                guard let copy = copied(copies[n - 1].clampedToExtent()
                     .transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5), highQualityDownsample: true)
-                    .cropped(to: rect)
-                    .insertingIntermediate(cache: cachingCopies))
+                    .cropped(to: rect)) else { return nil }
+                copies.append(copy)
             }
 
             // From the smallest copy up: each level's blurs, plus the levels below it enlarged. The
@@ -291,11 +291,11 @@ enum LensDiffusion {
         let back = toOrigin.inverted()
         if let cache, let kept = cache.cache.kept(for: DiffusionCache.Key(input: cache.input, scale: cache.scale, extent: extent),
                                                   of: image.transformed(by: toOrigin),
-                                                  making: { spread(of: $0, cachingCopies: false) }) {
+                                                  making: { spread(of: $0, copied: $1) }) {
             return kernels.mix.apply(extent: extent, arguments: [kept.photo.transformed(by: back), kept.spread.transformed(by: back),
                                                                  Float(deflected)]) ?? image
         }
-        guard let spread = spread(of: image.transformed(by: toOrigin), cachingCopies: true) else { return image }
+        guard let spread = spread(of: image.transformed(by: toOrigin), copied: { $0.insertingIntermediate(cache: true) }) else { return image }
         return kernels.mix.apply(extent: extent, arguments: [image, spread.transformed(by: back), Float(deflected)]) ?? image
     }
 
@@ -382,6 +382,13 @@ final class DiffusionCache {
     /// half floats, Core Image read a texture that the spread both blurs at full size and halves
     /// as if clipped at 1, so the lights the glow comes from lost most of it.
     private let spreadContext: CIContext
+    /// For the canvas, `spreadContext` makes only the halved copies, each into a texture of its
+    /// own, and this half-float context then blurs and adds them, which no longer halves a
+    /// texture it blurs. That takes about half as long as the whole spread in full floats: the
+    /// blurs at full size are most of an exposure drag's frame with a filter on, and they move
+    /// twice as many bytes in full floats (#557). The kept spread differs from export's by
+    /// rounding. `nil` for export, which renders the spread in full floats throughout.
+    private let halfContext: CIContext?
     private let device: MTLDevice
     /// The most pixels this cache keeps: `largest` for the canvas, any size for export.
     private let limit: CGFloat
@@ -389,7 +396,8 @@ final class DiffusionCache {
     private var kept: (photo: CIImage, spread: CIImage)?
 
     /// `context` is the one the canvas renders with; the spread is rendered on its command queue.
-    init(context: CIContext, commandQueue: MTLCommandQueue, limit: CGFloat = DiffusionCache.largest) {
+    /// `exact` renders the spread in full floats throughout, as export does.
+    init(context: CIContext, commandQueue: MTLCommandQueue, limit: CGFloat = DiffusionCache.largest, exact: Bool = false) {
         self.context = context
         self.limit = limit
         spreadContext = CIContext(mtlCommandQueue: commandQueue, options: [
@@ -398,19 +406,31 @@ final class DiffusionCache {
             .cacheIntermediates: false,
         ])
         device = commandQueue.device
+        halfContext = exact ? nil : CIContext(mtlCommandQueue: commandQueue, options: [
+            .workingColorSpace: Self.workingSpace,
+            .workingFormat: CIFormat.RGBAh,
+            .cacheIntermediates: false,
+        ])
     }
 
     /// The image and spread kept for `key`, or `photo` and the spread `making` makes of it,
     /// rendered and kept for it. `photo` is at the origin, and so are both returned. `nil` when
-    /// `photo` is too large to keep or can't be rendered.
-    func kept(for key: Key, of photo: CIImage, making: (CIImage) -> CIImage?) -> (photo: CIImage, spread: CIImage)? {
+    /// `photo` is too large to keep or can't be rendered. `making` is given how to keep each
+    /// halved copy it makes.
+    func kept(for key: Key, of photo: CIImage, making: (CIImage, _ copied: (CIImage) -> CIImage?) -> CIImage?) -> (photo: CIImage, spread: CIImage)? {
         if key == self.key, let kept { return kept }
         clear()
         let extent = photo.extent
         guard extent.origin == .zero, extent == extent.integral, extent.width * extent.height <= limit,
-              let rendered = render(photo, with: context), let made = making(rendered),
-              let spread = render(made, with: spreadContext)
+              let rendered = render(photo, with: context)
         else { return nil }
+        let spread: CIImage?
+        if let halfContext {
+            spread = making(rendered, { self.render($0, with: self.spreadContext) }).flatMap { render($0, with: halfContext) }
+        } else {
+            spread = making(rendered, { $0.insertingIntermediate(cache: false) }).flatMap { render($0, with: spreadContext) }
+        }
+        guard let spread else { return nil }
         kept = (rendered, spread)
         self.key = key
         return kept
