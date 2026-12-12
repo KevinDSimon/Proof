@@ -694,7 +694,7 @@ public actor RAWRenderer {
             baker = MapBaker(context: context, device: device, store: regionMaps)
         }
         guard let whole = Self.apply(recipe, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut,
-                                     diffusionCache: cache, baker: baker) else { throw RAWRendererError.renderFailed }
+                                     diffusionCache: cache, baker: baker, keepsDecode: isWhole) else { throw RAWRendererError.renderFailed }
 
         // The region in Core Image's coordinates, whose y axis points up, in whole pixels.
         let full = whole.extent.integral
@@ -735,7 +735,7 @@ public actor RAWRenderer {
             var colored = recipe.rendered
             colored.blackAndWhite.isOn = false
             colors = Self.apply(colored, to: filter, asShot: asShot, cameraDetail: cameraDetail, cameraLens: cameraLens, lut: lut,
-                                diffusionCache: cache)
+                                diffusionCache: cache, keepsDecode: isWhole)
         }
         return RenderedPhoto(texture: texture, region: shown,
                              photoSize: Self.photoSize(nativeSize: nativeSize, orientation: filter.orientation,
@@ -1109,12 +1109,14 @@ public actor RAWRenderer {
     /// and `cameraLens` be what it gave under that profile before anything changed it.
     /// `stopsBeforeLayers` returns the whole photo as the layers start from it, which luminance
     /// and color range masks measure. `diffusionCache` keeps the diffusion filter's spread for
-    /// the open photo; it is only for renders of the whole photo with `filter`.
+    /// the open photo; it is only for renders of the whole photo with `filter`, as is
+    /// `keepsDecode`, which keeps the corrected decode so the next render starts from it.
     static func apply(_ recipe: EditRecipe, to filter: CIRAWFilter, asShot: WhiteBalance,
                       cameraDetail: CameraDetail, cameraLens: CameraLens,
                       lut: PreparedLUT? = nil, stopsBeforeLayers: Bool = false,
                       stopsAfterDecode: Bool = false, decoded decodedRAW: CIImage? = nil,
-                      diffusionCache: DiffusionCache? = nil, baker: MapBaker? = nil, decodesFlat: Bool? = nil) -> CIImage? {
+                      diffusionCache: DiffusionCache? = nil, baker: MapBaker? = nil, decodesFlat: Bool? = nil,
+                      keepsDecode: Bool = false) -> CIImage? {
         // Switched-off cards are left out here, so nothing that renders can include them.
         let recipe = recipe.rendered
         // 1. RAW decode in linear light, with the lens profile, then chromatic aberration, lens
@@ -1161,7 +1163,11 @@ public actor RAWRenderer {
         // crop's turns, so it stays with the photo as it is turned.
         let corrected = PerspectiveTransform.apply(recipe.transform, to: undistorted)
         // Then spot removal, on the whole photo so a spot can take from outside the crop.
-        let decoded = SpotRemoval.apply(recipe.spots, processVersion: recipe.processVersion, to: corrected)
+        let spotless = SpotRemoval.apply(recipe.spots, processVersion: recipe.processVersion, to: corrected)
+        // Kept at the render's size for the canvas, so a change after this point, such as Bloom
+        // or Halation, starts here. Without it, Core Image ran the decoder's own stages again for
+        // such a change, which took about 25 ms of a frame at full-screen size (#559).
+        let decoded = keepsDecode ? spotless.insertingIntermediate(cache: true) : spotless
         // Then the diffusion filter on the lens, then halation and bloom, light spreading from the
         // highlights as it reached the film, over the whole photo so light from outside the crop
         // still spreads into it. A film that forms its own halation replaces the Effects card's

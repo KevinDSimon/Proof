@@ -113,6 +113,31 @@ struct RAWRendererTests {
         #expect(actual == expected)
     }
 
+    /// A change after the kept decode, such as Bloom, starts from it (#559), and one before it,
+    /// such as Exposure, makes it again; either way the pixels are a fresh renderer's.
+    @Test("Changing Bloom and Exposure and returning renders the same pixels as a fresh renderer", .enabled(if: sampleDNG != nil))
+    func keptDecodeMatchesFresh() async throws {
+        let url = try #require(sampleDNG)
+        let target = CGSize(width: 400, height: 400)
+        var recipe = EditRecipe.exposure(1)
+        recipe.bloom = GlowAdjustments(amount: 60)
+
+        let fresh = try RAWRenderer()
+        try await fresh.open(url)
+        let expected = try pixels(await fresh.render(fitting: target, recipe: recipe))
+
+        let reused = try RAWRenderer()
+        try await reused.open(url)
+        for (exposure, bloom) in [(1.0, 20.0), (0, 20), (0, 60)] {
+            var changed = recipe
+            changed.basic.exposure = exposure
+            changed.bloom.amount = bloom
+            _ = try await reused.render(fitting: target, recipe: changed)
+        }
+        let actual = try pixels(await reused.render(fitting: target, recipe: recipe))
+        #expect(actual == expected)
+    }
+
     /// iPad and iPhone free the cached decode when memory runs low (#236); the photo stays open
     /// and renders the same.
     @Test("After its caches are cleared, the open photo renders the same pixels", .enabled(if: sampleDNG != nil))
