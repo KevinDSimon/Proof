@@ -52,7 +52,7 @@ struct FilmStageTests {
     @Test("A partly covered pixel, as a scaled-down photo ends in, prints as a covered one at its coverage, with no bright edge (#517)")
     func partlyCovered() {
         // By the table alone, and by the split tables that grain and halation need.
-        for film in [Film(.kodakPortra400, grain: 0, halation: 0), Film(.kodakPortra400, grain: 0, halation: 100)] {
+        for film in [Film(.kodakPortra400, grain: 0, halation: 0, softness: 0), Film(.kodakPortra400, grain: 0, halation: 100)] {
             for color in [[Float(0.002), 0.002, 0.002], [0.18, 0.18, 0.18], [0.72, 0.4, 0.1]] {
                 let covered = Self.linear(FilmStage.apply(film, to: Self.image([color])))[0]
                 for coverage: Float in [0.8, 0.1, 0] {
@@ -81,7 +81,7 @@ struct FilmStageTests {
     func midGrayPrintsNeutral() throws {
         func encoded(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
         for stock in FilmStock.all {
-            let gray = try #require(Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0),
+            let gray = try #require(Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0, softness: 0),
                                                                 to: Self.image([[0.18, 0.18, 0.18]]))).first)
             let channels = [encoded(gray.x), encoded(gray.y), encoded(gray.z)]
             // spektrafilm lights the scene with each stock's own balance light, as a daylight or
@@ -99,8 +99,8 @@ struct FilmStageTests {
         let image = Self.image(Self.colors)
         for stock in FilmStock.Group.blackAndWhite.stocks {
             #expect(Film(stock).version == Film.blackAndWhiteVersion)
-            let single = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: image))
-            let split = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0.0001), to: image))
+            let single = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0, softness: 0), to: image))
+            let split = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0.0001, softness: 0), to: image))
             for (a, b) in zip(single, split) {
                 for pixel in [a, b] {
                     let channels = [encoded(pixel.x), encoded(pixel.y), encoded(pixel.z)]
@@ -111,7 +111,7 @@ struct FilmStageTests {
                 #expect(abs(encoded(a.y) - encoded(b.y)) * 255 < 3, "\(stock.rawValue): \(a) vs \(b)")
             }
             // The film still sees color: a saturated blue and an orange of similar brightness print as different grays.
-            let colors = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: Self.image([[0.05, 0.4, 0.9], [0.7, 0.2, 0.03]])))
+            let colors = Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0, softness: 0), to: Self.image([[0.05, 0.4, 0.9], [0.7, 0.2, 0.03]])))
             #expect(abs(colors[0].y - colors[1].y) > 0.005, "\(stock.rawValue): \(colors)")
         }
     }
@@ -122,7 +122,7 @@ struct FilmStageTests {
         // Stops from mid gray: −4, 0, +3, +6.
         func grays(_ stock: FilmStock) -> [Float] {
             let image = Self.image([-4, 0, 3, 6].map { [Float](repeating: 0.18 * exp2($0), count: 3) })
-            return Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: image)).map { encoded($0.y) * 255 }
+            return Self.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0, softness: 0), to: image)).map { encoded($0.y) * 255 }
         }
         let negative = grays(.kodakPortra400)
         try #require(!FilmStock.Group.slide.stocks.isEmpty)
@@ -144,8 +144,8 @@ struct FilmStageTests {
         #expect(film.version == "0.3.4")
         #expect(FilmTables.split(for: film) != nil)
         let image = Self.image(Self.colors)
-        let endura = Self.linear(FilmStage.apply(Film(.fujifilmXtra400, version: "0.3.4", grain: 0, halation: 0), to: image))
-        let crystalArchive = Self.linear(FilmStage.apply(Film(.fujifilmXtra400, grain: 0, halation: 0), to: image))
+        let endura = Self.linear(FilmStage.apply(Film(.fujifilmXtra400, version: "0.3.4", grain: 0, halation: 0, softness: 0), to: image))
+        let crystalArchive = Self.linear(FilmStage.apply(Film(.fujifilmXtra400, grain: 0, halation: 0, softness: 0), to: image))
         try #require(endura.count == Self.colors.count && crystalArchive.count == Self.colors.count)
         #expect(zip(endura, crystalArchive).contains { simd_reduce_max(simd_abs($0 - $1)) > 0.01 })
         // The saved edit renders through its own 0.3.4 table.
@@ -172,7 +172,7 @@ struct FilmStageTests {
         let table = try #require(FilmTables.table(for: Film(.kodakPortra400)))
         let cube = Self.cube(table)
         // Without its own grain and halation the film goes through the single table.
-        let rendered = Self.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: Self.image(Self.colors)))
+        let rendered = Self.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0, softness: 0), to: Self.image(Self.colors)))
         try #require(rendered.count == Self.colors.count)
         for (color, pixel) in zip(Self.colors, rendered) {
             let expected = Self.expected(color, table: cube)
@@ -184,7 +184,7 @@ struct FilmStageTests {
     func shoulder() throws {
         let stops: [Float] = [-3, -1.5, 0, 1.5, 3, 4.5]
         let grays = stops.map { s -> [Float] in let v = 0.18 * exp2(s); return [v, v, v] }
-        let printed = Self.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: Self.image(grays)))
+        let printed = Self.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0, softness: 0), to: Self.image(grays)))
             .map { ($0.x + $0.y + $0.z) / 3 }
         try #require(printed.count == stops.count)
         // Each stop brighter prints lighter, and 4.5 stops over still prints below white.

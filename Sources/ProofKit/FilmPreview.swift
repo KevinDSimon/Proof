@@ -1,11 +1,12 @@
 import Foundation
 
 extension Film {
-    /// The film after choosing `stock` in place of `current` (#388). The grain and halation
-    /// amounts and Character set for the last stock stay, and so do a color filter and the color stock to return
+    /// The film after choosing `stock` in place of `current` (#388). The grain, halation and
+    /// softness amounts and Character set for the last stock stay, and so do a color filter and the color stock to return
     /// to while the stock takes them (decisions 0074 and 0079).
     public static func choosing(_ stock: FilmStock, after current: Film?) -> Film {
-        var film = Film(stock, grain: current?.grain ?? 100, halation: current?.halation ?? 100)
+        var film = Film(stock, grain: current?.grain ?? 100, halation: current?.halation ?? 100,
+                        softness: current?.effectiveSoftness ?? 100)
         film.character = current?.character
         if film.takesFilters {
             film.filter = current?.filter
@@ -84,6 +85,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
     /// so choosing another one doesn't make the previews again.
     private var grain: Double?
     private var halation: Double?
+    private var softness: Double?
     private var filter: FilmFilter?
     /// The photo's LUT, which None's preview keeps and the stocks' leave out, as choosing a stock
     /// removes it (#456).
@@ -107,6 +109,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         metersStocks = recipe.metersOnChoosingFilm
         grain = recipe.film?.grain
         halation = recipe.film?.halation
+        softness = recipe.film?.effectiveSoftness
         filter = recipe.film?.filter
         look = recipe.look
         recipe.look = nil
@@ -131,7 +134,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         var recipe = recipe
         if stock == nil { recipe.look = look }
         recipe.film = stock.map { stock in
-            var film = Film(stock, grain: grain ?? 100, halation: halation ?? 100)
+            var film = Film(stock, grain: grain ?? 100, halation: halation ?? 100, softness: softness ?? 100)
             if film.takesFilters { film.filter = filter }
             return film
         }

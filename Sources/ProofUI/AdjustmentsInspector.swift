@@ -675,7 +675,7 @@ public struct AdjustmentsInspector: View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
         // The film's grain and halation amounts reset with the card that shows them (#443).
         let film = recipe.film
-        let filmAmountsChanged = film.map { ($0.grain ?? 100) != 100 || ($0.halation ?? 100) != 100 } ?? false
+        let filmAmountsChanged = film.map { ($0.grain ?? 100) != 100 || ($0.halation ?? 100) != 100 || $0.effectiveSoftness != 100 } ?? false
         return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects), canSwitch: library.showsSwitch(.effects),
                              canReset: !recipe.hasNoEffects || filmAmountsChanged,
                              reset: {
@@ -684,6 +684,7 @@ public struct AdjustmentsInspector: View {
                                      if $0.film != nil {
                                          $0.film?.grain = 100
                                          $0.film?.halation = 100
+                                         $0.film?.softness = 100
                                      }
                                  }
                              }) {
@@ -729,7 +730,7 @@ public struct AdjustmentsInspector: View {
             if filmForms(\.formsHalation, in: recipe) {
                 sectionHeading("Halation")
                 FilmAmountSlider(library: library, title: "Amount", keyPath: \.halation,
-                                 help: "How much light the film spreads around bright areas: the stock's own halation and scatter")
+                                 help: "How much of the stock's own red glow forms around bright areas")
             } else {
                 sectionHeading("Halation")
                 effectSlider("Amount", spoken: "Halation Amount", \.halation.amount, range: GlowAdjustments.amountRange,
@@ -739,6 +740,13 @@ public struct AdjustmentsInspector: View {
                                  help: "How far the glow spreads from the lights")
                         .disabled(recipe.halation.amount == 0)
                 }
+            }
+            // The film's scatter, which softens the whole frame apart from the halo (#564).
+            if filmForms(\.formsHalation, in: recipe) {
+                sectionHeading("Softness")
+                FilmAmountSlider(library: library, title: "Amount", keyPath: \.softness, spokenTitle: "Film Softness",
+                                 range: Film.softnessRange, shown: { $0.effectiveSoftness },
+                                 help: "How much the film's emulsion softens the photo")
             }
             diffusionSection(recipe.diffusion)
             // A diffusion filter replaces Bloom and covers it (decision 0073), so Bloom shows only

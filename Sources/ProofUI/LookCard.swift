@@ -231,15 +231,19 @@ struct FilmAmountSlider: View {
     let library: Library
     let title: String
     let keyPath: WritableKeyPath<Film, Double?>
+    var spokenTitle: String? = nil
+    var range = Film.amountRange
+    /// The value shown for the film, for an amount whose missing value isn't 100 (#564).
+    var shown: (Film) -> Double? = { _ in nil }
     let help: String
 
     var body: some View {
         AdjustmentSlider(
             title: title,
-            spokenTitle: "Film \(title)",
-            value: Binding(get: { library.selectedEdit?.recipe.film?[keyPath: keyPath] ?? 100 },
+            spokenTitle: spokenTitle ?? "Film \(title)",
+            value: Binding(get: { library.selectedEdit?.recipe.film.flatMap { shown($0) ?? $0[keyPath: keyPath] } ?? 100 },
                            set: { value in library.changeEdit { $0.film?[keyPath: keyPath] = value } }),
-            range: Film.amountRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
+            range: range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
             reset: { library.changeEdit { $0.film?[keyPath: keyPath] = 100 } },
             isAdjusting: { library.isAdjusting = $0 })
             .help(help)

@@ -49,10 +49,10 @@ struct FilmFilterTests {
         open.filter = nil
         #expect(Stage.linear(FilmStage.apply(film, to: image)) == Stage.linear(FilmStage.apply(open, to: image)))
 
-        let color = Film(.kodakPortra400, grain: 0, halation: 0, filter: .red)
+        let color = Film(.kodakPortra400, grain: 0, halation: 0, softness: 0, filter: .red)
         #expect(!color.takesFilters && color.renderedFilter == nil)
         #expect(Stage.linear(FilmStage.apply(color, to: image))
-                == Stage.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: image)))
+                == Stage.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0, softness: 0), to: image)))
     }
 
     // MARK: Render
@@ -77,7 +77,7 @@ struct FilmFilterTests {
         for stock in FilmStock.Group.blackAndWhite.stocks {
             // All through the split tables, which print within about 1 of 255 of the single table.
             func render(_ filter: FilmFilter?) -> [Float] {
-                Stage.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0.0001, filter: filter), to: image)).map { Self.encoded($0.y) }
+                Stage.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0.0001, softness: 0, filter: filter), to: image)).map { Self.encoded($0.y) }
             }
             let open = render(nil), redFilter = render(.red), greenFilter = render(.green)
             #expect(redFilter[0] < open[0] - 0.05, "\(stock.rawValue) sky: \(open[0]) → \(redFilter[0])")
@@ -97,9 +97,9 @@ struct FilmFilterTests {
         let image = Stage.image(Stage.colors)
         let grays = Stage.image([0.01, 0.045, 0.18, 0.72, 2].map { [$0, $0, $0] })
         for stock in FilmStock.Group.blackAndWhite.stocks {
-            let open = Stage.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0), to: grays))
+            let open = Stage.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0, softness: 0), to: grays))
             for filter in FilmFilter.all {
-                let film = Film(stock, grain: 0, halation: 0, filter: filter)
+                let film = Film(stock, grain: 0, halation: 0, softness: 0, filter: filter)
                 for pixel in Stage.linear(FilmStage.apply(film, to: image)) {
                     let channels = [Self.encoded(pixel.x), Self.encoded(pixel.y), Self.encoded(pixel.z)]
                     #expect((channels.max()! - channels.min()!) * 255 < 1, "\(stock.rawValue) \(filter.rawValue): \(channels)")

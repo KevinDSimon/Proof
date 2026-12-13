@@ -128,10 +128,11 @@ enum FilmHalation {
     /// The halation map's pixels, as a share of the first bounce's sigma.
     static let mapPixelsPerSigma: Float = 4
 
-    /// `amount` scales the halation's strength; up to 1 it also blends in the scatter, so at 0
-    /// the light stays where it fell.
-    static func apply(_ data: FilmData, amount: Float, to code: CIImage, micrometersPerPixel: Float) -> CIImage {
-        guard amount > 0, let kernels else { return code }
+    /// `amount` scales the halation's strength and `scatter`, 0 to 1, blends in the scatter, so
+    /// with both at 0 the light stays where it fell (#564).
+    static func apply(_ data: FilmData, amount: Float, scatter: Float, to code: CIImage,
+                      micrometersPerPixel: Float) -> CIImage {
+        guard amount > 0 || scatter > 0, let kernels else { return code }
         let extent = code.extent
         guard extent.width >= 1, extent.height >= 1, !extent.isInfinite else { return code }
         let h = data.halation
@@ -142,9 +143,10 @@ enum FilmHalation {
             // Narrower than a third of a pixel, a Gaussian moves almost nothing.
             sigma < 0.33 ? image : image.clampedToExtent().applyingGaussianBlur(sigma: Double(sigma)).cropped(to: image.extent)
         }
-        let core = blurred(exposure, sigma: mean(h.scatterCoreMicrometers) / micrometersPerPixel)
+        // Without scatter or halation, their blurs are left out: the kernel weighs them by 0.
+        let core = scatter > 0 ? blurred(exposure, sigma: mean(h.scatterCoreMicrometers) / micrometersPerPixel) : exposure
         let decay = mean(h.scatterTailMicrometers) / micrometersPerPixel
-        let tails = exponentialFit.map { blurred(exposure, sigma: $0.sigma * decay) }
+        let tails = exponentialFit.map { scatter > 0 ? blurred(exposure, sigma: $0.sigma * decay) : exposure }
 
         // The bounces, each sqrt(k) times wider than the first, on a copy small enough that the
         // first is `mapPixelsPerSigma` of its pixels wide.
@@ -160,7 +162,7 @@ enum FilmHalation {
         let total = weights.reduce(0, +)
         weights = weights.map { $0 / total }
         let spread = (1...3).map { k -> CIImage in
-            guard k <= bounces else { return CIImage.empty() }
+            guard k <= bounces, amount > 0 else { return CIImage.empty() }
             let image = blurred(map, sigma: sigma * Float(shrink) * Float(k).squareRoot())
             return image.clampedToExtent().transformed(by: toMap.inverted()).cropped(to: extent)
         }
@@ -172,7 +174,7 @@ enum FilmHalation {
                                      z: CGFloat(weights.count > 2 ? weights[2] : 0))
         return kernels.combine.apply(extent: extent, arguments: [
             exposure, core, tails[0], tails[1], tails[2], spread[0], spread[1], spread[2],
-            tailWeight, fit, bounceWeights, strength, min(amount, 1), wire,
+            tailWeight, fit, bounceWeights, strength, min(scatter, 1), wire,
         ]) ?? code
     }
 

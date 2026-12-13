@@ -12,7 +12,7 @@ struct FilmCharacterTests {
         let film = try #require(opened.film)
         #expect(film.character == nil)
         #expect(film.renderedCharacter == 100)
-        #expect(film.renderedAmounts == (0.6, 1.2))
+        #expect(film.renderedAmounts == (0.6, 1.2, 1))
         #expect(opened.processVersion == 8)
         let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any]
         #expect((saved?["film"] as? [String: Any])?.keys.contains("character") == false)
@@ -33,19 +33,19 @@ struct FilmCharacterTests {
     func scalesAmounts() {
         var film = Film(.kodakPortra400, grain: 150, halation: 80)
         film.character = 50
-        #expect(film.renderedAmounts == (0.75, 0.4))
+        #expect(film.renderedAmounts == (0.75, 0.4, 0.5))
         film.character = 0
-        #expect(film.renderedAmounts == (0, 0))
+        #expect(film.renderedAmounts == (0, 0, 0))
         // Outside 0–100, Character renders as the nearer end.
         film.character = 300
         #expect(film.renderedCharacter == 100)
-        #expect(film.renderedAmounts == (1.5, 0.8))
+        #expect(film.renderedAmounts == (1.5, 0.8, 1))
         film.character = -20
-        #expect(film.renderedAmounts == (0, 0))
+        #expect(film.renderedAmounts == (0, 0, 0))
         // A film saved before its own amounts has none to scale.
         var old = Film(.kodakPortra400, grain: nil, halation: nil)
         old.character = 50
-        #expect(old.renderedAmounts == (0, 0))
+        #expect(old.renderedAmounts == (0, 0, 0))
     }
 
     @Test("A film at half Character renders as one with half its grain and halation; at 0, as one with none")
@@ -54,12 +54,12 @@ struct FilmCharacterTests {
         var half = Film(.kodakPortra400, grain: 100, halation: 140)
         half.character = 50
         Self.expectSame(FilmStage.apply(half, to: image),
-                        FilmStage.apply(Film(.kodakPortra400, grain: 50, halation: 70), to: image))
+                        FilmStage.apply(Film(.kodakPortra400, grain: 50, halation: 70, softness: 50), to: image))
         // The film's color and tone stay at 0.
         var none = half
         none.character = 0
         Self.expectSame(FilmStage.apply(none, to: image),
-                        FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: image))
+                        FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0, softness: 0), to: image))
     }
 
     @Test("Choosing another stock and switching to Black & White and back keep Character")

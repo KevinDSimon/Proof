@@ -55,6 +55,9 @@ extension EditRecipe {
         if let film, let old = previous.film, film.stock == old.stock, film.character != old.character {
             parts.append("Film Character \(Self.format(film.renderedCharacter, digits: 0, signed: false))%")
         }
+        if let film, let old = previous.film, film.stock == old.stock, film.softness != old.softness {
+            parts.append("Film Softness \(Self.format(film.effectiveSoftness, digits: 0, signed: false))%")
+        }
 
         let sections: [(String, Bool)] = [
             ("Curve", curve != previous.curve),
