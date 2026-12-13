@@ -17,11 +17,17 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// 9 heals each spot to a thin band beyond its edge (#494); an edit saved at 8 keeps matching
     /// to everything around it. 10 reduces noise with Proof's own filter, sized on the photo, in
     /// place of the decoder's (decision 0087); an edit saved at 9 keeps the decoder's.
-    public static let currentProcessVersion = 10
+    /// 11, with a film, applies Highlights, Shadows and Dehaze before the film (decision 0092);
+    /// a film edit saved at 10 keeps them after it.
+    public static let currentProcessVersion = 11
 
     /// Whether Heal matches a spot to a thin band beyond its edge (`SpotRemoval.edgeBand`), from
     /// process version 9, rather than to everything around it out to a few radii.
     public static func healsFromEdge(_ processVersion: Int) -> Bool { processVersion >= 9 }
+
+    /// Whether Highlights, Shadows and Dehaze act on the light before the film rather than on
+    /// the print: with a film, from process version 11 (decision 0092).
+    public var lightsSceneBeforeFilm: Bool { film != nil && processVersion >= 11 }
 
     public var formatVersion: Int
     public var processVersion: Int

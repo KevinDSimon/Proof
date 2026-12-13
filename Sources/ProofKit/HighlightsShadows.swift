@@ -15,7 +15,10 @@ enum HighlightsShadows {
     /// Applies both sliders to `image`, which is in linear light. Values outside -100…100, which
     /// only a hand-edited sidecar can hold, are clamped. With both at 0 the image is returned as is.
     /// `baker`, given for export, renders the area map once before the full-size render.
-    static func apply(to image: CIImage, highlights: Double, shadows: Double, baker: MapBaker? = nil) -> CIImage {
+    /// `highlightStrength` multiplies Highlights' effect, for light that a film's shoulder will
+    /// compress afterward (`beforeFilm`).
+    static func apply(to image: CIImage, highlights: Double, shadows: Double, highlightStrength: Double = 1,
+                      baker: MapBaker? = nil) -> CIImage {
         let highlights = clamped(highlights), shadows = clamped(shadows)
         guard highlights != 0 || shadows != 0, let kernels else { return image }
         let extent = image.extent
@@ -51,9 +54,15 @@ enum HighlightsShadows {
             .cropped(to: extent)
 
         return kernels.adjust.apply(extent: extent, arguments: [
-            image, area, Float(highlights / 100), Float(shadows / 100),
+            image, area, Float(highlights / 100 * highlightStrength), Float(shadows / 100),
         ]) ?? image
     }
+
+    /// How much more Highlights does before the film. The film's shoulder flattens the bright
+    /// tones it darkens, so at the same strength −50 darkened a sky about half as much in print as
+    /// without a film. This keeps a value looking about the same with a film and without, on most
+    /// photos; highlights deep in the shoulder, such as sunlit clouds, still move less (#566).
+    static let beforeFilm: Double = 1.75
 
     static func clamped(_ value: Double) -> Double {
         min(max(value, range.lowerBound), range.upperBound)
