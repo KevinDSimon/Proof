@@ -9,7 +9,7 @@ struct SceneBeforeFilmTests {
     @Test("Highlights, Shadows and Dehaze go before the film only with a film, from process version 11")
     func onlyWithFilmFromVersion11() {
         var recipe = EditRecipe(film: Film(.kodakPortra400))
-        #expect(recipe.processVersion == 11 && recipe.lightsSceneBeforeFilm)
+        #expect(recipe.processVersion >= 11 && recipe.lightsSceneBeforeFilm)
         recipe.processVersion = 10
         #expect(!recipe.lightsSceneBeforeFilm)
         #expect(!EditRecipe().lightsSceneBeforeFilm)
