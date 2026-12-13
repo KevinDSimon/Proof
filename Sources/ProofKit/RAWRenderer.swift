@@ -362,7 +362,7 @@ public actor RAWRenderer {
 
     /// The color of the open photo at `point`, from 0 to 1 of the uncropped photo from the top
     /// left, as luminance and color range masks measure it: linear sRGB, after the global tone
-    /// and before any layer. Averaged over a patch `patch` of the long edge across, so one noisy
+    /// and before any layer, or with a film from process version 12, the light before the film. Averaged over a patch `patch` of the long edge across, so one noisy
     /// pixel doesn't decide it; `nil` off the photo.
     public func maskColor(at point: CGPoint, patch: Double = 0.003, recipe: EditRecipe) throws -> SIMD3<Double>? {
         guard (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
@@ -1187,9 +1187,17 @@ public actor RAWRenderer {
                                                        highlightStrength: HighlightsShadows.beforeFilm, baker: baker),
                            amount: recipe.basic.dehaze, baker: baker)
             : glowing
+        // With a film, from process version 12, each layer's Exposure and White Balance change
+        // the light too, as the global sliders do, and luminance and color ranges measure that
+        // light, which is all there is before the film (decision 0093). The rest of each layer
+        // changes the print. The ranges measure the light whether or not a layer is on, so a
+        // color picked with no layers (`maskColor`) matches.
+        let layersLight = recipe.layersLightSceneBeforeFilm
+        if stopsBeforeLayers, layersLight { return lit }
+        let exposed = layersLight ? MaskStage.apply(recipe.layers, to: lit, part: .light, baker: baker) : lit
         // Then the film, which sees the light as exposed, halation included, and prints it to
         // the paper's range (decision 0065), with its own halation and grain.
-        let printed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: lit)
+        let printed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: exposed)
         // Then Proof's own sharpening, where Negs' scanner sharpens, so the film's grain and
         // halation are sharpened too, sized on the photo so every render size matches. Only for
         // a photo the decoder could sharpen: a JPEG or HEIC was sharpened by its camera.
@@ -1211,7 +1219,9 @@ public actor RAWRenderer {
         if stopsBeforeLayers { return toned }
         // 3. Layers: each layer's adjustments, blended in by its mask, on the whole photo so a
         // mask stays on what it covers when the crop changes.
-        let masked = MaskStage.apply(recipe.layers, to: toned, baker: baker)
+        let reference = layersLight ? lit : toned
+        let masked = MaskStage.apply(recipe.layers, to: toned, measuring: reference, part: layersLight ? .print : .all,
+                                     baker: baker)
         // 4. Color: vibrance, then saturation, then selective color, then the black-and-white
         // mix, so the colors the others shape still set how light each turns out in gray.
         let saturated = ColorAdjustments.apply(to: masked, vibrance: recipe.basic.vibrance, saturation: recipe.basic.saturation)
@@ -1220,7 +1230,7 @@ public actor RAWRenderer {
         // 5. LUT, blended by strength.
         let looked = recipe.look.map { LUTStage.apply(lut, strength: $0.strength, to: colored) } ?? colored
         // The Masks tool's red overlay, over the finished colors so they don't tint it.
-        let shown = MaskStage.overlay(recipe.layers, index: recipe.maskOverlay, measuring: toned, on: looked)
+        let shown = MaskStage.overlay(recipe.layers, index: recipe.maskOverlay, measuring: reference, on: looked)
         // 6. Turn, flip, straighten and crop.
         let framed = recipe.crop.map { Self.applyGeometry($0, to: shown) } ?? shown
         // 7. Vignette, then grain, on the cropped frame so they follow the crop. A film that

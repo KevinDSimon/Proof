@@ -6,17 +6,25 @@ import os
 /// global tone and before color, on the whole uncropped photo in linear light, so a mask stays
 /// on what it covers when the crop changes, and the look and color sliders apply on top.
 enum MaskStage {
+    /// Which of a layer's adjustments a pass applies. With a film, from process version 12, a
+    /// layer's Exposure and White Balance change the light before the film (`light`) and the
+    /// rest change the print (`print`); otherwise one pass applies them all.
+    enum Part { case all, light, print }
+
     /// Applies the enabled layers to `image`, the whole photo, in order. Luminance and color
-    /// ranges measure `image` as it comes in, before any layer, so one layer doesn't move
-    /// another's range. `baker`, given for export, renders the layers' whole-photo maps once.
-    static func apply(_ layers: [Layer], to image: CIImage, baker: MapBaker? = nil) -> CIImage {
+    /// ranges measure `reference`, or `image` as it comes in, before any layer, so one layer
+    /// doesn't move another's range. `baker`, given for export, renders the layers' whole-photo
+    /// maps once.
+    static func apply(_ layers: [Layer], to image: CIImage, measuring reference: CIImage? = nil, part: Part = .all,
+                      baker: MapBaker? = nil) -> CIImage {
         let extent = image.extent
         guard !layers.isEmpty, extent.width >= 1, extent.height >= 1, !extent.isInfinite, let kernels else { return image }
         return layers.reduce(image) { current, layer in
-            guard layer.isEnabled, !layer.adjustments.isNeutral,
-                  let weights = weights(of: layer, measuring: image, extent: extent)
+            let adjustments = layer.adjustments.part(part)
+            guard layer.isEnabled, !adjustments.isNeutral,
+                  let weights = weights(of: layer, measuring: reference ?? image, extent: extent)
             else { return current }
-            let adjusted = layer.adjustments.apply(to: current, baker: baker)
+            let adjusted = adjustments.apply(to: current, baker: baker)
             return kernels.blend.apply(extent: extent, arguments: [
                 adjusted, current, weights.image, Float(weights.isInverted ? 1 : 0),
             ]) ?? current
@@ -312,6 +320,26 @@ extension LocalAdjustments {
     /// The adjustments applied to the whole of `image`, which is in linear light, through the
     /// same stages as the global sliders, in the same order. Values outside their ranges, which
     /// only a hand-edited sidecar can hold, are clamped.
+    /// The adjustments `part` applies, with the others at 0.
+    func part(_ part: MaskStage.Part) -> LocalAdjustments {
+        switch part {
+        case .all:
+            return self
+        case .light:
+            var light = LocalAdjustments()
+            light.temperature = temperature
+            light.tint = tint
+            light.exposure = exposure
+            return light
+        case .print:
+            var print = self
+            print.temperature = 0
+            print.tint = 0
+            print.exposure = 0
+            return print
+        }
+    }
+
     func apply(to image: CIImage, baker: MapBaker? = nil) -> CIImage {
         func value(_ v: Double) -> Double { MaskStage.clamped(v, to: Self.range) }
         let stops = MaskStage.clamped(exposure, to: Self.exposureRange)

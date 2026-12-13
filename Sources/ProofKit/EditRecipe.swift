@@ -18,8 +18,10 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// to everything around it. 10 reduces noise with Proof's own filter, sized on the photo, in
     /// place of the decoder's (decision 0087); an edit saved at 9 keeps the decoder's.
     /// 11, with a film, applies Highlights, Shadows and Dehaze before the film (decision 0092);
-    /// a film edit saved at 10 keeps them after it.
-    public static let currentProcessVersion = 11
+    /// a film edit saved at 10 keeps them after it. 12, with a film, applies each layer's Exposure
+    /// and White Balance before the film, by masks that measure the light (decision 0093); a film
+    /// edit saved at 11 keeps its layers on the print.
+    public static let currentProcessVersion = 12
 
     /// Whether Heal matches a spot to a thin band beyond its edge (`SpotRemoval.edgeBand`), from
     /// process version 9, rather than to everything around it out to a few radii.
@@ -28,6 +30,10 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// Whether Highlights, Shadows and Dehaze act on the light before the film rather than on
     /// the print: with a film, from process version 11 (decision 0092).
     public var lightsSceneBeforeFilm: Bool { film != nil && processVersion >= 11 }
+    /// Whether each layer's Exposure, Temperature and Tint act on the light before the film, and
+    /// luminance and color ranges measure that light rather than the print: with a film, from
+    /// process version 12 (decision 0093).
+    public var layersLightSceneBeforeFilm: Bool { film != nil && processVersion >= 12 }
 
     public var formatVersion: Int
     public var processVersion: Int
