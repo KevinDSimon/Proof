@@ -93,7 +93,7 @@ struct FilmEffectsTests {
                 let r = Float(hypot(Double(x - center), Double(y - center)))
                 return SIMD3(repeating: code(r <= h.lightRadius ? h.light : h.background))
             }
-            let output = FilmHalation.apply(data, amount: 1, to: input, micrometersPerPixel: h.pixelMicrometers)
+            let output = FilmHalation.apply(data, amount: 1, scatter: 1, to: input, micrometersPerPixel: h.pixelMicrometers)
             let row = Array(Self.pixels(output)[(center * h.size)..<((center + 1) * h.size)])
             var worst: Float = 0, worstHalo: Float = 0
             for x in 0..<h.size {
@@ -113,8 +113,8 @@ struct FilmEffectsTests {
     @Test("Through the split tables, with the film's own halation and grain all but off, the film prints as the single table does")
     func splitMatchesSingleTable() throws {
         let image = FilmStageTests.image(FilmStageTests.colors)
-        let single = FilmStageTests.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0), to: image))
-        let split = FilmStageTests.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0.0001), to: image))
+        let single = FilmStageTests.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0, softness: 0), to: image))
+        let split = FilmStageTests.linear(FilmStage.apply(Film(.kodakPortra400, grain: 0, halation: 0.0001, softness: 0), to: image))
         func encoded(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
         for (a, b) in zip(single, split) {
             for c in 0..<3 { #expect(abs(encoded(a[c]) - encoded(b[c])) * 255 < 3, "\(a) vs \(b)") }
@@ -125,7 +125,7 @@ struct FilmEffectsTests {
     func halationOff() throws {
         let data = try Self.data(.kodakGold200)
         let input = Self.image(width: 8, height: 8) { _, _ in SIMD3(repeating: 0.5) }
-        #expect(FilmHalation.apply(data, amount: 0, to: input, micrometersPerPixel: 10) === input)
+        #expect(FilmHalation.apply(data, amount: 0, scatter: 0, to: input, micrometersPerPixel: 10) === input)
     }
 
     /// Measured: 5% apart on average, 12% at most, the random draws' own spread on these patches.

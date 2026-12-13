@@ -229,7 +229,7 @@ struct EditRecipeTests {
         // An edit made with an older or newer spektrafilm keeps its version, so it renders with that table or none.
         let older = #"{"formatVersion": 3, "processVersion": 3, "film": {"stock": "kodak_portra_400", "version": "0.2.0"}}"#
         #expect(try JSONDecoder().decode(EditRecipe.self, from: Data(older.utf8)).film
-                == Film(.kodakPortra400, version: "0.2.0", grain: nil, halation: nil))
+                == Film(.kodakPortra400, version: "0.2.0", grain: nil, halation: nil, softness: nil))
         let newer = #"{"formatVersion": 3, "processVersion": 3, "film": {"stock": "kodak_aerochrome", "version": "0.3.4"}}"#
         let unknown = try JSONDecoder().decode(EditRecipe.self, from: Data(newer.utf8))
         #expect(unknown.film?.stock.rawValue == "kodak_aerochrome")

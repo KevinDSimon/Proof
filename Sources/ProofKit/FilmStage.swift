@@ -138,6 +138,9 @@ public struct Film: Codable, Hashable, Sendable {
     public static let amountRange = 0.0...200.0
     /// How much of the film's texture shows, in percent (#488).
     public static let characterRange = 0.0...100.0
+    /// How much of the stock's scatter the film forms, in percent (#564). The scatter blends
+    /// toward the stock's spread, so past 100 there is nothing more of it to blend.
+    public static let softnessRange = 0.0...100.0
 
     public var stock: FilmStock
     public var version: String
@@ -147,9 +150,13 @@ public struct Film: Codable, Hashable, Sendable {
     /// How much of the stock's own halation and scatter the film forms, in percent. `nil` in
     /// edits saved before process version 4, as `grain` is.
     public var halation: Double?
-    /// How much of its grain, halation and scatter the film forms, as a share of `grain` and
-    /// `halation`, in percent (#488). The film's color and tone don't change with it. `nil` for
-    /// 100, in edits saved before it and once reset, so those render and save as they did.
+    /// How much of the stock's own emulsion scatter the film forms, in percent (#564): the
+    /// softness of the whole frame, apart from the halo. `nil` in edits saved before it, whose
+    /// scatter follows `halation` up to 100%, as it did; a new film choice sets 100.
+    public var softness: Double?
+    /// How much of its grain, halation and scatter the film forms, as a share of `grain`,
+    /// `halation` and `softness`, in percent (#488). The film's color and tone don't change with
+    /// it. `nil` for 100, in edits saved before it and once reset, so those render and save as they did.
     public var character: Double?
     /// The color filter on the lens, for a black-and-white stock (decision 0074). `nil` for none, and
     /// in edits saved before filters, which render as they did. Kept but not rendered on a stock
@@ -162,12 +169,21 @@ public struct Film: Codable, Hashable, Sendable {
 
     /// `version` `nil` takes the stock's current version.
     public init(_ stock: FilmStock, version: String? = nil, grain: Double? = 100, halation: Double? = 100,
-                filter: FilmFilter? = nil) {
+                softness: Double? = 100, filter: FilmFilter? = nil) {
         self.stock = stock
         self.version = version ?? stock.currentVersion
         self.grain = grain
         self.halation = halation
+        self.softness = softness
         self.filter = filter
+    }
+
+    /// The softness the film shows before Character: `softness`, or for an edit saved without
+    /// it, `halation` up to 100, which its scatter followed. A new stock chosen in this one's
+    /// place takes it, so the frame stays as soft. A film saved before its own halation takes
+    /// 100, as its halation does on a new choice.
+    public var effectiveSoftness: Double {
+        softness ?? min(halation ?? 100, Self.softnessRange.upperBound)
     }
 
     /// `character` as it renders: 100 for `nil`, and values outside the range at the nearer end.
@@ -175,14 +191,18 @@ public struct Film: Codable, Hashable, Sendable {
         FilmStage.clamped(character ?? 100, to: Self.characterRange)
     }
 
-    /// The film's own grain and halation as they render, as shares of the stock's: each amount
-    /// scaled by Character, then held to `amountRange`. 0 for an amount the film doesn't have.
-    var renderedAmounts: (grain: Double, halation: Double) {
+    /// The film's own grain, halation and scatter as they render, as shares of the stock's: each
+    /// amount scaled by Character, then held to its range. 0 for an amount the film doesn't have.
+    /// Without `softness`, the scatter is the rendered halation up to 1, as it was before #564.
+    var renderedAmounts: (grain: Double, halation: Double, softness: Double) {
         let scale = renderedCharacter / 100
-        func rendered(_ amount: Double?) -> Double {
-            amount.map { FilmStage.clamped($0 * scale, to: Self.amountRange) / 100 } ?? 0
+        func rendered(_ amount: Double?, in range: ClosedRange<Double> = Self.amountRange) -> Double {
+            amount.map { FilmStage.clamped($0 * scale, to: range) / 100 } ?? 0
         }
-        return (rendered(grain), rendered(halation))
+        let halation = rendered(halation)
+        // A film saved at process version 3 forms no halation, and no scatter with it.
+        let softness = self.halation == nil ? 0 : softness.map { _ in rendered(softness, in: Self.softnessRange) } ?? min(halation, 1)
+        return (rendered(grain), halation, softness)
     }
 
     /// The table's file name in `Films`, without its extension.
@@ -295,17 +315,18 @@ enum FilmStage {
     /// renders through the split tables even without grain or halation (decision 0074).
     static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
-        let (grain, halation) = film.renderedAmounts
+        let (grain, halation, softness) = film.renderedAmounts
+        let spreads = halation > 0 || softness > 0
         // The split path reads the photo twice, for its color and, at the end, its coverage. Kept
         // between the two, it is worked out once; without that a slider drag took twice as long.
-        let source = grain > 0 || halation > 0 ? image.insertingIntermediate(cache: true) : image
-        if grain > 0 || halation > 0 || film.renderedFilter != nil, let split = FilmTables.split(for: film),
+        let source = grain > 0 || spreads ? image.insertingIntermediate(cache: true) : image
+        if grain > 0 || spreads || film.renderedFilter != nil, let split = FilmTables.split(for: film),
            let encoded = encode.apply(extent: source.extent, arguments: [source]) {
             let extent = image.extent
             let micrometersPerPixel = FilmData.frameMicrometers / Float(max(extent.width, extent.height))
             let exposed = cube(split.expose, encoded)
-            let spread = FilmHalation.apply(split.data, amount: Float(halation), to: exposed,
-                                            micrometersPerPixel: micrometersPerPixel)
+            let spread = FilmHalation.apply(split.data, amount: Float(halation), scatter: Float(softness),
+                                            to: exposed, micrometersPerPixel: micrometersPerPixel)
             let developed = cube(split.develop, spread)
             let grained = FilmGrain.apply(split.data, model: FilmGrain.Model(processVersion: processVersion),
                                           amount: Float(grain), to: developed,
