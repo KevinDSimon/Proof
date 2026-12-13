@@ -78,6 +78,10 @@ struct ReferenceRenderTests {
         // A film saved at process version 6, decoded with the decoder's tone curve as before #435:
         // the same pixels `film` had then.
         ("film-version-6", { var recipe = film(exposure: 0); recipe.processVersion = 6; return recipe }(), nil),
+        // Highlights, Shadows and Dehaze on Portra 400, before the film from process version 11
+        // (#566), and after it in an edit saved at 10, as they rendered then.
+        ("film-scene", filmScene, nil),
+        ("film-scene-version-10", { var recipe = filmScene; recipe.processVersion = 10; return recipe }(), nil),
     ] as [(name: String, recipe: EditRecipe, lut: PreparedLUT?)]).map { ($0.name, apple($0.recipe), $0.lut) } + [
         // The Leica M11's own profile: cooler, with bluer blues, and a frame a few pixels larger.
         ("profile-embedded", EditRecipe(profile: .embedded), nil),
@@ -164,6 +168,14 @@ struct ReferenceRenderTests {
         recipe.basic.exposure = exposure
         return recipe
     }
+
+    static let filmScene: EditRecipe = {
+        var recipe = film(exposure: 0)
+        recipe.basic.highlights = -60
+        recipe.basic.shadows = 40
+        recipe.basic.dehaze = 30
+        return recipe
+    }()
 
     static let look: EditRecipe = {
         var recipe = EditRecipe()

@@ -1177,9 +1177,19 @@ public actor RAWRenderer {
         let formsHalation = recipe.film?.formsHalation ?? false
         let glowing = Glow.apply(halation: formsHalation ? GlowAdjustments() : recipe.halation,
                                  bloom: recipe.rendersBloom ? recipe.bloom : GlowAdjustments(), to: diffused)
+        // With a film, from process version 11, Highlights, Shadows and Dehaze change the light
+        // before it reaches the film, so Shadows opens what the paper's toe would crush rather
+        // than lifting it once crushed (decision 0092). Without a film they come after, as before.
+        let lightsScene = recipe.lightsSceneBeforeFilm
+        let lit = lightsScene
+            ? Dehaze.apply(to: HighlightsShadows.apply(to: glowing, highlights: recipe.basic.highlights,
+                                                       shadows: recipe.basic.shadows,
+                                                       highlightStrength: HighlightsShadows.beforeFilm, baker: baker),
+                           amount: recipe.basic.dehaze, baker: baker)
+            : glowing
         // Then the film, which sees the light as exposed, halation included, and prints it to
         // the paper's range (decision 0065), with its own halation and grain.
-        let printed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: glowing)
+        let printed = FilmStage.apply(recipe.film, processVersion: recipe.processVersion, to: lit)
         // Then Proof's own sharpening, where Negs' scanner sharpens, so the film's grain and
         // halation are sharpened too, sized on the photo so every render size matches. Only for
         // a photo the decoder could sharpen: a JPEG or HEIC was sharpened by its camera.
@@ -1190,10 +1200,11 @@ public actor RAWRenderer {
             : printed
         // 2. Tone: highlights and shadows first, then texture and clarity, then dehaze, then
         // contrast, whites, blacks and the tone curve as one lookup.
-        let shaded = HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows,
-                                             baker: baker)
+        let shaded = lightsScene ? filmed
+            : HighlightsShadows.apply(to: filmed, highlights: recipe.basic.highlights, shadows: recipe.basic.shadows,
+                                      baker: baker)
         let detailed = TextureClarity.apply(to: shaded, texture: recipe.basic.texture, clarity: recipe.basic.clarity, baker: baker)
-        let dehazed = Dehaze.apply(to: detailed, amount: recipe.basic.dehaze, baker: baker)
+        let dehazed = lightsScene ? detailed : Dehaze.apply(to: detailed, amount: recipe.basic.dehaze, baker: baker)
         let toned = ToneLookup(contrast: recipe.basic.contrast, whites: recipe.basic.whites, blacks: recipe.basic.blacks,
                                curve: recipe.curve)
             .apply(to: dehazed)
