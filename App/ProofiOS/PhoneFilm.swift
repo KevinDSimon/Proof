@@ -94,6 +94,8 @@ struct PhoneFilmPage: View {
             .padding(.bottom, GroupedStyle.sheetMargin)
             .disabled(library.selectedEdit == nil)
         }
+        // The sliders fade under the bar, as the other tools' fade under the grabber.
+        .softTopScrollEdge()
         .onChange(of: library.offersCharacterAdjustment) { _, offers in
             if !offers { back() }
         }
@@ -119,6 +121,13 @@ struct PhoneLooksNavigation<Films: View>: UIViewControllerRepresentable {
         navigation.delegate = context.coordinator
         navigation.setNavigationBarHidden(true, animated: false)
         navigation.navigationBar.prefersLargeTitles = false
+        // No bar background or line: the panel's gray runs under it, and the page's soft scroll
+        // edge fades the sliders, as under the other tools' grabber.
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        navigation.navigationBar.standardAppearance = appearance
+        navigation.navigationBar.scrollEdgeAppearance = appearance
+        navigation.navigationBar.compactAppearance = appearance
         // The grabber floats over the panel's top edge, so the bar starts under it.
         navigation.additionalSafeAreaInsets.top = PhoneToolPanel.grabberHeight
         navigation.view.backgroundColor = .clear
