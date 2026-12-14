@@ -50,6 +50,8 @@ negs_films=(cinestill_800t ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_
 bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
 # Slide films, viewed themselves rather than printed (#394): Fujifilm Velvia 50 from Negs,
 # adapted from Fotufilm, and spektrafilm's Provia 100F, Ektachrome 100 and Kodachrome 64.
+# Negatives with a scan table (#575, decision 0094), which new choices of them take.
+scanned_films=(kodak_portra_400 kodak_trix400_d76_8min)
 slide_films=(fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 # A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
 # edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
@@ -111,6 +113,9 @@ for film in $films; do
       --input acescct --output srgb --topology 1lut --resolution 65 --out "$bake"
     "$work/venv/bin/python" -I scripts/film-table.py "$bake"/*/lut_*.cube "$out/$film@$grain_commit.filmtable"
     "$work/venv-bw/bin/python" -I scripts/film-bake-bw.py "$film" "$print" "$grain_commit" "$out" "$work/split"
+    if (( ${scanned_films[(Ie)$film]} )); then
+      "$work/venv/bin/python" -I scripts/film-scan.py "$film" "$grain_commit" "$work/negs/data/profiles/$film.json" "$out"
+    fi
     echo "Baked $film on $print"
     continue
   fi
@@ -132,6 +137,11 @@ for film in $films; do
   # and grain, for the film's own halation and grain (decision 0066).
   "$work/venv/bin/python" -I scripts/film-bake.py "$film" "$print" "$tables" "$out" "$work/split"
   "$work/venv/bin/python" -I scripts/film-grain.py "$film" "$out/$film@$tables.film.json" "$root/$work/spektrafilm-grain/src"
+  # The scan in place of the print, from the tables just baked (decision 0094).
+  if (( ${scanned_films[(Ie)$film]} )); then
+    "$work/venv/bin/python" -I scripts/film-scan.py "$film" "$tables" \
+      "$work/spektrafilm/src/spektrafilm/data/profiles/$film.json" "$out"
+  fi
   echo "Baked $film on $print"
 done
 cp "$work/spektrafilm/SPEKTRAFILM_LICENSE.txt" "$out/SPEKTRAFILM_LICENSE.txt"
@@ -190,6 +200,14 @@ fujifilm_velvia_50 is from Negs at the same commit (data/profiles/fujifilm_velvi
 adapted by Noah Haasis from the Fotufilm film profiles by MUAStudio Inc. (CC BY-SA 4.0,
 FOTUFILM_LICENSE.txt), converted by scripts/film-negs-profile.py as CineStill 800T's is,
 with no print filters, and with its grain from Negs' data/presets/grain.toml.
+
+<film>@<version>.scan.filmtable, for kodak_portra_400 and kodak_trix400_d76_8min, takes
+the print table's place for a scanned negative. It is not spektrafilm's output: the Proof
+project's scripts/film-scan.py computes it from the stock's expose and develop tables and
+the dye and base spectra in its profile, reading the negative through three status M
+bands, removing the film base and inverting each channel so a mid gray is neutral, with
+a highlight shoulder of its own, then giving each density the hue and relative chroma
+that the stock's print table gives it (docs/decisions/0094-scanned-negatives.md).
 
 The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
 ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm

@@ -12,7 +12,7 @@ extension Film {
             film.filter = current?.filter
             film.colorStock = current?.colorStock
         }
-        return film
+        return film.scanningWhereItCan()
     }
 }
 
@@ -136,7 +136,7 @@ public struct FilmPreviewTarget: Equatable, Sendable {
         recipe.film = stock.map { stock in
             var film = Film(stock, grain: grain ?? 100, halation: halation ?? 100, softness: softness ?? 100)
             if film.takesFilters { film.filter = filter }
-            return film
+            return film.scanningWhereItCan()
         }
         if stock != nil { recipe.processVersion = filmProcessVersion }
         if stock != nil, metersStocks, let metered { recipe.basic.setMetered(metered, by: .default) }

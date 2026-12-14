@@ -60,7 +60,7 @@ extension EditRecipe {
                               halation: current.halation, softness: current.effectiveSoftness, filter: current.filter)
                 bw.colorStock = current.stock
                 bw.character = current.character
-                film = bw
+                film = bw.scanningWhereItCan()
             } else {
                 blackAndWhite.isOn = true
             }
@@ -71,7 +71,7 @@ extension EditRecipe {
         if let colorStock = current.colorStock {
             // The filter stays on the color stock, unrendered, so it carries over next time.
             film = Film(colorStock, grain: current.grain, halation: current.halation,
-                        softness: current.effectiveSoftness, filter: current.filter)
+                        softness: current.effectiveSoftness, filter: current.filter).scanningWhereItCan()
             film?.character = current.character
         } else {
             chooseFilm(nil)

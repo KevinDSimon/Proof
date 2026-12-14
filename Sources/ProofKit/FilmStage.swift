@@ -166,6 +166,11 @@ public struct Film: Codable, Hashable, Sendable {
     /// (decision 0079), so Color returns to it. `nil` for none, and in edits saved before it: Color
     /// then removes the film. Never rendered.
     public var colorStock: FilmStock?
+    /// Whether the developed negative is scanned rather than printed on the stock's paper (#575,
+    /// decision 0094). `nil` prints, as every film saved before it did, so those render as they
+    /// did. A new choice scans where this Proof has the stock's scan table (`scanningWhereItCan`).
+    /// A scanned film without one prints.
+    public var scanned: Bool?
 
     /// `version` `nil` takes the stock's current version.
     public init(_ stock: FilmStock, version: String? = nil, grain: Double? = 100, halation: Double? = 100,
@@ -208,6 +213,18 @@ public struct Film: Codable, Hashable, Sendable {
     /// The table's file name in `Films`, without its extension.
     var tableName: String { "\(stock.rawValue)@\(version)" }
 
+    /// Whether the film renders scanned: it is `scanned` and this Proof has the stock's scan table.
+    public var rendersScanned: Bool { scanned == true && FilmTables.scan(for: self) != nil }
+
+    /// The film as a new choice takes it: scanned where this Proof has the stock's scan table,
+    /// printed on its paper otherwise (decision 0094).
+    public func scanningWhereItCan() -> Film {
+        var film = self
+        film.scanned = true
+        film.scanned = film.rendersScanned ? true : nil
+        return film
+    }
+
     /// Whether the film forms its own grain, in place of the Effects card's. True when it has a
     /// grain amount, even 0, and this Proof has the stock's split tables.
     public var formsGrain: Bool { grain != nil && FilmTables.split(for: self) != nil }
@@ -244,11 +261,23 @@ enum FilmTables {
     }
 
     /// The film's split tables and data, or `nil` for a stock or version without them. With a
-    /// filter this Proof has the table for, the expose table is the filter's.
+    /// filter this Proof has the table for, the expose table is the filter's; scanned, the
+    /// print table is the scan's (decision 0094).
     static func split(for film: Film) -> FilmSplit? {
         guard let open = openSplit(for: film) else { return nil }
-        guard let filter = film.filter, let expose = filteredExpose(for: film, filter: filter) else { return open }
-        return FilmSplit(expose: expose, develop: open.develop, print: open.print, data: open.data)
+        let expose = film.filter.flatMap { filteredExpose(for: film, filter: $0) } ?? open.expose
+        let print = film.scanned == true ? scan(for: film) ?? open.print : open.print
+        return FilmSplit(expose: expose, develop: open.develop, print: print, data: open.data)
+    }
+
+    /// The stock's scan table for its version, from the film's density to sRGB (decision 0094),
+    /// or `nil` without one.
+    static func scan(for film: Film) -> PreparedLUT? {
+        let name = "\(film.tableName).scan"
+        if let table = cache.withLock({ $0[name] }) { return table }
+        guard let table = load(name) else { return nil }
+        cache.withLock { $0[name] = table }
+        return table
     }
 
     /// The expose table behind `filter` for the film's stock and version, or `nil` without one.
@@ -312,7 +341,8 @@ enum FilmStage {
     /// Edits saved at process version 4 keep spektrafilm 0.3.4's grain, the same for every stock;
     /// from 5 on, the grain is the stock's own, blurred alike in every channel at 5 and by each
     /// channel's own amount from 6. A color filter has only an expose table, so a film with one
-    /// renders through the split tables even without grain or halation (decision 0074).
+    /// renders through the split tables even without grain or halation (decision 0074), and so
+    /// does a scanned film, whose scan takes the print table's place (decision 0094).
     static func apply(_ film: Film?, processVersion: Int = EditRecipe.currentProcessVersion, to image: CIImage) -> CIImage {
         guard let film, let encode = encodeKernel, let decode = decodeKernel else { return image }
         let (grain, halation, softness) = film.renderedAmounts
@@ -320,7 +350,7 @@ enum FilmStage {
         // The split path reads the photo twice, for its color and, at the end, its coverage. Kept
         // between the two, it is worked out once; without that a slider drag took twice as long.
         let source = grain > 0 || spreads ? image.insertingIntermediate(cache: true) : image
-        if grain > 0 || spreads || film.renderedFilter != nil, let split = FilmTables.split(for: film),
+        if grain > 0 || spreads || film.renderedFilter != nil || film.rendersScanned, let split = FilmTables.split(for: film),
            let encoded = encode.apply(extent: source.extent, arguments: [source]) {
             let extent = image.extent
             let micrometersPerPixel = FilmData.frameMicrometers / Float(max(extent.width, extent.height))
