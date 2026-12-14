@@ -177,8 +177,7 @@ public final class PhotoCanvasCoordinator {
             let bounds = CGSize(width: drawable.texture.width, height: drawable.texture.height)
             let shown = photo ?? preview
             let frame = viewport.isFit || shown == nil ? nil : viewport.frame(photo: shown!.photoSize, view: bounds)
-            // A detail rendered before the crop changed would land in the wrong place.
-            let detail = renderedDetail?.recipe.crop == rendered?.recipe.crop ? detail : nil
+            let detail = shownDetail
             zoom.shown = photo.map { ($0, frame == nil ? nil : detail) }
             try renderer.draw(shown, detail: frame == nil ? nil : detail, frame: frame, into: drawable.texture,
                               commandBuffer: commandBuffer, background: background, angle: angle)
@@ -187,6 +186,14 @@ public final class PhotoCanvasCoordinator {
         } catch {
             onError(error)
         }
+    }
+
+    /// The sharp region to draw over the photo. A detail rendered before the crop changed would
+    /// land in the wrong place, and one kept from a larger zoom, once the zoom no longer needs
+    /// one, would cover every edit made since, since only a needed detail renders again (#577).
+    var shownDetail: RenderedPhoto? {
+        guard latestDetail != nil, renderedDetail?.recipe.crop == rendered?.recipe.crop else { return nil }
+        return detail
     }
 
     private var latest: RenderRequest? {
