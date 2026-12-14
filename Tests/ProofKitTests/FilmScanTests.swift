@@ -6,7 +6,8 @@ import Testing
 /// Scanned negatives (#575, decision 0094): the developed negative is scanned with Proof's own
 /// inversion instead of printed on the stock's paper.
 struct FilmScanTests {
-    static let scannedStocks: [FilmStock] = [.kodakPortra400, .kodakTriX400]
+    /// Every negative: slides are viewed themselves, with no paper to replace.
+    static let scannedStocks = FilmStock.all.filter { $0.group != .slide }
 
     static func scanned(_ stock: FilmStock) -> Film {
         var film = Film(stock, grain: 0, halation: 0, softness: 0)
@@ -28,22 +29,35 @@ struct FilmScanTests {
             let film = Self.scanned(stock)
             #expect(film.rendersScanned)
             let gray = Self.display(FilmStageTests.linear(FilmStage.apply(film, to: image))[0])
-            // 119 of 255, as scripts/film-scan.py puts it; the GPU's table lookup moves it by about 1.
-            #expect(Self.spread(gray) <= 3, "\(stock): \(gray)")
+            // 119 of 255, as scripts/film-scan.py puts it; the GPU's table lookup moves it by about 1,
+            // and by up to 3 on X-TRA 400, Ultramax 400, Vision3 50D and CineStill 800T, where a channel's
+            // curve is steep between the scan table's points at mid gray.
+            let lookup: Set<FilmStock> = [.fujifilmXtra400, .kodakUltramax400, .kodakVision3_50D, .cinestill800T]
+            #expect(Self.spread(gray) <= (lookup.contains(stock) ? 5 : 3), "\(stock): \(gray)")
             #expect(abs(gray.y - 119) <= 3, "\(stock): \(gray)")
         }
     }
 
-    @Test("Grays stay neutral from deep shadow to three stops over mid gray, and brighten all the way")
+    @Test("Grays stay as neutral as on the stock's print, from deep shadow to three stops over mid gray, and brighten as it does")
     func grayRamp() {
         let stops = stride(from: -5.0, through: 3.0, by: 1.0).map { Float(0.18 * exp2($0)) }
         let image = FilmStageTests.image(stops.map { [$0, $0, $0] })
         for stock in Self.scannedStocks {
             let grays = FilmStageTests.linear(FilmStage.apply(Self.scanned(stock), to: image)).map(Self.display)
-            // A scan takes its color from the stock's print, so a gray carries the print's own slight
-            // cast, up to 6 of 255 on Portra 400 at a stop over mid gray; the GPU's lookup adds about 1.
-            for gray in grays { #expect(Self.spread(gray) <= 8, "\(stock): \(gray)") }
-            #expect(zip(grays, grays.dropFirst()).allSatisfy { $1.y > $0.y }, "\(stock)")
+            let printed = FilmStageTests.linear(FilmStage.apply(Film(stock, grain: 0, halation: 0, softness: 0), to: image))
+                .map(Self.display)
+            // A scan takes its color from the stock's print, so a gray carries the print's own cast at the
+            // same exposure: up to 6 of 255 on Portra 400 a stop over mid gray, and up to 15 in the Vision3
+            // stocks' warm highlights and cyan shadows, where their print is as far from neutral. The
+            // GPU's lookup adds a few more.
+            for (gray, print) in zip(grays, printed) {
+                #expect(Self.spread(gray) <= max(8, Self.spread(print) + 4), "\(stock): \(gray), printed \(print)")
+            }
+            // Delta 3200's toe is flat from five to four stops under mid gray, on paper as in the scan, so a step
+            // brightens wherever the print does.
+            for i in grays.indices.dropFirst() where printed[i].y - printed[i - 1].y >= 1 {
+                #expect(grays[i].y > grays[i - 1].y, "\(stock) at step \(i)")
+            }
         }
     }
 
@@ -72,11 +86,10 @@ struct FilmScanTests {
         #expect(scanned[4].y > printed[4].y + 0.03)
     }
 
-    @Test("A new choice scans where Proof has the stock's scan table, and prints otherwise")
+    @Test("A new choice of every negative scans, and a slide film has no scan to choose")
     func newChoices() throws {
-        #expect(Film.choosing(.kodakPortra400, after: nil).scanned == true)
-        #expect(Film.choosing(.kodakTriX400, after: nil).scanned == true)
-        #expect(Film.choosing(.kodakGold200, after: nil).scanned == nil)
+        for stock in Self.scannedStocks { #expect(Film.choosing(stock, after: nil).scanned == true, "\(stock)") }
+        #expect(Film.choosing(.fujifilmVelvia50, after: nil).scanned == nil)
         #expect(FilmPreviewTarget(url: URL(filePath: "/a.dng"), recipe: EditRecipe()).recipe(for: .kodakPortra400).film?.scanned == true)
         var recipe = EditRecipe()
         recipe.film = Film.choosing(.kodakPortra400, after: nil)

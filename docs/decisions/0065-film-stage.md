@@ -50,5 +50,5 @@ Proof is moving toward film-first editing, where the person picks a film stock a
 - A film renders the same on every device, since the stage and its tables are in ProofKit.
 - Grain, halation and the effects that spread across neighbouring pixels aren't in a table. At preview size they add about ΔE 1 on average in the spike; they come from the stock in #387.
 - The stage adds a color kernel, a cube lookup and a second kernel per render. The tables take about 4.4 MB of memory each once read, and only stocks in use are read.
-- Each stock adds 1.6 MB to the app for each spektrafilm version it is baked at, and 3.5 MB more for its split tables (decision 0066), about 5 MB in all. The thirteen stocks and X-TRA 400's earlier tables take about 70 MB; the four slide films add 20 MB.
+- Each stock adds 1.6 MB to the app for each spektrafilm version it is baked at, and 3.5 MB more for its split tables (decision 0066), about 5 MB in all. The thirteen stocks and X-TRA 400's earlier tables take about 70 MB; the four slide films add 20 MB. Each negative's scan table adds 1.6 MB more (decision 0094), about 27 MB for the seventeen.
 - The licences of the data are in `Sources/ProofKit/Films`: `SPEKTRAFILM_LICENSE.txt` and `FOTUFILM_LICENSE.txt`, with `CHANGELOG.txt` describing what was changed, and the About window credits both.

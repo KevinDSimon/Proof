@@ -1,7 +1,7 @@
 # 0094. Scanned negatives replace the paper print
 
 Date: 2026-12-14
-Status: Accepted for Portra 400 and Tri-X 400; the other negatives follow (#575)
+Status: Accepted (#575)
 
 ## Context
 Every color, cine and black-and-white negative has printed on its profile's paper (decision 0065): Portra Endura, Crystal Archive, 2383 or Multigrade. For someone who shoots digitally and prints the exported file, the paper's contrast, dense blacks and color are a print before the real one. A lab scan keeps what the film itself adds, its color, grain, halation, softness and highlight roll-off, and leaves contrast to the tone sliders. Slides are already scanned with no paper (#394).
@@ -10,7 +10,7 @@ spektrafilm's `scan_film` setting, which the slide bake uses, reads a film's den
 
 ## Decision
 - **New choices scan; saved edits print.** `film.scanned` is `true` for a scanned negative. Choosing a stock, switching Color and Black & White, and the Film previews set it where Proof has the stock's scan table, and leave it out otherwise. A film saved without it prints on its paper, as it did, so saved edits render unchanged and keep their process version; the paper tables stay in the app for them. There is no Scanned or Printed control (owner, #575), following decision 0077 for controls no longer offered. A scanned film without a scan table, as a newer Proof's edit could be, prints.
-- **One table per stock.** The scan takes the print table's place after the expose and develop tables, which stay as they are, so a stock adds one 1.6 MB table. A scanned film always renders through the split tables, so no second single table is baked. Grain, halation and softness apply between the tables as before.
+- **One table per stock.** The scan takes the print table's place after the expose and develop tables, which stay as they are, so a stock adds one 1.6 MB table, about 27 MB for the seventeen negatives. A scanned film always renders through the split tables, so no second single table is baked. Grain, halation and softness apply between the tables as before.
 - **The inversion** (`scripts/film-scan.py`), computed from the stock's expose and develop tables and the dye and base spectra in its profile:
   1. The negative is read as a lab scanner reads it: its spectral transmittance through three narrow bands at the status M peaks (645, 535 and 445 nm), the densities a negative's data-sheet curves are measured in and scanners are built around. A black-and-white negative's silver is neutral, so each channel is its one density. The color filters (decision 0074) change only the exposure, so they apply as before.
   2. Each channel's density above mid gray, divided by that channel's contrast, gives back the scene's exposure. Each channel's contrast is measured from mid gray to 3 stops over it, so a gray lands neutral at both points. Measured at mid gray alone, highlights came out about 5 b* warm.
@@ -40,10 +40,41 @@ The issue asked for lab scans of a ColorChecker shot on each stock. None could b
 - **How the two scanners differ, by lab accounts.** None of these give measurements. The Frontier holds highlights more aggressively, with more contrast and heavier tone mapping. The Noritsu is flatter, closer to a raw file, and a little more neutral (Find Lab, https://thefindlab.com/2016/02/01/frontier-and-noritsu-contrast-comparison/; Optik Oldschool, https://www.optik-oldschool.com/blogs/blog/why-we-prefer-frontier-scans-for-opticolour200; Carmencita, https://carmencitafilmlab.com/?p=35292; Lazarus, https://www.lazaruslab.com.au/frontier-vs-noritsu). Since both scanners set density per frame, Proof's scan is neutral and fixed, as a Noritsu scan with its settings held. The shoulder holds highlights less far than a Frontier's.
 - **Open-source inversions.** RawTherapee's Film Negative tool (rtengine/filmnegativeproc.cc) raises each channel to its own power, anchored so a reference gray comes out neutral, and clips at white. That is the same per-channel method as step 2. darktable's negadoctor adds a shared highlight compression, paper gloss, as step 4 does.
 
+### Every other negative
+The second half of #575 baked the same inversion, with no per-stock setting, for the other fifteen negatives: Portra 160 and 800, Ektar 100, Gold 200, Ultramax 400, C200, X-TRA 400 (at `0.3.4-2`), Pro 400H, Vision3 50D, 250D and 500T, CineStill 800T, HP5 Plus, Delta 3200 and Acros 100 II. CineStill's Negs profile carries the same `wavelengths`, `channel_density` and `base_density` as the converted profile `scripts/film-negs-profile.py` writes, so the scan reads either; the bake reads the converted one.
+
+| Stock | Mid gray (scan) | Gray patches, largest a* or b*, print and scan | Black patch L*, print and scan | ΔE00 mean, print and scan |
+|---|---|---|---|---|
+| Portra 160 | 117, 120, 119 | 2.3, 2.3 | 10.6, 19.0 | 6.9, 6.2 |
+| Portra 800 | 118, 119, 119 | 1.3, 1.3 | 10.6, 18.8 | 5.8, 5.0 |
+| Ektar 100 | 118, 119, 119 | 2.4, 2.3 | 9.2, 15.5 | 7.4, 6.8 |
+| Gold 200 | 118, 119, 119 | 1.9, 1.9 | 9.8, 17.9 | 6.0, 5.2 |
+| Ultramax 400 | 118, 119, 119 | 1.6, 1.5 | 10.6, 19.0 | 5.5, 4.7 |
+| C200 | 118, 119, 120 | 3.9, 4.0 | 6.4, 18.1 | 6.1, 5.7 |
+| X-TRA 400 | 118, 119, 120 | 3.2, 3.0 | 5.6, 16.9 | 6.7, 6.3 |
+| Pro 400H | 117, 119, 119 | 4.5, 4.3 | 7.2, 17.9 | 6.1, 5.2 |
+| Vision3 50D | 117, 120, 119 | 6.4, 6.8 | 5.8, 19.7 | 6.8, 5.5 |
+| Vision3 250D | 117, 119, 120 | 6.5, 7.0 | 5.7, 18.8 | 7.4, 5.7 |
+| Vision3 500T | 118, 119, 120 | 6.9, 7.3 | 5.8, 19.1 | 8.1, 6.6 |
+| CineStill 800T | 117, 119, 121 | 4.4, 4.5 | 11.7, 18.2 | 7.5, 6.6 |
+| HP5 Plus | 119, 119, 119 | 0, 0 | 9.8, 15.5 | 21.2, 20.5 |
+| Delta 3200 | 119, 119, 119 | 0, 0 | 11.6, 6.7 | 21.4, 21.5 |
+| Acros 100 II | 119, 119, 119 | 0, 0 | 11.8, 20.9 | 18.1, 17.8 |
+
+Mid gray is from `scripts/film-scan.py`; the rest is from `scripts/film-scan-compare.py`. A black-and-white stock's ΔE00 is large because the chart is in color. In every color stock each gray patch keeps the print's cast, within 0.5 in a* and b*, except the black patch, which scans up to 1.2 closer to neutral; and the scan is a little closer to the digital chart than the print. L1001014 through each stock, printed beside scanned, shows the same as Portra 400: the rocks open up, whites reach full white, and the stock keeps its print's palette.
+
+Where the stocks differ, it is their print's doing, not the scan's:
+- **Vision3 50D, 250D and 500T** keep 2383's warm highlights and cyan-green shadows: a gray 3 stops over mid gray scans at about 244, 240, 227, as cream as the print's 216, 213, 203. The tungsten 500T scans with the print's daylight balance, so a daylight photo doesn't turn blue.
+- **CineStill 800T** keeps its print's slight green in the highlights, a* about −4.5 on the white patch, as on Portra Endura.
+- **C200, X-TRA 400 and Pro 400H** keep Crystal Archive's green-cyan shadows, a* about −3 on the black patch.
+- **Delta 3200**'s toe is flat from 5 to 4 stops under mid gray, on paper as in the scan, so its deepest shadows scan nearly black (4 of 255) where the other black-and-white stocks hold some detail. Its black patch is darker scanned than printed only because Multigrade's black is 28 of 255.
+
+On the GPU, the scan table's 65-point lookup moves mid gray by up to 3 of 255 more on X-TRA 400, Ultramax 400, Vision3 50D and CineStill 800T, where a channel's curve is steep between the table's points. `FilmScanTests` checks every scanned stock: mid gray within 3 of neutral (5 on those four), and each gray step within the print's own cast at that step plus 4, or 8 where the print is nearly neutral.
+
 What remains: a ColorChecker shot on Portra 400 and Tri-X 400 next to a raw capture of the same chart, scanned at a lab, would check the color patches. Until then, color is checked against the digital chart and spektrafilm's spectral model only.
 
 ## Consequences
-- A scanned Portra 400 or Tri-X 400 looks lighter and holds more shadow detail than the print. Its whites reach full white where the paper stopped near 0.93, and contrast is left to the tone sliders. Its colors are the print's, so switching from print to scan changes the tone, not the stock's palette.
-- The other color, cine and black-and-white negatives still print on new choices until their scan tables are baked and checked (#575). The bake needs nothing per stock beyond adding it to the scanned list: the inversion and the color come from the tables and profile each stock already has.
+- A scanned negative looks lighter and holds more shadow detail than the print. Its whites reach full white where the paper stopped near 0.93, and contrast is left to the tone sliders. Its colors are the print's, so switching from print to scan changes the tone, not the stock's palette.
+- Every color, cine and black-and-white negative scans on a new choice. A stock added later needs nothing beyond adding it to the scanned list in `scripts/bake-film-tables.sh`: the inversion and the color come from the tables and profile each stock already has.
 - `scripts/bake-film-tables.sh` bakes a stock's scan table after its split tables, for the stocks it lists as scanned.
 - The scan tables are computed by Proof from spektrafilm's tables and profiles. `CHANGELOG.txt` beside them says so, as their licence asks.

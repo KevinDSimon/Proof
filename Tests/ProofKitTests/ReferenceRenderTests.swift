@@ -80,6 +80,13 @@ struct ReferenceRenderTests {
         ("film-scanned", { var recipe = film(exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
         ("film-scanned-overexposed", { var recipe = film(exposure: 3); recipe.film?.scanned = true; return recipe }(), nil),
         ("film-trix-400-scanned", { var recipe = film(.kodakTriX400, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        // The rest of the negatives scan the same way: the tungsten cine stocks keep their print's
+        // daylight balance rather than turning blue, X-TRA 400 scans at 0.3.4-2, and HP5 Plus is
+        // scanned from Negs' profile.
+        ("film-vision3-500t-scanned", { var recipe = film(.kodakVision3_500T, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-cinestill-800t-scanned", { var recipe = film(.cinestill800T, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-xtra-400-scanned", { var recipe = film(.fujifilmXtra400, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-hp5-plus-scanned", { var recipe = film(.ilfordHP5Plus, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
         // A film saved at process version 6, decoded with the decoder's tone curve as before #435:
         // the same pixels `film` had then.
         ("film-version-6", { var recipe = film(exposure: 0); recipe.processVersion = 6; return recipe }(), nil),
