@@ -125,13 +125,36 @@ private struct PhoneToolContent: View {
     /// The color range Selective Color shows.
     @Binding var range: ColorRange
     let openEyedropper: () -> Void
+    /// Whether Looks shows the chosen film's page (#576).
+    @State private var showsFilmPage = false
 
     var body: some View {
+        ZStack {
+            // Looks pushes the chosen film's page over the films, in the panel, so nothing modal
+            // goes over the photo (#576). Not a NavigationStack: the editor is already on the app's
+            // stack, and SwiftUI stops the app when a second stack is nested inside it.
+            if tool == .looks && showsFilmPage {
+                PhoneFilmPage(library: library, back: { withAnimation(.snappy) { showsFilmPage = false } })
+                    .transition(.move(edge: .trailing))
+            } else {
+                scroll
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .clipped()
+        .background(Color.toolPanel)
+        // iOS draws buttons and menus in the accent color, the highlight, which is for small marks
+        // of state only (decision 0041).
+        .tint(.white)
+    }
+
+    private var scroll: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 Group {
                     if tool == .looks {
-                        PhoneLookControls(library: library, renderer: renderer)
+                        PhoneLookControls(library: library, renderer: renderer,
+                                          openFilm: { withAnimation(.snappy) { showsFilmPage = true } })
                     } else {
                         VStack(alignment: .leading, spacing: GroupedStyle.sheetGroupSpacing) {
                             ForEach(tool.sections) { sectionContent($0) }
@@ -158,10 +181,6 @@ private struct PhoneToolContent: View {
                 proxy.scrollTo(stock, anchor: .center)
             }
         }
-        .background(Color.toolPanel)
-        // iOS draws buttons and menus in the accent color, the highlight, which is for small marks
-        // of state only (decision 0041).
-        .tint(.white)
     }
 
     /// A part's groups in the grouped style (#470): a small heading over its controls and

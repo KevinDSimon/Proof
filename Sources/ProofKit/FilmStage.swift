@@ -210,6 +210,15 @@ public struct Film: Codable, Hashable, Sendable {
         return (rendered(grain), halation, softness)
     }
 
+    /// The share of the stock's scatter that Softness 100% forms in an edit saved at
+    /// `processVersion`. To 12 it was the whole scatter, which left a new choice far softer than
+    /// the stock: Portra 400's own response (Kodak E-4050) is about 100% at 10 and 20 cycles/mm
+    /// and 70% at 40, where the whole scatter's is 76%, 51% and 36%. From 13 a 30% share gives
+    /// 93%, 85% and 81% (#576).
+    static func scatterShare(processVersion: Int) -> Double {
+        processVersion >= 13 ? 0.3 : 1
+    }
+
     /// The table's file name in `Films`, without its extension.
     var tableName: String { "\(stock.rawValue)@\(version)" }
 
@@ -355,7 +364,8 @@ enum FilmStage {
             let extent = image.extent
             let micrometersPerPixel = FilmData.frameMicrometers / Float(max(extent.width, extent.height))
             let exposed = cube(split.expose, encoded)
-            let spread = FilmHalation.apply(split.data, amount: Float(halation), scatter: Float(softness),
+            let scatter = softness * Film.scatterShare(processVersion: processVersion)
+            let spread = FilmHalation.apply(split.data, amount: Float(halation), scatter: Float(scatter),
                                             to: exposed, micrometersPerPixel: micrometersPerPixel)
             let developed = cube(split.develop, spread)
             let grained = FilmGrain.apply(split.data, model: FilmGrain.Model(processVersion: processVersion),

@@ -20,8 +20,9 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     /// 11, with a film, applies Highlights, Shadows and Dehaze before the film (decision 0092);
     /// a film edit saved at 10 keeps them after it. 12, with a film, applies each layer's Exposure
     /// and White Balance before the film, by masks that measure the light (decision 0093); a film
-    /// edit saved at 11 keeps its layers on the print.
-    public static let currentProcessVersion = 12
+    /// edit saved at 11 keeps its layers on the print. 13 forms less of the film's scatter at each
+    /// Softness, a 30% share of what 12 formed (#576); a film edit saved at 12 keeps the full scatter.
+    public static let currentProcessVersion = 13
 
     /// Whether Heal matches a spot to a thin band beyond its edge (`SpotRemoval.edgeBand`), from
     /// process version 9, rather than to everything around it out to a few radii.

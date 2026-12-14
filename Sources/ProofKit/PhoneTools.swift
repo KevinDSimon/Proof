@@ -48,8 +48,8 @@ public enum PhoneTool: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Every slider the tool's sheet can show, in order. Looks has none: it shows the film simulations or the LUT library, as the
-    /// Mac's Looks card does, and Exposure, Temperature and the film's grain each stay in one place
-    /// under Light, Color or Finish (#454). Crop has no sheet: its sliders are the Transform ones Perspective
+    /// Mac's Looks card does, and Exposure and Temperature each stay in one place under Light or
+    /// Color (#454). The film's Character, Grain, Halation and Softness are on its own page in Looks (#576). Crop has no sheet: its sliders are the Transform ones Perspective
     /// shows below the photo in place of Straighten.
     public var adjustments: [PhoneAdjustment] {
         switch self {
@@ -100,7 +100,7 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
         case .detail: [.texture, .clarity, .dehaze, .sharpness, .noiseReduction, .noiseReductionDetail, .colorNoiseReduction]
         case .effects:
             [.grain, .grainSize, .grainRoughness, .halation, .halationSize, .bloom, .bloomSize,
-             .vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather, .filmGrain, .filmHalation, .filmSoftness]
+             .vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather]
         }
     }
 
@@ -149,16 +149,13 @@ public enum PhoneToolSection: String, CaseIterable, Identifiable, Sendable {
              // sliders stay on the Mac; the vignette is in Effects.
              PhoneSheetGroup("Lens Corrections", controls: [.lensSwitches])]
         case .effects:
-            // A film that forms its own grain or halation replaces the Effects ones with its amount.
-            // A diffusion filter replaces Bloom, as on the Mac (decision 0073).
-            [filmForms(\.formsGrain, in: recipe)
-                 ? PhoneSheetGroup("Grain", sliders: [.filmGrain])
-                 : PhoneSheetGroup("Grain", sliders: [.grain, .grainSize] + (recipe.offersGrainRoughness ? [.grainRoughness] : [])),
-             filmForms(\.formsHalation, in: recipe)
-                 ? PhoneSheetGroup("Halation", sliders: [.filmHalation])
-                 : PhoneSheetGroup("Halation", sliders: [.halation] + (recipe.offersHalationSize ? [.halationSize] : []))]
-                // The film's scatter, apart from its halo (#564).
-                + (filmForms(\.formsHalation, in: recipe) ? [PhoneSheetGroup("Softness", sliders: [.filmSoftness])] : [])
+            // A film that forms its own grain or halation replaces the Effects ones, and its amounts
+            // are on the film's page in Looks (#576). A diffusion filter replaces Bloom, as on the
+            // Mac (decision 0073).
+            (filmForms(\.formsGrain, in: recipe) ? []
+                 : [PhoneSheetGroup("Grain", sliders: [.grain, .grainSize] + (recipe.offersGrainRoughness ? [.grainRoughness] : []))])
+                + (filmForms(\.formsHalation, in: recipe) ? []
+                    : [PhoneSheetGroup("Halation", sliders: [.halation] + (recipe.offersHalationSize ? [.halationSize] : []))])
                 + [PhoneSheetGroup("Diffusion", controls: [.diffusion])]
                 + (recipe.offersBloom ? [PhoneSheetGroup("Bloom", sliders: [.bloom, .bloomSize])] : [])
                 + [PhoneSheetGroup("Vignette", sliders: [.vignette]
@@ -238,9 +235,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
     case texture, clarity, dehaze
     case sharpness, noiseReduction, noiseReductionDetail, colorNoiseReduction
     case grain, grainSize, grainRoughness, halation, halationSize, bloom, bloomSize
-    /// The film's own grain and halation, in percent of the stock's, shown in place of Grain and
-    /// Halation while a film forms them, and its scatter, shown with them (#564).
-    case filmGrain, filmHalation, filmSoftness
     case vignette, vignetteMidpoint, vignetteRoundness, vignetteFeather
     /// Transform's sliders, set by hand. Upright and its guides stay on the Mac.
     case transformVertical, transformHorizontal, transformRotate, transformAspect, transformScale
@@ -273,7 +267,7 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .clarity: "Clarity"
         case .dehaze: "Dehaze"
         // Titles within their group's heading, as on the Mac: "Amount" under Grain.
-        case .sharpness, .grain, .halation, .bloom, .vignette, .filmGrain, .filmHalation, .filmSoftness: "Amount"
+        case .sharpness, .grain, .halation, .bloom, .vignette: "Amount"
         case .noiseReduction: "Luminance"
         case .noiseReductionDetail: "Detail"
         case .colorNoiseReduction: "Color"
@@ -301,9 +295,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .sharpness: "Sharpening Amount"
         case .grain: "Grain Amount"
         case .halation: "Halation Amount"
-        case .filmGrain: "Film Grain"
-        case .filmHalation: "Film Halation"
-        case .filmSoftness: "Film Softness"
         case .bloom: "Bloom Amount"
         case .vignette: "Vignette Amount"
         case .noiseReduction: "Luminance Noise Reduction"
@@ -346,7 +337,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
              .vignette, .vignetteMidpoint, .vignetteRoundness, .vignetteFeather: .effects
         case .transformVertical, .transformHorizontal, .transformRotate, .transformAspect, .transformScale,
              .transformXOffset, .transformYOffset: .transform
-        case .filmGrain, .filmHalation, .filmSoftness: .film
         default: .basic
         }
     }
@@ -367,8 +357,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .grainSize: GrainAdjustments.sizeRange
         case .grainRoughness: GrainAdjustments.roughnessRange
         case .halation, .bloom: GlowAdjustments.amountRange
-        case .filmGrain, .filmHalation: Film.amountRange
-        case .filmSoftness: Film.softnessRange
         case .halationSize, .bloomSize: GlowAdjustments.sizeRange
         case .vignette: VignetteAdjustments.amountRange
         case .vignetteMidpoint: VignetteAdjustments.midpointRange
@@ -431,9 +419,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .grainRoughness: recipe.grain.roughness
         case .halation: recipe.halation.amount
         case .halationSize: recipe.halation.size
-        case .filmGrain: recipe.film.map { $0.grain ?? 100 }
-        case .filmHalation: recipe.film.map { $0.halation ?? 100 }
-        case .filmSoftness: recipe.film.map(\.effectiveSoftness)
         case .bloom: recipe.bloom.amount
         case .bloomSize: recipe.bloom.size
         case .vignette: recipe.vignette.amount
@@ -480,9 +465,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .grainRoughness: recipe.grain.roughness = value
         case .halation: recipe.halation.amount = value
         case .halationSize: recipe.halation.size = value
-        case .filmGrain: recipe.film?.grain = value
-        case .filmHalation: recipe.film?.halation = value
-        case .filmSoftness: recipe.film?.softness = value
         case .bloom: recipe.bloom.amount = value
         case .bloomSize: recipe.bloom.size = value
         case .vignette: recipe.vignette.amount = value
@@ -509,9 +491,6 @@ public enum PhoneAdjustment: Hashable, CaseIterable, Identifiable, Sendable {
         case .noiseReduction: recipe.detail.noiseReduction = nil
         case .noiseReductionDetail: recipe.detail.noiseReductionDetail = nil
         case .colorNoiseReduction: recipe.detail.colorNoiseReduction = nil
-        case .filmGrain: if recipe.film?.grain != nil { recipe.film?.grain = 100 }
-        case .filmHalation: if recipe.film?.halation != nil { recipe.film?.halation = 100 }
-        case .filmSoftness: if recipe.film?.halation != nil { recipe.film?.softness = 100 }
         default:
             if let value = value(in: EditRecipe(), asShot: nil, camera: nil) { set(value, in: &recipe) }
         }

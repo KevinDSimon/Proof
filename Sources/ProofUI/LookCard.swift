@@ -4,11 +4,10 @@ import SwiftUI
 /// The Looks card, first in the Mac and iPad inspector (#443): the film simulations, shown
 /// directly. LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
 /// Strength and Remove above the films, until it is removed or a film is chosen. The controls that
-/// only mean something with the look chosen stay here: a saved LUT's Strength. Exposure and its
-/// metering are in Basic, a black-and-white stock's color filter in Basic's Color section (decision
-/// 0079), and the film's own grain and halation in Effects, where they are with or without a film.
-///
-/// With a film, Character comes first, under the header (#488).
+/// only mean something with the look chosen stay here: a saved LUT's Strength, and the film's
+/// Character with its own Grain, Halation and Softness under the films (#576). Exposure and its
+/// metering are in Basic, and a black-and-white stock's color filter in Basic's Color section
+/// (decision 0079).
 ///
 /// The switch shows once the photo has a film or a LUT, and compares the photo with and without it.
 /// Reset removes the film and the LUT, and with the film its Character.
@@ -30,13 +29,13 @@ struct LookCard: View {
                               $0.look = nil
                           }
                       }) {
-            if recipe?.offersFilmCharacter == true {
-                FilmCharacterSlider(library: library)
-            }
             if recipe?.offersLook == true {
                 SavedLUTControls(library: library)
             }
             FilmPicker(library: library, renderer: renderer)
+            if recipe?.offersFilmCharacter == true {
+                FilmCharacterControls(library: library)
+            }
         }
         .disabled(library.selectedEdit == nil)
     }
@@ -225,13 +224,12 @@ public struct CameraMatchNote: View {
     }
 }
 
-/// How much of the stock's own grain or halation the film forms, 100% to start (decision 0066).
-/// In the Effects card in place of its own sliders, while the film forms it (#443).
+/// How much of the stock's own grain, halation or softness the film forms, 100% to start
+/// (decision 0066), under Character (#576).
 struct FilmAmountSlider: View {
     let library: Library
     let title: String
     let keyPath: WritableKeyPath<Film, Double?>
-    var spokenTitle: String? = nil
     var range = Film.amountRange
     /// The value shown for the film, for an amount whose missing value isn't 100 (#564).
     var shown: (Film) -> Double? = { _ in nil }
@@ -240,9 +238,13 @@ struct FilmAmountSlider: View {
     var body: some View {
         AdjustmentSlider(
             title: title,
-            spokenTitle: spokenTitle ?? "Film \(title)",
+            spokenTitle: "Film \(title)",
             value: Binding(get: { library.selectedEdit?.recipe.film.flatMap { shown($0) ?? $0[keyPath: keyPath] } ?? 100 },
-                           set: { value in library.changeEdit { $0.film?[keyPath: keyPath] = value } }),
+                           set: { value in
+                               // As Character: the iPhone has no switch, so a switched-off film comes back on.
+                               if !library.isOn(.film) { library.setOn(.film, true) }
+                               library.changeEdit { $0.film?[keyPath: keyPath] = value }
+                           }),
             range: range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
             reset: { library.changeEdit { $0.film?[keyPath: keyPath] = 100 } },
             isAdjusting: { library.isAdjusting = $0 })
@@ -250,11 +252,12 @@ struct FilmAmountSlider: View {
     }
 }
 
-/// How much of its grain, halation and scatter the film forms, 100% to start (#488): one control
-/// for the film's texture, scaling the Effects card's film amounts together and keeping their
-/// balance. At 0 the photo keeps the film's color and tone. In the Looks card on the Mac and iPad,
-/// and opened from the chosen film in Looks on iPhone (#509).
-public struct FilmCharacterSlider: View {
+/// The film's Character and, under it, the film's own Grain, Halation and Softness (#576): each
+/// renders at its own amount times Character, so Character can be turned down and one effect
+/// brought back up. 0 turns an effect off. Under the films in the Looks card on the Mac and iPad,
+/// and on the chosen film's page in Looks on iPhone. Shown while the film forms its own grain or
+/// halation (`EditRecipe.offersFilmCharacter`); an amount the film doesn't form is left out.
+public struct FilmCharacterControls: View {
     let library: Library
 
     public init(library: Library) {
@@ -262,6 +265,32 @@ public struct FilmCharacterSlider: View {
     }
 
     public var body: some View {
+        let film = library.selectedEdit?.recipe.film
+        // No stack of its own, so it takes the card's or the page's spacing between sliders.
+        Group {
+            FilmCharacterSlider(library: library)
+            if film?.formsGrain == true {
+                FilmAmountSlider(library: library, title: "Grain", keyPath: \.grain,
+                                 help: "How much of the stock's own grain the film forms, before Character")
+            }
+            if film?.formsHalation == true {
+                FilmAmountSlider(library: library, title: "Halation", keyPath: \.halation,
+                                 help: "How much of the stock's own red glow forms around bright areas, before Character")
+                FilmAmountSlider(library: library, title: "Softness", keyPath: \.softness,
+                                 range: Film.softnessRange, shown: { $0.effectiveSoftness },
+                                 help: "How much the film's emulsion softens the photo, before Character")
+            }
+        }
+    }
+}
+
+/// How much of its grain, halation and scatter the film forms, 100% to start (#488): one control
+/// for the film's texture, scaling the film's Grain, Halation and Softness under it together and
+/// keeping their balance. At 0 the photo keeps the film's color and tone.
+struct FilmCharacterSlider: View {
+    let library: Library
+
+    var body: some View {
         AdjustmentSlider(
             title: "Character",
             spokenTitle: "Film Character",

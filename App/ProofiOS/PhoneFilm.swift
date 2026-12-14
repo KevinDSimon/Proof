@@ -6,11 +6,13 @@ import SwiftUI
 /// the stocks as previews of the photo. A black-and-white stock's color filters are in the Color
 /// sheet (decision 0079). LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
 /// Remove and Strength above the stocks. A chosen film with a Character shows an adjust
-/// mark, and a second tap opens its slider in a popover (#509). Exposure is under
-/// Light, Temperature under Color and the film's grain under Finish, each in one place.
+/// mark, and a second tap pushes the film's page, with Character, Grain, Halation and Softness
+/// (#576). Exposure is under Light and Temperature under Color, each in one place.
 struct PhoneLookControls: View {
     let library: Library
     let renderer: RAWRenderer?
+    /// Pushes the chosen film's page.
+    let openFilm: () -> Void
 
     var body: some View {
         let recipe = library.selectedEdit?.recipe
@@ -19,7 +21,7 @@ struct PhoneLookControls: View {
             if recipe?.offersLook == true {
                 SavedLUTControls(library: library)
             }
-            PhoneFilmStrip(library: library, renderer: renderer)
+            PhoneFilmStrip(library: library, renderer: renderer, openFilm: openFilm)
         }
     }
 }
@@ -29,8 +31,7 @@ struct PhoneLookControls: View {
 private struct PhoneFilmStrip: View {
     let library: Library
     let renderer: RAWRenderer?
-    /// Whether the chosen film's Character popover is open.
-    @State private var showsCharacter = false
+    let openFilm: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: GroupedStyle.sheetGroupSpacing) {
@@ -53,22 +54,11 @@ private struct PhoneFilmStrip: View {
         return SectionTile(title: stock?.name ?? "None", image: library.filmPreviews.images[stock],
                            isSelected: stock == chosen, adjustName: isAdjustable ? "Film Character" : nil) {
             if isAdjustable {
-                showsCharacter = true
+                openFilm()
             } else {
                 choose(stock)
             }
         }
-            // Below the film where there is room, so the photo above stays clear to judge by.
-            .popover(isPresented: Binding(get: { showsCharacter && isAdjustable },
-                                          set: { showsCharacter = $0 }),
-                     arrowEdge: .top) {
-                FilmCharacterSlider(library: library)
-                    .padding(20)
-                    .frame(width: 300)
-                    .tint(.white)
-                    // A popover on iPhone too, rather than the sheet it would become.
-                    .presentationCompactAdaptation(.popover)
-            }
     }
 
     private var chosen: FilmStock? { library.selectedEdit?.recipe.film?.stock }
@@ -83,6 +73,59 @@ private struct PhoneFilmStrip: View {
         guard let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL,
               let recipe = library.selectedEdit?.recipe else { return nil }
         return FilmPreviewTarget(url: url, recipe: recipe, isDownloading: library.downloadingPhotos.contains(photo))
+    }
+}
+
+/// The chosen film's page in the Looks panel (#576), pushed by a second tap on its tile and
+/// titled with the stock's name, with a back button to the films: Character, then the film's own
+/// Grain, Halation and Softness, as under the films in the Mac's Looks card. It goes back to the
+/// films once the photo has no film to adjust, as after Undo.
+struct PhoneFilmPage: View {
+    let library: Library
+    let back: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) {
+                FilmCharacterControls(library: library)
+            }
+            .padding(.horizontal, GroupedStyle.sheetMargin)
+            .padding(.top, 8)
+            .padding(.bottom, GroupedStyle.sheetMargin)
+            .disabled(library.selectedEdit == nil)
+        }
+        // The grabber's height, then the page's bar; the sliders fade under both.
+        .safeAreaBar(edge: .top) { bar }
+        .softTopScrollEdge()
+        .onChange(of: library.offersCharacterAdjustment) { _, offers in
+            if !offers { back() }
+        }
+    }
+
+    /// The back button and the stock's name, as a navigation bar has them.
+    private var bar: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: PhoneToolPanel.grabberHeight)
+            ZStack {
+                Text(library.selectedEdit?.recipe.film?.stock.name ?? "Film")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .padding(.horizontal, 64)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Button(action: back) {
+                        Image(systemName: "chevron.backward")
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Films")
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
+        }
     }
 }
 

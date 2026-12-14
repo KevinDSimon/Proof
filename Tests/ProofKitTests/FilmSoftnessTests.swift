@@ -116,17 +116,33 @@ struct FilmSoftnessTests {
         #expect(EditRecipe().pasting(CopiedSettings(from: source, items: [.film])).film?.softness == 45)
     }
 
-    @Test("The iPhone Effects sheet shows Softness after the film's Halation, and its Reset sets it back to 100")
-    func phoneSlider() {
-        var recipe = EditRecipe()
-        #expect(!PhoneToolSection.effects.sliders(in: recipe, range: .red).contains(.filmSoftness))
-        recipe.film = Film(.kodakPortra400)
-        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(3) == [.filmGrain, .filmHalation, .filmSoftness])
-        PhoneAdjustment.filmSoftness.set(40, in: &recipe)
-        #expect(recipe.film?.softness == 40)
-        #expect(PhoneAdjustment.filmSoftness.group == .film)
-        PhoneAdjustment.filmSoftness.reset(in: &recipe)
-        #expect(recipe.film?.softness == 100)
+    @Test("Softness 100 forms 30% of the scatter from process version 13; a film saved at 12 keeps the whole scatter")
+    func lowerSoftnessMigration() throws {
+        #expect(EditRecipe.currentProcessVersion == 13)
+        #expect(Film.scatterShare(processVersion: 12) == 1)
+        #expect(Film.scatterShare(processVersion: 13) == 0.3)
+        let old = #"{"formatVersion": 3, "processVersion": 12, "film": {"stock": "kodak_gold_200", "version": "0.3.4", "grain": 0, "halation": 0, "softness": 100}}"#
+        var opened = try JSONDecoder().decode(EditRecipe.self, from: Data(old.utf8))
+        #expect(opened.processVersion == 12)
+        // Another stock keeps the version, so the frame stays as soft.
+        opened.chooseFilm(.kodakPortra400)
+        #expect(opened.processVersion == 12)
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any]
+        #expect(saved?["processVersion"] as? Int == 12)
+        // A new choice takes 13.
+        var fresh = EditRecipe()
+        fresh.processVersion = 10
+        fresh.chooseFilm(.kodakGold200)
+        #expect(fresh.processVersion == 13)
+
+        // Stripes 10 pixels wide on a row 4,000 pixels long, so the scatter's blur reaches them.
+        let image = FilmStageTests.image((0..<4000).map { ($0 / 10).isMultiple(of: 2) ? [0.02, 0.02, 0.02] : [1, 1, 1] })
+        let film = Film(.kodakGold200, grain: 0, halation: 0, softness: 100)
+        // At 12, Softness 100 renders as before; at 13 it renders as 30 did at 12.
+        Self.expectSame(FilmStage.apply(film, processVersion: 13, to: image),
+                        FilmStage.apply(Film(.kodakGold200, grain: 0, halation: 0, softness: 30), processVersion: 12, to: image))
+        #expect(FilmStageTests.linear(FilmStage.apply(film, processVersion: 12, to: image))
+                != FilmStageTests.linear(FilmStage.apply(film, processVersion: 13, to: image)))
     }
 
     @Test("History names a Softness change with its value")

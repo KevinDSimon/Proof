@@ -417,18 +417,19 @@ struct PhoneToolTests {
         #expect(asShot.basic.temperature == nil && asShot.basic.tint == nil)
     }
 
-    @Test("While a film forms its own grain and halation, the Effects sheet shows its amounts in their place")
-    func filmAmountsReplaceEffects() {
+    @Test("While a film forms its own grain and halation, Finish leaves out Grain and Halation, whose film amounts are on the film's page in Looks")
+    func filmAmountsLeaveFinish() {
         var recipe = EditRecipe()
         #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(2)
                 == [.grain, .halation])
         recipe.film = Film(.kodakPortra400)
-        #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).prefix(2) == [.filmGrain, .filmHalation])
-        PhoneAdjustment.filmGrain.set(150, in: &recipe)
+        let sliders = PhoneToolSection.effects.sliders(in: recipe, range: .red)
+        #expect(!sliders.contains(.grain) && !sliders.contains(.halation))
+        #expect(!PhoneToolSection.effects.groups(in: recipe, range: .red).contains { $0.title == "Grain" || $0.title == "Halation" || $0.title == "Softness" })
+        // Finish's Reset leaves the film's amounts alone.
+        recipe.film?.grain = 150
+        PhoneTool.finish.reset(in: &recipe)
         #expect(recipe.film?.grain == 150)
-        #expect(PhoneAdjustment.filmGrain.group == .film)
-        PhoneAdjustment.filmGrain.reset(in: &recipe)
-        #expect(recipe.film?.grain == 100)
         // Switched off, or saved before the film had its own, the Effects sliders come back.
         recipe.switchedOff = [.film]
         #expect(PhoneToolSection.effects.sliders(in: recipe, range: .red).first == .grain)
