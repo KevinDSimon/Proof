@@ -129,19 +129,18 @@ private struct PhoneToolContent: View {
     @State private var showsFilmPage = false
 
     var body: some View {
-        ZStack {
-            // Looks pushes the chosen film's page over the films, in the panel, so nothing modal
-            // goes over the photo (#576). Not a NavigationStack: the editor is already on the app's
-            // stack, and SwiftUI stops the app when a second stack is nested inside it.
-            if tool == .looks && showsFilmPage {
-                PhoneFilmPage(library: library, back: { withAnimation(.snappy) { showsFilmPage = false } })
-                    .transition(.move(edge: .trailing))
+        Group {
+            if tool == .looks {
+                // A second tap on the chosen film pushes its page, with the system's bar and back
+                // button, in the panel, so nothing modal goes over the photo (#576).
+                PhoneLooksNavigation(library: library, films: scroll, showsFilmPage: $showsFilmPage)
             } else {
                 scroll
-                    .transition(.move(edge: .leading))
+                    // Keeps the grabber's height clear at the top of the scroll view; the controls
+                    // fade under it.
+                    .safeAreaBar(edge: .top) { Color.clear.frame(height: PhoneToolPanel.grabberHeight) }
             }
         }
-        .clipped()
         .background(Color.toolPanel)
         // iOS draws buttons and menus in the accent color, the highlight, which is for small marks
         // of state only (decision 0041).
@@ -153,8 +152,7 @@ private struct PhoneToolContent: View {
             ScrollView {
                 Group {
                     if tool == .looks {
-                        PhoneLookControls(library: library, renderer: renderer,
-                                          openFilm: { withAnimation(.snappy) { showsFilmPage = true } })
+                        PhoneLookControls(library: library, renderer: renderer, openFilm: { showsFilmPage = true })
                     } else {
                         VStack(alignment: .leading, spacing: GroupedStyle.sheetGroupSpacing) {
                             ForEach(tool.sections) { sectionContent($0) }
@@ -167,9 +165,6 @@ private struct PhoneToolContent: View {
                 .padding(.bottom, GroupedStyle.sheetMargin)
                 .disabled(library.selectedEdit == nil)
             }
-            // Keeps the grabber's height clear at the top of the scroll view; the controls fade
-            // under it.
-            .safeAreaBar(edge: .top) { Color.clear.frame(height: PhoneToolPanel.grabberHeight) }
             .softTopScrollEdge()
             // A chosen stock in a lower group would start below the panel's height. The edit may
             // still be loading as the panel appears; choosing a stock afterwards doesn't scroll.

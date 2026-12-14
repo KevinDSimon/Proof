@@ -76,10 +76,10 @@ private struct PhoneFilmStrip: View {
     }
 }
 
-/// The chosen film's page in the Looks panel (#576), pushed by a second tap on its tile and
-/// titled with the stock's name, with a back button to the films: Character, then the film's own
-/// Grain, Halation and Softness, as under the films in the Mac's Looks card. It goes back to the
-/// films once the photo has no film to adjust, as after Undo.
+/// The chosen film's page in the Looks panel (#576), pushed by a second tap on its tile onto
+/// `PhoneLooksNavigation`, whose system bar has the stock's name and the back button: Character,
+/// then the film's own Grain, Halation and Softness, as under the films in the Mac's Looks card.
+/// It goes back to the films once the photo has no film to adjust, as after Undo.
 struct PhoneFilmPage: View {
     let library: Library
     let back: () -> Void
@@ -94,37 +94,84 @@ struct PhoneFilmPage: View {
             .padding(.bottom, GroupedStyle.sheetMargin)
             .disabled(library.selectedEdit == nil)
         }
-        // The grabber's height, then the page's bar; the sliders fade under both.
-        .safeAreaBar(edge: .top) { bar }
-        .softTopScrollEdge()
         .onChange(of: library.offersCharacterAdjustment) { _, offers in
             if !offers { back() }
         }
     }
+}
 
-    /// The back button and the stock's name, as a navigation bar has them.
-    private var bar: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: PhoneToolPanel.grabberHeight)
-            ZStack {
-                Text(library.selectedEdit?.recipe.film?.stock.name ?? "Film")
-                    .font(.headline)
-                    .lineLimit(1)
-                    .padding(.horizontal, 64)
-                    .accessibilityAddTraits(.isHeader)
-                HStack {
-                    Button(action: back) {
-                        Image(systemName: "chevron.backward")
-                            .frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("Films")
-                    Spacer()
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
+/// The Looks panel's navigation (#576): the films, and the chosen film's page pushed over them
+/// with the system's navigation bar, title and back button, and its swipe back from the edge. A
+/// UIKit navigation controller rather than a SwiftUI `NavigationStack`: the editor is already on
+/// the app's stack, and SwiftUI stops the app when a second stack is nested inside it. The bar
+/// is hidden over the films and sits under the panel's grabber on the page.
+struct PhoneLooksNavigation<Films: View>: UIViewControllerRepresentable {
+    let library: Library
+    let films: Films
+    @Binding var showsFilmPage: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let root = UIHostingController(rootView: AnyView(films))
+        Self.clear(root)
+        let navigation = UINavigationController(rootViewController: root)
+        navigation.delegate = context.coordinator
+        navigation.setNavigationBarHidden(true, animated: false)
+        navigation.navigationBar.prefersLargeTitles = false
+        // The grabber floats over the panel's top edge, so the bar starts under it.
+        navigation.additionalSafeAreaInsets.top = PhoneToolPanel.grabberHeight
+        navigation.view.backgroundColor = .clear
+        context.coordinator.navigation = navigation
+        context.coordinator.root = root
+        return navigation
+    }
+
+    func updateUIViewController(_ navigation: UINavigationController, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.close = { showsFilmPage = false }
+        coordinator.root?.rootView = AnyView(films)
+        let page = PhoneFilmPage(library: library, back: { showsFilmPage = false })
+        let title = library.selectedEdit?.recipe.film?.stock.name ?? "Film"
+        if let shown = coordinator.page {
+            shown.rootView = page
+            shown.navigationItem.title = title
+        }
+        if showsFilmPage, coordinator.page == nil {
+            let pushed = UIHostingController(rootView: page)
+            Self.clear(pushed)
+            pushed.navigationItem.title = title
+            pushed.navigationItem.largeTitleDisplayMode = .never
+            coordinator.page = pushed
+            navigation.pushViewController(pushed, animated: true)
+        } else if !showsFilmPage, coordinator.page != nil, navigation.viewControllers.count > 1 {
+            navigation.popToRootViewController(animated: true)
+        }
+    }
+
+    /// The panel's gray shows through, as it does behind the other tools.
+    private static func clear(_ controller: UIViewController) {
+        controller.view.backgroundColor = .clear
+    }
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate {
+        weak var navigation: UINavigationController?
+        var root: UIHostingController<AnyView>?
+        var page: UIHostingController<PhoneFilmPage>?
+        var close: () -> Void = {}
+
+        /// The bar only on the page, shown and hidden with the push and pop.
+        func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController,
+                                  animated: Bool) {
+            navigationController.setNavigationBarHidden(viewController === root, animated: animated)
+        }
+
+        /// The back button or a swipe back returns to the films; the model follows.
+        func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController,
+                                  animated: Bool) {
+            guard viewController === root, page != nil else { return }
+            page = nil
+            close()
         }
     }
 }
