@@ -125,13 +125,34 @@ private struct PhoneToolContent: View {
     /// The color range Selective Color shows.
     @Binding var range: ColorRange
     let openEyedropper: () -> Void
+    /// Whether Looks shows the chosen film's page (#576).
+    @State private var showsFilmPage = false
 
     var body: some View {
+        Group {
+            if tool == .looks {
+                // A second tap on the chosen film pushes its page, with the system's bar and back
+                // button, in the panel, so nothing modal goes over the photo (#576).
+                PhoneLooksNavigation(library: library, films: scroll, showsFilmPage: $showsFilmPage)
+            } else {
+                scroll
+                    // Keeps the grabber's height clear at the top of the scroll view; the controls
+                    // fade under it.
+                    .safeAreaBar(edge: .top) { Color.clear.frame(height: PhoneToolPanel.grabberHeight) }
+            }
+        }
+        .background(Color.toolPanel)
+        // iOS draws buttons and menus in the accent color, the highlight, which is for small marks
+        // of state only (decision 0041).
+        .tint(.white)
+    }
+
+    private var scroll: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 Group {
                     if tool == .looks {
-                        PhoneLookControls(library: library, renderer: renderer)
+                        PhoneLookControls(library: library, renderer: renderer, openFilm: { showsFilmPage = true })
                     } else {
                         VStack(alignment: .leading, spacing: GroupedStyle.sheetGroupSpacing) {
                             ForEach(tool.sections) { sectionContent($0) }
@@ -144,9 +165,6 @@ private struct PhoneToolContent: View {
                 .padding(.bottom, GroupedStyle.sheetMargin)
                 .disabled(library.selectedEdit == nil)
             }
-            // Keeps the grabber's height clear at the top of the scroll view; the controls fade
-            // under it.
-            .safeAreaBar(edge: .top) { Color.clear.frame(height: PhoneToolPanel.grabberHeight) }
             .softTopScrollEdge()
             // A chosen stock in a lower group would start below the panel's height. The edit may
             // still be loading as the panel appears; choosing a stock afterwards doesn't scroll.
@@ -158,10 +176,6 @@ private struct PhoneToolContent: View {
                 proxy.scrollTo(stock, anchor: .center)
             }
         }
-        .background(Color.toolPanel)
-        // iOS draws buttons and menus in the accent color, the highlight, which is for small marks
-        // of state only (decision 0041).
-        .tint(.white)
     }
 
     /// A part's groups in the grouped style (#470): a small heading over its controls and

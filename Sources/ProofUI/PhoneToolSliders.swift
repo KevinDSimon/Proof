@@ -104,7 +104,6 @@ public struct PhoneToolSliders: View {
         case .transformScale: Style(showsSign: false, unit: "percent")
         case .transformVertical, .transformHorizontal, .transformAspect, .transformXOffset, .transformYOffset: Style()
         case .grain, .grainSize, .grainRoughness, .halation, .halationSize, .bloom, .bloomSize, .vignetteMidpoint, .vignetteFeather: Style(showsSign: false)
-        case .filmGrain, .filmHalation, .filmSoftness: Style(showsSign: false, unit: "percent")
         }
     }
 }

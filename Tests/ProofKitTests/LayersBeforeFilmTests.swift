@@ -9,7 +9,7 @@ struct LayersBeforeFilmTests {
     @Test("Layers' Exposure and White Balance go before the film only with a film, from process version 12")
     func onlyWithFilmFromVersion12() {
         var recipe = EditRecipe(film: Film(.kodakPortra400))
-        #expect(recipe.processVersion == 12 && recipe.layersLightSceneBeforeFilm)
+        #expect(recipe.processVersion == EditRecipe.currentProcessVersion && recipe.layersLightSceneBeforeFilm)
         recipe.processVersion = 11
         #expect(!recipe.layersLightSceneBeforeFilm && recipe.lightsSceneBeforeFilm)
         #expect(!EditRecipe().layersLightSceneBeforeFilm)
