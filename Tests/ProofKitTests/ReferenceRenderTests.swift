@@ -75,6 +75,11 @@ struct ReferenceRenderTests {
         ("film-kodachrome-64", film(.kodakKodachrome64, exposure: 0), nil),
         // A red filter on Tri-X: the blue sky darker than film-trix-400's, middle gray the same (#398).
         ("film-trix-400-red", film(.kodakTriX400, exposure: 0, filter: .red), nil),
+        // Negatives scanned instead of printed (#575): the scan's tone in the print's color, and Tri-X
+        // scanned; shadows lighter and whites brighter than film and film-trix-400.
+        ("film-scanned", { var recipe = film(exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-scanned-overexposed", { var recipe = film(exposure: 3); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-trix-400-scanned", { var recipe = film(.kodakTriX400, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
         // A film saved at process version 6, decoded with the decoder's tone curve as before #435:
         // the same pixels `film` had then.
         ("film-version-6", { var recipe = film(exposure: 0); recipe.processVersion = 6; return recipe }(), nil),

@@ -63,7 +63,7 @@ public enum FilmResponse {
     /// to within about 1 of 255 (decision 0066). Grain and halation move light between
     /// neighbouring pixels rather than change an even patch's level, so they're left out.
     static func neutral(for film: Film) -> Neutral? {
-        if let neutral = cache.withLock({ $0[film.tableName] }) { return neutral }
+        if let neutral = cache.withLock({ $0[film.responseKey] }) { return neutral }
         let print: (SIMD3<Float>) -> SIMD3<Float>
         if let split = FilmTables.split(for: film) {
             print = { split.print.sample(at: split.develop.sample(at: split.expose.sample(at: $0))) }
@@ -81,7 +81,7 @@ public enum FilmResponse {
             return ToneLookup.encode(Double(simd_dot(linear, SIMD3(0.2126, 0.7152, 0.0722))))
         }
         let neutral = Neutral(values: values)
-        cache.withLock { $0[film.tableName] = neutral }
+        cache.withLock { $0[film.responseKey] = neutral }
         return neutral
     }
 }
@@ -107,4 +107,9 @@ extension PreparedLUT {
             return mix(g0, g1, t.z)
         }
     }
+}
+
+private extension Film {
+    /// The stock, version and whether it scans, which together set how a gray renders.
+    var responseKey: String { rendersScanned ? "\(tableName).scan" : tableName }
 }

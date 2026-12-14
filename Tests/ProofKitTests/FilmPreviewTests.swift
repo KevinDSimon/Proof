@@ -6,7 +6,7 @@ import Testing
 struct FilmPreviewTests {
     @Test("Choosing a stock keeps the grain and halation amounts set for the last one")
     func choosingStock() {
-        #expect(Film.choosing(.kodakPortra400, after: nil) == Film(.kodakPortra400))
+        #expect(Film.choosing(.kodakPortra400, after: nil) == Film(.kodakPortra400).scanningWhereItCan())
         let xtra = Film(.fujifilmXtra400, grain: 40, halation: 120)
         #expect(Film.choosing(.kodakGold200, after: xtra) == Film(.kodakGold200, grain: 40, halation: 120))
         // An edit saved before the film's own grain gets it.

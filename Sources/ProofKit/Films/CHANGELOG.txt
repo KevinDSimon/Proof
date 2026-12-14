@@ -51,6 +51,14 @@ adapted by Noah Haasis from the Fotufilm film profiles by MUAStudio Inc. (CC BY-
 FOTUFILM_LICENSE.txt), converted by scripts/film-negs-profile.py as CineStill 800T's is,
 with no print filters, and with its grain from Negs' data/presets/grain.toml.
 
+<film>@<version>.scan.filmtable, for kodak_portra_400 and kodak_trix400_d76_8min, takes
+the print table's place for a scanned negative. It is not spektrafilm's output: the Proof
+project's scripts/film-scan.py computes it from the stock's expose and develop tables and
+the dye and base spectra in its profile, reading the negative through three status M
+bands, removing the film base and inverting each channel so a mid gray is neutral, with
+a highlight shoulder of its own, then giving each density the hue and relative chroma
+that the stock's print table gives it (docs/decisions/0094-scanned-negatives.md).
+
 The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
 ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm
 film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
