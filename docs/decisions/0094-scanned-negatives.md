@@ -60,6 +60,7 @@ The second half of #575 baked the same inversion, with no per-stock setting, for
 | HP5 Plus | 119, 119, 119 | 0, 0 | 9.8, 15.5 | 21.2, 20.5 |
 | Delta 3200 | 119, 119, 119 | 0, 0 | 11.6, 6.7 | 21.4, 21.5 |
 | Acros 100 II | 119, 119, 119 | 0, 0 | 11.8, 20.9 | 18.1, 17.8 |
+| FP4 Plus (#574) | 119, 119, 119 | 0, 0 | 9.1, 17.6 | 20.9, 19.5 |
 
 Mid gray is from `scripts/film-scan.py`; the rest is from `scripts/film-scan-compare.py`. A black-and-white stock's ΔE00 is large because the chart is in color. In every color stock each gray patch keeps the print's cast, within 0.5 in a* and b*, except the black patch, which scans up to 1.2 closer to neutral; and the scan is a little closer to the digital chart than the print. L1001014 through each stock, printed beside scanned, shows the same as Portra 400: the rocks open up, whites reach full white, and the stock keeps its print's palette.
 
@@ -68,6 +69,7 @@ Where the stocks differ, it is their print's doing, not the scan's:
 - **CineStill 800T** keeps its print's slight green in the highlights, a* about −4.5 on the white patch, as on Portra Endura.
 - **C200, X-TRA 400 and Pro 400H** keep Crystal Archive's green-cyan shadows, a* about −3 on the black patch.
 - **Delta 3200**'s toe is flat from 5 to 4 stops under mid gray, on paper as in the scan, so its deepest shadows scan nearly black (4 of 255) where the other black-and-white stocks hold some detail. Its black patch is darker scanned than printed only because Multigrade's black is 28 of 255.
+- **FP4 Plus** (#574), the first stock added after the scan, scans from its expose and develop tables as the others do. Its toe is steeper than HP5 Plus's and Tri-X 400's: 4 stops under mid gray scans at 12 of 255 against 13 and 18, and 5 under at 1 against 4 and 7, while 1 and 2 stops over scan at 166 and 214 against HP5 Plus's 165 and 210. No published lab scan of a gray scale or ColorChecker on FP4 Plus could be found. Reviews of real FP4 Plus scans describe the same: deep blacks, strong contrast and highlights that keep detail (Shoot It With Film, https://shootitwithfilm.com/ilford-fp4-film-review/, HC-110 B), shadows that block up at box speed and open at EI 64 (Tobias Key on Emulsive, https://emulsive.org/reviews/film-review-finding-my-do-anything-film-for-4x5-a-tale-of-ilford-fp4-plus-and-hp5-plus-by-tobias-key), and much more room for overexposure than for underexposure, as Ilford's fact sheet says (Emulsive, https://emulsive.org/reviews/ilford-fp4-plus-35mm-120-format-and-sheet-film). None of these name the scanner, so they are a check on character, not on values.
 
 On the GPU, the scan table's 65-point lookup moves mid gray by up to 3 of 255 more on X-TRA 400, Ultramax 400, Vision3 50D and CineStill 800T, where a channel's curve is steep between the table's points. `FilmScanTests` checks every scanned stock: mid gray within 3 of neutral (5 on those four), and each gray step within the print's own cast at that step plus 4, or 8 where the print is nearly neutral.
 

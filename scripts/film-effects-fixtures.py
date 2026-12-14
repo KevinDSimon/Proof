@@ -33,7 +33,8 @@ STOCK_GRAIN_STOCKS = ["kodak_portra_160", "kodak_portra_400", "kodak_gold_200",
                       "kodak_portra_800", "kodak_ultramax_400", "fujifilm_pro_400h", "fujifilm_c200",
                       "kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_500t", "cinestill_800t",
                       "kodak_trix400_d76_8min", "ilford_hp5_plus", "ilford_delta_3200", "fujifilm_acros_100_ii",
-                      "fujifilm_velvia_50", "fujifilm_provia_100f", "kodak_ektachrome_100", "kodak_kodachrome_64"]
+                      "fujifilm_velvia_50", "fujifilm_provia_100f", "kodak_ektachrome_100", "kodak_kodachrome_64",
+                      "ilford_fp4_plus"]
 HALATION_SIZE = 201
 HALATION_PIXEL_UM = 10.0
 GRAIN_PIXEL_UM = [3.5, 10.0]
