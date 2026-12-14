@@ -8,7 +8,7 @@ struct FilmPreviewTests {
     func choosingStock() {
         #expect(Film.choosing(.kodakPortra400, after: nil) == Film(.kodakPortra400).scanningWhereItCan())
         let xtra = Film(.fujifilmXtra400, grain: 40, halation: 120)
-        #expect(Film.choosing(.kodakGold200, after: xtra) == Film(.kodakGold200, grain: 40, halation: 120))
+        #expect(Film.choosing(.kodakGold200, after: xtra) == Film(.kodakGold200, grain: 40, halation: 120).scanningWhereItCan())
         // An edit saved before the film's own grain gets it.
         #expect(Film.choosing(.kodakEktar100, after: Film(.kodakPortra400, grain: nil, halation: nil)).grain == 100)
     }
@@ -25,7 +25,7 @@ struct FilmPreviewTests {
         #expect(target.recipe.switchedOff.isEmpty)
         #expect(target.recipe.basic.exposure == 0.5)
         #expect(target.recipe(for: nil).film == nil)
-        #expect(target.recipe(for: .kodakGold200).film == Film(.kodakGold200, grain: 30, halation: 100))
+        #expect(target.recipe(for: .kodakGold200).film == Film(.kodakGold200, grain: 30, halation: 100).scanningWhereItCan())
 
         var other = recipe
         other.film = Film.choosing(.kodakEktar100, after: recipe.film)

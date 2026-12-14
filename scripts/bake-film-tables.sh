@@ -51,7 +51,10 @@ bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_
 # Slide films, viewed themselves rather than printed (#394): Fujifilm Velvia 50 from Negs,
 # adapted from Fotufilm, and spektrafilm's Provia 100F, Ektachrome 100 and Kodachrome 64.
 # Negatives with a scan table (#575, decision 0094), which new choices of them take.
-scanned_films=(kodak_portra_400 kodak_trix400_d76_8min)
+scanned_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
+  kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
+  kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
+  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
 slide_films=(fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 # A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
 # edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
@@ -201,7 +204,7 @@ adapted by Noah Haasis from the Fotufilm film profiles by MUAStudio Inc. (CC BY-
 FOTUFILM_LICENSE.txt), converted by scripts/film-negs-profile.py as CineStill 800T's is,
 with no print filters, and with its grain from Negs' data/presets/grain.toml.
 
-<film>@<version>.scan.filmtable, for kodak_portra_400 and kodak_trix400_d76_8min, takes
+<film>@<version>.scan.filmtable, for every negative (each film but the slides), takes
 the print table's place for a scanned negative. It is not spektrafilm's output: the Proof
 project's scripts/film-scan.py computes it from the stock's expose and develop tables and
 the dye and base spectra in its profile, reading the negative through three status M
