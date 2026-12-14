@@ -37,24 +37,24 @@ grain_commit=28bf883
 all_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
   kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
   kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
-  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min
+  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus
   fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 films=(${@:-$all_films})
 # CineStill 800T, adapted from Fotufilm under CC BY-SA 4.0 (Negs' data/FOTUFILM_LICENSE.txt).
 negs_commit=91bf26d
 negs_films=(cinestill_800t ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min
-  fujifilm_velvia_50)
-# Black-and-white, from Negs: Fotufilm's HP5 Plus, Delta 3200 and Acros 100 II, and Negs'
+  ilford_fp4_plus fujifilm_velvia_50)
+# Black-and-white, from Negs: Fotufilm's HP5 Plus, Delta 3200, Acros 100 II and FP4 Plus, and Negs'
 # own Tri-X 400 from Kodak's data sheet, all printed on Negs' Ilford Multigrade RC Deluxe
 # grade 2. Baked with spektrafilm at $grain_commit (scripts/film-bake-bw.py).
-bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
+bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus)
 # Slide films, viewed themselves rather than printed (#394): Fujifilm Velvia 50 from Negs,
 # adapted from Fotufilm, and spektrafilm's Provia 100F, Ektachrome 100 and Kodachrome 64.
 # Negatives with a scan table (#575, decision 0094), which new choices of them take.
 scanned_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
   kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
   kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
-  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min)
+  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus)
 slide_films=(fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 # A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
 # edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
@@ -213,8 +213,8 @@ a highlight shoulder of its own, then giving each density the hue and relative c
 that the stock's print table gives it (docs/decisions/0094-scanned-negatives.md).
 
 The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
-ilford_delta_3200 and fujifilm_acros_100_ii, adapted by Noah Haasis from the Fotufilm
-film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
+ilford_delta_3200, fujifilm_acros_100_ii and ilford_fp4_plus, adapted by Noah Haasis from
+the Fotufilm film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
 kodak_trix400_d76_8min, Tri-X 400 developed in D-76 for 8 minutes, made for Negs from
 Kodak's data sheet F-4017 and marked experimental there. Each prints on Negs'
 ilford_mgrc_deluxe_grade2, Ilford Multigrade RC Deluxe grade 2, the paper its profile
@@ -233,12 +233,14 @@ sets at that commit, each first-channel value repeated in all three, as spektraf
 reads one channel's settings for a black-and-white film. Modified by the Proof project:
 scripts/film-negs-profile.py keeps only the development time each profile names as
 default_development_time (HP5 Plus 6.5 minutes in Ilfotec HC 1+31, Delta 3200 9
-minutes in DD-X 1+4, Acros 100 II 7 minutes in D-76), since spektrafilm at that commit
+minutes in DD-X 1+4, Acros 100 II 7 minutes in D-76, FP4 Plus 8 minutes in Ilfotec HC
+1+31), since spektrafilm at that commit
 doesn't read that field and would take the middle time; the profiles have four grain
 sublayers where spektrafilm's grain settings give three sizes, and as in Negs' engine
 the fourth takes the finest. Their grain is Negs' data/presets/grain.toml at the same
 commit: the RMS granularity per stock, with spektrafilm's black-and-white defaults for
-the rest.
+the rest. Ilford publishes no RMS granularity for FP4 Plus; Negs' figure for it, 10,
+is that of Kodak Plus-X 125, the nearest Kodak film that publishes one.
 
 Each <film>@$grain_commit.<filter>.expose.filmtable is the expose table of the same
 black-and-white simulation with a color taking filter on the lens, spektrafilm's
