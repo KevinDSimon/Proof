@@ -171,6 +171,22 @@ public final class ArchiveSession {
         folder(of: row).joined(separator: " › ")
     }
 
+    /// The row's folder without its name, as “2016 › 2016-12-21”, which the sheet shows before the name field.
+    public func datePathText(of row: Row) -> String {
+        var path = folder(of: row)
+        // The date before the name has no spaces, so the first one starts the name.
+        if pattern.hasName, let last = path.last, let space = last.firstIndex(of: " ") {
+            path[path.count - 1] = String(last[..<space])
+        }
+        return path.joined(separator: " › ")
+    }
+
+    /// “5 photos”, with “existing” when the folder is in the archive already.
+    public func countText(of row: Row) -> String {
+        let count = row.group.items.count == 1 ? "1 photo" : "\(row.group.items.count) photos"
+        return isExisting(row) ? count + " · existing" : count
+    }
+
     /// The summary at the end, as “212 moved, 3 left”, with the photos that were in the archive already.
     public func summary(of result: ArchiveFiler.Result) -> String {
         var parts: [String] = []

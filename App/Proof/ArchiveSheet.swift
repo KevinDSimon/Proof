@@ -18,7 +18,7 @@ struct ArchiveSheet: View {
             case .done(let result): done(result)
             }
         }
-        .frame(width: 480)
+        .frame(width: 540)
         .interactiveDismissDisabled(isFiling)
         .fileImporter(isPresented: $isChoosingArchive, allowedContentTypes: [.folder]) { result in
             switch result {
@@ -37,10 +37,9 @@ struct ArchiveSheet: View {
     // MARK: Confirming
 
     private var confirming: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Text(session.photoCount == 1 ? "File 1 Photo to Archive" : "File \(session.photoCount) Photos to Archive")
                 .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding([.horizontal, .top], 20)
             Form {
                 archiveSection
@@ -59,11 +58,11 @@ struct ArchiveSheet: View {
                             }
                         }
                     }
-                    if !session.rows.isEmpty { groupsSection }
+                    if !session.rows.isEmpty { folders }
                 }
             }
             .formStyle(.grouped)
-            .frame(maxHeight: 560)
+            .frame(maxHeight: 600)
             .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
@@ -73,14 +72,19 @@ struct ArchiveSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!session.isReady)
             }
-            .padding([.horizontal, .bottom], 20)
+            .padding(20)
         }
     }
 
     private var archiveSection: some View {
         Section {
+            // The folder's name as text and the button beside it, so the button's title isn't read as the pick.
             LabeledContent("Archive") {
-                Button(session.destinationName.map { "\($0)" } ?? "Choose Folder…") { isChoosingArchive = true }
+                HStack(spacing: 8) {
+                    Text(session.destinationName ?? "None")
+                        .foregroundStyle(session.destinationName == nil ? .secondary : .primary)
+                    Button(session.destinationName == nil ? "Choose…" : "Change…") { isChoosingArchive = true }
+                }
             }
             if let refusal = session.refusal {
                 note(refusal)
@@ -100,10 +104,12 @@ struct ArchiveSheet: View {
         }
     }
 
-    private var groupsSection: some View {
+    /// One line per folder, read as the folder it makes: the date path, then the name typed after it.
+    /// Ticked rows are merged into one folder.
+    private var folders: some View {
         Section {
             ForEach($session.rows) { $row in
-                HStack(alignment: .firstTextBaseline) {
+                HStack(spacing: 8) {
                     if session.rows.count > 1 {
                         Toggle("Merge", isOn: Binding(
                             get: { session.markedRows.contains(row.id) },
@@ -111,25 +117,34 @@ struct ArchiveSheet: View {
                             .toggleStyle(.checkbox)
                             .labelsHidden()
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(session.datesText(of: row))
-                        if session.pattern.hasName {
-                            TextField("Name", text: $row.name, prompt: Text("Name"))
-                                .textFieldStyle(.roundedBorder)
-                                .labelsHidden()
-                        }
-                        Text(session.pathText(of: row) + (session.isExisting(row) ? " (existing folder)" : ""))
-                            .foregroundStyle(.secondary)
+                    if session.pattern.hasName {
+                        Text(session.datePathText(of: row))
+                            .monospacedDigit()
+                        TextField("Name", text: $row.name, prompt: Text("Name"))
+                            .textFieldStyle(.roundedBorder)
+                            .labelsHidden()
+                    } else {
+                        Text(session.pathText(of: row))
+                            .monospacedDigit()
+                        Spacer()
                     }
+                    // A fixed width, so the name fields line up.
+                    Text(session.countText(of: row))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .frame(width: 120, alignment: .trailing)
                 }
+                .help(session.datesText(of: row))
             }
         } header: {
             Text(session.rows.count == 1 ? "1 Folder" : "\(session.rows.count) Folders")
         } footer: {
             if session.rows.count > 1 {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Tick two or more folders to merge them into one.")
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Merge into One Folder") { session.merge(session.markedRows) }
+                    Button("Merge Folders") { session.merge(session.markedRows) }
                         .disabled(session.markedRows.count < 2)
                 }
             }
