@@ -1572,6 +1572,249 @@ public final class Library {
         }
     }
 
+    // MARK: File to Archive
+
+    /// File to Archive's sheet, while it is open (#585).
+    public var archiving: ArchiveSession?
+
+    private static let archiveKey = "archiveFolder"
+    /// An archive picked in the sheet, saved only when the person files into it, so a wrong pick
+    /// leaves nothing in the sidebar. Its access is held until then.
+    private var pendingArchive: URL?
+    private var isAccessingPendingArchive = false
+
+    /// The archive's top folder, picked once. Inside a saved folder, or saved as one when picked.
+    private var archiveFolder: FileReference? {
+        get { UserDefaults.standard.data(forKey: Self.archiveKey).flatMap { try? JSONDecoder().decode(FileReference.self, from: $0) } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.archiveKey) }
+    }
+
+    /// Whether `folder` is the archive or inside it, where filing has nothing to do. A saved folder
+    /// inside the archive counts too.
+    public func isInArchive(_ folder: FileReference) -> Bool {
+        guard let archiveFolder, locations.contains(where: { $0.id == archiveFolder.locationID }) else { return false }
+        if archiveFolder.contains(folder) { return true }
+        guard folder.locationID != archiveFolder.locationID, let archive = url(of: archiveFolder),
+              let url = url(of: folder) else { return false }
+        return url.standardizedFileURL.pathComponents.starts(with: archive.standardizedFileURL.pathComponents)
+    }
+
+    /// Whether File to Archive… applies to `photos`: photos in folders, none already in the archive.
+    public func canFileToArchive(_ photos: [PhotoReference]) -> Bool {
+        !isEditing && !photos.isEmpty && archiving == nil && fileAccess != nil
+            && Set(photos.map(\.folder)).allSatisfy { $0 != LinkedPhotoStore.folder && !isInArchive($0) }
+    }
+
+    /// Whether File to Archive… applies to the photos directly in `folder`.
+    public func canFileFolderToArchive(_ folder: FileReference) -> Bool {
+        !isEditing && archiving == nil && fileAccess != nil && folder != LinkedPhotoStore.folder && !isInArchive(folder)
+            && contents[folder]?.photos.isEmpty != true
+    }
+
+    /// File › File to Archive…: the selected photos, or the folder's when none is selected.
+    public func requestFileToArchive(_ photos: [PhotoReference]? = nil) {
+        let photos = photos ?? selectedPhotosInOrder
+        if photos.isEmpty, let folder = selection?.folder {
+            requestFileFolderToArchive(folder)
+        } else if canFileToArchive(photos) {
+            startArchiving(photos)
+        }
+    }
+
+    /// A folder's File to Archive…, from the sidebar: the photos directly in it.
+    public func requestFileFolderToArchive(_ folder: FileReference) {
+        guard canFileFolderToArchive(folder) else { return }
+        Task {
+            await load(folder)
+            let photos = (contents[folder]?.photos ?? []).map { PhotoReference(folder: folder, name: $0.name) }
+            if canFileToArchive(photos) { startArchiving(photos) }
+        }
+    }
+
+    public var canFileSelectionToArchive: Bool {
+        let photos = selectedPhotosInOrder
+        if photos.isEmpty, let folder = selection?.folder { return canFileFolderToArchive(folder) }
+        return canFileToArchive(photos)
+    }
+
+    private func startArchiving(_ photos: [PhotoReference]) {
+        guard let fileAccess else { return }
+        // A virtual copy files with its photo, in the photo's `.proof` sidecar.
+        var names: [FileReference: [String]] = [:]
+        for photo in photos.map(\.original) where names[photo.folder]?.contains(photo.name) != true {
+            names[photo.folder, default: []].append(photo.name)
+        }
+        for photo in photos where edits[photo] != nil { save(photo) }
+        var sources: [(url: URL, reference: FileReference)] = []
+        var canRemove = true
+        for (folder, folderNames) in names {
+            guard let photoURL = url(ofPhoto: folderNames[0], in: folder) else { continue }
+            let url = photoURL.deletingLastPathComponent()
+            sources.append((url, folder))
+            canRemove = canRemove && ArchiveFiler.canRemoveOriginals(from: url) && fileAccess.canWrite(to: photoURL)
+        }
+        guard !sources.isEmpty else { return }
+        let session = ArchiveSession(photoCount: names.values.reduce(0) { $0 + $1.count }, sources: sources,
+                                     canRemoveOriginals: canRemove)
+        archiving = session
+        let reading = sources.map { source in (source.url, names[source.reference] ?? []) }
+        Task {
+            await pendingMetadataWrites()
+            let items = await Task.detached { reading.flatMap { ArchiveItem.items(named: $0.1, in: $0.0) } }.value
+            guard archiving === session else { return }
+            session.items = items
+            await checkArchive(for: session)
+        }
+    }
+
+    private func pendingMetadataWrites() async {
+        await metadataWrite?.value
+    }
+
+    /// The archive picked in the sheet. The Trash and recycle bins are refused; any other folder is
+    /// saved, and shows in the sidebar.
+    public func chooseArchive(_ url: URL) {
+        guard let session = archiving, fileAccess != nil else { return }
+        guard !ArchiveDestinationCheck.isInBin(url) else {
+            session.refusal = "“\(url.lastPathComponent)” is in the Trash or a recycle bin, which holds old copies. Choose the archive’s folder."
+            return
+        }
+        releasePendingArchive()
+        isAccessingPendingArchive = url.startAccessingSecurityScopedResource()
+        pendingArchive = url
+        session.refusal = nil
+        Task { await checkArchive(for: session) }
+    }
+
+    private func releasePendingArchive() {
+        if isAccessingPendingArchive { pendingArchive?.stopAccessingSecurityScopedResource() }
+        isAccessingPendingArchive = false
+        pendingArchive = nil
+    }
+
+    /// The archive the sheet files into: the one just picked, or the saved one. `nil` when none is
+    /// picked; `url` is `nil` when the saved one isn't available.
+    private var currentArchive: (name: String, url: URL?)? {
+        if let pendingArchive { return (pendingArchive.lastPathComponent, pendingArchive) }
+        // An archive whose saved folder was removed from the sidebar is picked again.
+        guard let archiveFolder, locations.contains(where: { $0.id == archiveFolder.locationID }) else { return nil }
+        let name = archiveFolder.relativePath.last ?? locations.first { $0.id == archiveFolder.locationID }?.name ?? ""
+        return (name, url(of: archiveFolder))
+    }
+
+    /// Reads the archive's folders and every photo in it, then which of the session's photos are new.
+    private func checkArchive(for session: ArchiveSession) async {
+        guard let items = session.items else { return }
+        guard let archive = currentArchive else {
+            session.destinationName = nil
+            return
+        }
+        session.destinationName = archive.name
+        session.newItems = nil
+        session.check = nil
+        guard let url = archive.url else {
+            session.check = .unavailable
+            return
+        }
+        let cacheURL = Self.archiveIndexURL(for: url)
+        let checked = await Task.detached {
+            let layout = ArchiveLayout.read(at: url)
+            let check = ArchiveDestinationCheck.check(url, layout: layout)
+            var index = ArchiveIndex.read(at: url, keeping: ArchiveIndex.load(from: cacheURL))
+            let new = items.filter { !index.contains($0, root: url) }
+            try? index.save(to: cacheURL)
+            return (layout, check, index, new)
+        }.value
+        guard archiving === session, currentArchive?.url == url else { return }
+        session.layout = checked.0
+        session.check = checked.1
+        if checked.1 == .refused { return }
+        session.index = checked.2
+        session.newItems = checked.3
+        session.archivedCount = items.count - checked.3.count
+        session.pattern = checked.0.detected?.pattern ?? session.pattern
+        session.makeRows()
+    }
+
+    /// Where the index of the archive at `url` is kept, named for its path, which stays the same
+    /// while a share is mounted at the same place.
+    private static func archiveIndexURL(for url: URL) -> URL {
+        let name = url.standardizedFileURL.path.replacingOccurrences(of: "/", with: "_")
+        return URL.applicationSupportDirectory.appendingPathComponent("Proof/Archive/\(name).json")
+    }
+
+    /// The sheet's Copy or Move: files the new photos, then reads the folders again and shows the
+    /// folder filed into.
+    public func fileToArchive() {
+        guard let session = archiving, session.isReady, let fileAccess else { return }
+        if let pendingArchive {
+            do {
+                try fileAccess.add(pendingArchive)
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+            refreshLocations()
+            archiveFolder = fileAccess.reference(for: pendingArchive)
+            releasePendingArchive()
+        }
+        guard let archiveFolder, let root = url(of: archiveFolder) else { return }
+        session.rememberRemoving()
+        let plan = session.plan
+        let removing = session.removesOriginals && session.canRemoveOriginals
+        session.phase = .filing(fractionDone: 0)
+        Task {
+            let result = await Task.detached {
+                await ArchiveFiler().file(plan, into: root, removingOriginals: removing) { fraction in
+                    Task { @MainActor in
+                        if case .filing = session.phase { session.phase = .filing(fractionDone: fraction) }
+                    }
+                }
+            }.value
+            session.phase = .done(result)
+            if var index = session.index {
+                for (items, path) in plan {
+                    for item in items where !result.left.contains(where: { $0.item == item }) { index.add(item, at: path) }
+                }
+                let cacheURL = Self.archiveIndexURL(for: root)
+                await Task.detached { try? index.save(to: cacheURL) }.value
+            }
+            await didFile(result, from: session, into: archiveFolder)
+        }
+    }
+
+    /// Reads the source folders and the archive's changed folders again, and shows the first folder filed into.
+    private func didFile(_ result: ArchiveFiler.Result, from session: ArchiveSession, into archiveFolder: FileReference) async {
+        for source in session.sources {
+            for item in result.moved where item.folder == source.url {
+                for name in item.files { edits[PhotoReference(folder: source.reference, name: name)] = nil }
+            }
+            await load(source.reference, force: true)
+        }
+        var changed: Set<FileReference> = [archiveFolder]
+        for path in result.folders {
+            // A path is empty when the photos went straight into the archive.
+            for depth in stride(from: 1, to: path.count, by: 1) { changed.insert(FileReference(locationID: archiveFolder.locationID,
+                                                                       relativePath: archiveFolder.relativePath + path.prefix(depth))) }
+        }
+        for folder in changed.sorted(by: { $0.relativePath.count < $1.relativePath.count }) {
+            await load(folder, force: true)
+        }
+        if let first = result.folders.first, !first.isEmpty {
+            let folder = FileReference(locationID: archiveFolder.locationID, relativePath: archiveFolder.relativePath + first)
+            await load(folder, force: true)
+            selection = .folder(folder)
+        }
+        browse.keep(only: visiblePhotos)
+    }
+
+    /// Cancel before filing, or Done after.
+    public func endArchiving() {
+        if case .filing = archiving?.phase { return }
+        releasePendingArchive()
+        archiving = nil
+    }
+
     /// Photo › Show Original (backslash): the photo without its edit, to compare. Any change to
     /// the edit, and the crop tool and eyedropper, show the edited photo again, so a change is
     /// never made out of sight.
