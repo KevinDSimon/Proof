@@ -103,6 +103,10 @@ struct ProofApp: App {
                     .keyboardShortcut("c", modifiers: [.command, .option])
                     .disabled(!library.hasSelectedFiles)
                 Divider()
+                // The selected photos, or the selected folder's when no photo is selected (#585).
+                Button("File to Archive…") { library.requestFileToArchive() }
+                    .disabled(!library.canFileSelectionToArchive)
+                Divider()
                 Button("Export…") { library.requestExport() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!library.canExport)
@@ -391,6 +395,9 @@ struct ContentView: View {
         .virtualCopyDialogs(library)
         .sheet(isPresented: Binding(get: { library.moving != nil }, set: { if !$0 { library.moving = nil } })) {
             if let moving = library.moving { MoveProgressView(library: library, moving: moving) }
+        }
+        .sheet(isPresented: Binding(get: { library.archiving != nil }, set: { if !$0 { library.endArchiving() } })) {
+            if let session = library.archiving { ArchiveSheet(library: library, session: session) }
         }
         .alert("Something Went Wrong", isPresented: Binding(
             get: { library.errorMessage != nil },

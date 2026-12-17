@@ -81,6 +81,13 @@ public struct PhotoContextMenu: View {
             library.requestRevert(of: photos)
         }
         .disabled(toRevert.isEmpty)
+        #if os(macOS)
+        if !library.canRemoveFromProof(photos) {
+            Divider()
+            Button("File to Archive…") { library.requestFileToArchive(photos) }
+                .disabled(!library.canFileToArchive(photos))
+        }
+        #endif
         if library.canRemoveFromProof(photos) {
             Divider()
             #if os(macOS)

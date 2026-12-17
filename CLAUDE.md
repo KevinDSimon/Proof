@@ -27,7 +27,7 @@ Proof is a Mac RAW photo editor in Swift, built on Core Image and Metal. These r
 - No change may alter how an existing saved edit renders without bumping `EditRecipe.processVersion`. Old versions keep rendering as they did.
 - The edit recipe format is documented in `docs/edit-format.md`. Any change to it updates that document and adds a migration test.
 - Every new adjustment or tool that changes the recipe is added to Copy Settings (`SettingsItem`) in the same PR. Settings that fit only the photo they were made on, such as Transform, Crop and Spot Removal, start unticked.
-- Original photos are never written to. Ratings and flags are written only to XMP sidecars (#52), keeping every other tag in them.
+- Original photos are never written to; File to Archive's move to the Trash after a verified copy is the one exception (decision 0095). Ratings and flags are written only to XMP sidecars (#52), keeping every other tag in them.
 
 ## Mac, iPad and iPhone
 
@@ -44,7 +44,7 @@ Proof is one app on Mac, iPad and iPhone, but iPad and iPhone serve a mobile wor
 - Panels and controls sit beside the photo, never on top of it. The photo sits centered on a neutral canvas, with a margin, inside the safe area. The interface is dark in both system appearances. The canvas is 13% gray by default and can be set to another color with View › Canvas Color (see `docs/decisions/0036-dark-interface-canvas-color.md`); only the canvas takes that color. It runs under the toolbar glass; the photo never does (no `backgroundExtensionEffect`). Overlays are only for temporary or on-image tools, such as crop handles or a before/after split, and for the small rating and flag badges on thumbnails.
 - The interface itself is black, white and gray, with one highlight color, #FFD52E (`Color.highlight`), for small marks of state only: switches, the selection outline and the focused sidebar selection (see `docs/decisions/0041-yellow-highlight.md`). The one fill it may take is the checkmark button that ends a temporary mode on iPad and iPhone, such as Select, as in Notes, or Crop, or confirms a sheet, such as Export. Never use it for other fills, slider tracks or anything large beside the photo. Selection is marked with a rounded outline or an inverted row, not a colored fill. Folders are the one other color: the manila folder image (see `docs/decisions/0059-manila-folders.md`).
 - Browsing and editing are separate modes, as in Photos. Browsing controls such as the filter appear only while browsing; editing controls only while editing.
-- Show folders as they are on disk. Proof doesn't group or reorganize the person's files. All Photos is the one view across folders; it reads them but changes nothing on disk (see `docs/decisions/0006-all-photos.md`). Photos Library shows photos linked from the Photos library; edits to them show only in Proof, and Proof changes nothing in Photos except through Delete from Photos (see `docs/decisions/0062-linked-photos-library.md`).
+- Show folders as they are on disk. Proof doesn't group or reorganize the person's files, except File to Archive's dated folders inside the archive the person picks (decision 0095). All Photos is the one view across folders; it reads them but changes nothing on disk (see `docs/decisions/0006-all-photos.md`). Photos Library shows photos linked from the Photos library; edits to them show only in Proof, and Proof changes nothing in Photos except through Delete from Photos (see `docs/decisions/0062-linked-photos-library.md`).
 
 ## Conventions
 

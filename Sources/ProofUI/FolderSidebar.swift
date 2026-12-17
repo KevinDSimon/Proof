@@ -356,6 +356,10 @@ private struct FolderContextMenu: View {
             .disabled(url == nil)
         Button("Refresh") { library.refresh(folder) }
             .disabled(url == nil)
+        #if os(macOS)
+        Button("File to Archive…") { library.requestFileFolderToArchive(folder) }
+            .disabled(url == nil || !library.canFileFolderToArchive(folder))
+        #endif
         if folder.relativePath.isEmpty, let location = library.locations.first(where: { $0.id == folder.locationID }) {
             Divider()
             if library.offersLocate(location.id) {

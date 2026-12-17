@@ -18,6 +18,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Ratings and flags read from and saved to XMP sidecars, so other photo apps see them
 - An Info panel with camera details, and a title, caption, keywords, creator, copyright and location
 - Folders on external and network drives; renamed photos are found again with their edits
+- On the Mac, File to Archive: copies photos with their edits into dated folders of an archive on a NAS, drive or iCloud Drive, skipping photos already there, and can move the originals to the Trash once every copy is verified
 
 **Edit**
 
