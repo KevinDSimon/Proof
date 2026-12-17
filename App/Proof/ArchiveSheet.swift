@@ -26,8 +26,7 @@ struct ArchiveSheet: View {
             case .failure(let error): library.errorMessage = error.localizedDescription
             }
         }
-        .fileDialogDefaultDirectory(session.suggestedDirectory)
-        .fileDialogMessage(Text("Choose the archive’s top folder, the one that holds its year folders."))
+        .fileDialogMessage(Text("Choose the folder to file photos into."))
         .fileDialogConfirmationLabel(Text("Choose"))
     }
 
@@ -87,9 +86,6 @@ struct ArchiveSheet: View {
                 note(refusal)
             } else if session.check == .unavailable, let name = session.destinationName {
                 note("“\(name)” isn’t available. Connect the drive or server it’s on.")
-            } else if case .notTopOfArchive(let parent)? = session.check, let name = session.destinationName {
-                note(parent.map { "“\(name)” doesn’t look like the top of an archive. Its year folders may be in “\($0.lastPathComponent)”." }
-                     ?? "“\(name)” has no dated folders, so it doesn’t look like the top of an archive.")
             } else if let detection = session.detectionText {
                 Text(detection).foregroundStyle(.secondary)
             }

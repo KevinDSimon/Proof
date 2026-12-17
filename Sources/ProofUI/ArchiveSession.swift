@@ -28,8 +28,6 @@ public final class ArchiveSession {
 
     // The archive.
     public internal(set) var destinationName: String?
-    /// Where the folder picker opens for Change, as the parent a misplaced pick suggests.
-    public internal(set) var suggestedDirectory: URL?
     public internal(set) var check: ArchiveDestinationCheck?
     public internal(set) var layout = ArchiveLayout(folders: [])
     /// Why the folder just picked can't be the archive.
@@ -138,10 +136,7 @@ public final class ArchiveSession {
 
     public var isReady: Bool {
         guard case .confirming = phase, destinationName != nil, let newItems, !newItems.isEmpty else { return false }
-        switch check {
-        case .looksRight?, .notTopOfArchive?: return true
-        default: return false
-        }
+        return check == .usable
     }
 
     public var isChecking: Bool { destinationName != nil && check != .unavailable && check != .refused && newItems == nil }

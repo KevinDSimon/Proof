@@ -219,13 +219,9 @@ public struct ArchiveLayout: Equatable, Sendable {
     }
 }
 
-/// Whether a folder can be an archive's top folder, the one that holds the year folders.
+/// Whether photos can be filed into a folder. Any folder the person picks is used as it is.
 public enum ArchiveDestinationCheck: Equatable, Sendable {
-    /// It holds dated folders and isn't one itself.
-    case looksRight
-    /// It holds no dated folders, or is a year or album folder itself. `parent` is suggested when
-    /// it is one, since that folder is more likely the top.
-    case notTopOfArchive(parent: URL?)
+    case usable
     /// It is inside the Trash or a recycle bin, which holds old copies of an archive.
     case refused
     /// Its drive or share isn't connected.
@@ -248,16 +244,7 @@ public enum ArchiveDestinationCheck: Equatable, Sendable {
     public static func check(_ url: URL, layout: ArchiveLayout) -> ArchiveDestinationCheck {
         if isInBin(url) { return .refused }
         guard FileManager.default.fileExists(atPath: url.path) else { return .unavailable }
-        let name = url.lastPathComponent
-        if ArchiveLayout.yearNumber(name) != nil || ArchiveLayout.datedName(name) != nil {
-            return .notTopOfArchive(parent: url.deletingLastPathComponent())
-        }
-        // A month folder, as `11` inside `2024`.
-        if name.count == 2, Int(name).map({ (1...12).contains($0) }) == true,
-           ArchiveLayout.yearNumber(url.deletingLastPathComponent().lastPathComponent) != nil {
-            return .notTopOfArchive(parent: url.deletingLastPathComponent().deletingLastPathComponent())
-        }
-        return layout.folders.isEmpty ? .notTopOfArchive(parent: nil) : .looksRight
+        return .usable
     }
 }
 

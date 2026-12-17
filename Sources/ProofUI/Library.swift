@@ -1728,7 +1728,6 @@ public final class Library {
         guard archiving === session, currentArchive?.url == url else { return }
         session.layout = checked.0
         session.check = checked.1
-        if case .notTopOfArchive(let parent) = checked.1 { session.suggestedDirectory = parent } else { session.suggestedDirectory = nil }
         if checked.1 == .refused { return }
         session.index = checked.2
         session.newItems = checked.3

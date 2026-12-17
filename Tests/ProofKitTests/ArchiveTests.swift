@@ -64,19 +64,12 @@ final class ArchiveTests {
         #expect(!ArchiveDestinationCheck.isInBin(URL(fileURLWithPath: "/Volumes/photo/Albums")))
     }
 
-    @Test("A year or album folder, or one without dated folders, gets a note that it isn't the top")
-    func notTopOfArchive() throws {
-        let albums = try makeFolder("Albums")
+    @Test("Any folder outside a bin is used as picked, a year folder or an empty one included")
+    func anyFolderIsUsable() throws {
         let year = try makeFolder("Albums/2024")
-        let album = try makeFolder("Albums/2024/2024-11 Toronto")
-        #expect(ArchiveDestinationCheck.check(albums, layout: ArchiveLayout.read(at: albums)) == .looksRight)
-        func parent(_ check: ArchiveDestinationCheck) -> String? {
-            if case .notTopOfArchive(let parent?) = check { parent.path } else { nil }
-        }
-        #expect(parent(ArchiveDestinationCheck.check(year, layout: ArchiveLayout.read(at: year))) == albums.path)
-        #expect(parent(ArchiveDestinationCheck.check(album, layout: ArchiveLayout.read(at: album))) == year.path)
         let empty = try makeFolder("Empty")
-        #expect(ArchiveDestinationCheck.check(empty, layout: ArchiveLayout.read(at: empty)) == .notTopOfArchive(parent: nil))
+        #expect(ArchiveDestinationCheck.check(year, layout: ArchiveLayout.read(at: year)) == .usable)
+        #expect(ArchiveDestinationCheck.check(empty, layout: ArchiveLayout.read(at: empty)) == .usable)
     }
 
     @Test("A destination whose drive isn't connected is reported as unavailable")

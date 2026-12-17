@@ -15,7 +15,7 @@ Two rules stand in the way. The project rules say original photos are never writ
 - **A photo files with its companions as one item**: its `.proof` and `.xmp` sidecars and, for a RAW, the JPEG or HEIC of its name with theirs. Sidecars are copied with `NSFileCoordinator`.
 - **Nothing is overwritten.** An identical file already in the folder counts as copied. A different file of the same name leaves the whole photo where it was.
 - **"Already archived" is decided across the whole archive** by name, size and capture time, since camera numbering restarts after 9999 and photos move between albums. Names and sizes are listed each time; capture times are read only where name and size match, and kept in Application Support so a later import over the network doesn't read them again.
-- **The archive's top folder is checked when it is picked.** A folder in the Trash or a NAS recycle bin is refused, since it holds old copies. A year or album folder, or one with no dated folders, gets a note naming the folder above. A folder whose drive isn't connected files nothing.
+- **The folder picked is the archive, as it is.** Proof files into whatever folder the person picks and says nothing about its name or contents; the folder rows already show where each photo will go. A folder in the Trash or a NAS recycle bin is refused, since it holds old copies. A folder whose drive isn't connected files nothing.
 
 ## Consequences
 - Proof can empty a working folder into the archive without leaving duplicates, and the person never has to check by hand which photos were filed.
