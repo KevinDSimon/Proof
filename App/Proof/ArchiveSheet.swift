@@ -79,7 +79,7 @@ struct ArchiveSheet: View {
     private var archiveSection: some View {
         Section {
             // The folder's name as text and the button beside it, so the button's title isn't read as the pick.
-            LabeledContent("Archive") {
+            LabeledContent("Location") {
                 HStack(spacing: 8) {
                     Text(session.destinationName ?? "None")
                         .foregroundStyle(session.destinationName == nil ? .secondary : .primary)
