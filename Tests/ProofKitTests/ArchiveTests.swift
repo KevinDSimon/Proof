@@ -165,6 +165,18 @@ final class ArchiveTests {
         #expect(trashed.names == ["IMG_0001.JPG", "IMG_0001.JPG.proof"])
     }
 
+    @Test("With no folders, photos are filed straight into the archive's top folder")
+    func filesWithoutFolders() async throws {
+        let (archive, card) = try (makeFolder("Albums"), makeFolder("Card"))
+        try photo("IMG_0001.JPG", in: card, taken: "2024:11:05 10:00:00")
+        let items = ArchiveItem.items(named: ["IMG_0001.JPG"], in: card)
+        let folder = ArchivePattern.noFolders.folder(for: items[0].day, precision: .day, name: "Toronto")
+        #expect(folder.isEmpty)
+        let result = await ArchiveFiler().file([(items, folder)], into: archive, removingOriginals: false)
+        #expect(result.copied.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: archive.path) == ["IMG_0001.JPG"])
+    }
+
     @Test("No original moves when a companion fails to copy, and nothing is left in the archive")
     func companionFails() async throws {
         let (archive, card) = try (makeFolder("Albums"), makeFolder("Card"))

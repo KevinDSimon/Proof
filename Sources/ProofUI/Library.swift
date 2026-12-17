@@ -1793,13 +1793,14 @@ public final class Library {
         }
         var changed: Set<FileReference> = [archiveFolder]
         for path in result.folders {
-            for depth in 1..<path.count { changed.insert(FileReference(locationID: archiveFolder.locationID,
+            // A path is empty when the photos went straight into the archive.
+            for depth in stride(from: 1, to: path.count, by: 1) { changed.insert(FileReference(locationID: archiveFolder.locationID,
                                                                        relativePath: archiveFolder.relativePath + path.prefix(depth))) }
         }
         for folder in changed.sorted(by: { $0.relativePath.count < $1.relativePath.count }) {
             await load(folder, force: true)
         }
-        if let first = result.folders.first {
+        if let first = result.folders.first, !first.isEmpty {
             let folder = FileReference(locationID: archiveFolder.locationID, relativePath: archiveFolder.relativePath + first)
             await load(folder, force: true)
             selection = .folder(folder)

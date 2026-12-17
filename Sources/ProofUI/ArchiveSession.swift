@@ -96,7 +96,12 @@ public final class ArchiveSession {
     var precision: ArchiveDatePrecision { layout.datePrecision ?? grouping.precision }
 
     func makeRows() {
-        rows = grouping.groups(newItems ?? []).map(row)
+        // Without folders there is one group, filed into the archive's top folder.
+        if pattern == .noFolders {
+            rows = (newItems ?? []).isEmpty ? [] : [Row(group: ArchiveGroup(items: newItems ?? []), name: "", suggestion: nil)]
+        } else {
+            rows = grouping.groups(newItems ?? []).map(row)
+        }
     }
 
     private func row(_ group: ArchiveGroup) -> Row {

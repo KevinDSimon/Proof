@@ -46,19 +46,28 @@ struct ArchiveSheet: View {
                 if session.destinationName != nil, session.newItems != nil {
                     Section {
                         Picker("Folders", selection: $session.pattern) {
-                            ForEach(ArchivePattern.allCases, id: \.self) { Text($0.title) }
+                            Text(ArchivePattern.noFolders.title).tag(ArchivePattern.noFolders)
+                            Divider()
+                            ForEach(ArchivePattern.allCases.filter { $0 != .noFolders }, id: \.self) { Text($0.title) }
                         }
-                        Picker("Group", selection: $session.grouping) {
-                            ForEach(ArchiveGrouping.allCases, id: \.self) { Text($0.title) }
+                        if session.pattern != .noFolders {
+                            Picker("Group", selection: $session.grouping) {
+                                ForEach(ArchiveGrouping.allCases, id: \.self) { Text($0.title) }
+                            }
                         }
                         if session.canRemoveOriginals {
-                            Picker("After Copying", selection: $session.removesOriginals) {
-                                Text("Keep Originals").tag(false)
-                                Text("Move Originals to Trash").tag(true)
+                            Picker("Photos", selection: $session.removesOriginals) {
+                                Text("Copy").tag(false)
+                                Text("Move").tag(true)
+                            }
+                            .segmentedPicker()
+                            if session.removesOriginals {
+                                Text("Originals go to the Trash after each copy is checked.")
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
-                    if !session.rows.isEmpty { folders }
+                    if session.pattern != .noFolders, !session.rows.isEmpty { folders }
                 }
             }
             .formStyle(.grouped)

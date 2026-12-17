@@ -72,6 +72,8 @@ public enum ArchivePattern: String, CaseIterable, Codable, Sendable {
     case dateName
     /// `2024/11/05`
     case yearMonthDay
+    /// No folders: the photos go straight into the archive's top folder.
+    case noFolders
 
     public var title: String {
         switch self {
@@ -79,6 +81,7 @@ public enum ArchivePattern: String, CaseIterable, Codable, Sendable {
         case .yearMonth: "Year › Month"
         case .dateName: "Date Name"
         case .yearMonthDay: "Year › Month › Day"
+        case .noFolders: "None"
         }
     }
 
@@ -95,6 +98,7 @@ public enum ArchivePattern: String, CaseIterable, Codable, Sendable {
         case .yearMonth: return [day.yearText, day.monthText]
         case .dateName: return [dated]
         case .yearMonthDay: return [day.yearText, day.monthText, day.dayText]
+        case .noFolders: return []
         }
     }
 }
