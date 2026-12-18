@@ -46,6 +46,9 @@ public struct LibraryPlatform: Sendable {
     public var photosThumbnail: (@Sendable (_ localIdentifier: String, _ maxPixelSize: Int) async -> CGImage?)?
     /// With Limited Photos access, shows the system's sheet for choosing more photos Proof may see.
     public var allowMorePhotos: (@MainActor () -> Void)?
+    /// Mac: the top folders of the drives connected now, where Proof looks for memory cards (#586).
+    /// `nil` where cards aren't imported.
+    public var connectedVolumes: (@MainActor () -> [URL])?
 
     public init(clickModifiers: @escaping @MainActor () -> EventModifiers,
                 beep: @escaping @MainActor () -> Void,
@@ -58,7 +61,8 @@ public struct LibraryPlatform: Sendable {
                 tapSelectsPhoto: @escaping @MainActor () -> Bool = { false },
                 folderName: (@MainActor (URL) -> String)? = nil,
                 photosThumbnail: (@Sendable (_ localIdentifier: String, _ maxPixelSize: Int) async -> CGImage?)? = nil,
-                allowMorePhotos: (@MainActor () -> Void)? = nil) {
+                allowMorePhotos: (@MainActor () -> Void)? = nil,
+                connectedVolumes: (@MainActor () -> [URL])? = nil) {
         self.clickModifiers = clickModifiers
         self.beep = beep
         self.revealFiles = revealFiles
@@ -71,6 +75,7 @@ public struct LibraryPlatform: Sendable {
         self.folderName = folderName
         self.photosThumbnail = photosThumbnail
         self.allowMorePhotos = allowMorePhotos
+        self.connectedVolumes = connectedVolumes
     }
 }
 

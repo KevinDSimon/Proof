@@ -38,7 +38,7 @@ struct ArchiveSheet: View {
 
     private var confirming: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(session.photoCount == 1 ? "File 1 Photo to Archive" : "File \(session.photoCount) Photos to Archive")
+            Text(session.title)
                 .font(.headline)
                 .padding([.horizontal, .top], 20)
             Form {

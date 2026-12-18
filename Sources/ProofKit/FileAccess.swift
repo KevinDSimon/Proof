@@ -339,3 +339,46 @@ public final class FileAccess {
         url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
     }
 }
+
+/// The memory cards the person let Proof read (#586), by card. Kept apart from the saved locations:
+/// a card isn't a folder in the sidebar, and its grant is used only while the card is plugged in.
+public struct CardGrants {
+    let system: any BookmarkSystem
+    let defaults: UserDefaults
+    static let key = "cardBookmarks"
+
+    public init(system: any BookmarkSystem = SystemBookmarks(), defaults: UserDefaults = .standard) {
+        self.system = system
+        self.defaults = defaults
+    }
+
+    /// The folder granted on the card, with its access started, or `nil` when none was granted.
+    /// A grant for another card that took the same name doesn't resolve onto this one.
+    public func open(_ card: Card) -> URL? {
+        guard let data = stored[card.id], let url = try? system.resolve(data).url,
+              isOn(card, url), system.startAccessing(url) else { return nil }
+        return url
+    }
+
+    /// Keeps the grant for `url`, chosen in the folder picker, and starts its access. `nil` when
+    /// `url` isn't on the card.
+    public func grant(_ card: Card, url: URL) throws -> URL? {
+        guard isOn(card, url) else { return nil }
+        var grants = stored
+        grants[card.id] = try system.bookmarkData(for: url)
+        defaults.set(grants, forKey: Self.key)
+        return system.startAccessing(url) ? url : nil
+    }
+
+    public func close(_ url: URL) {
+        system.stopAccessing(url)
+    }
+
+    private var stored: [String: Data] {
+        defaults.dictionary(forKey: Self.key) as? [String: Data] ?? [:]
+    }
+
+    private func isOn(_ card: Card, _ url: URL) -> Bool {
+        system.volumeURL(of: url)?.standardizedFileURL == card.url.standardizedFileURL
+    }
+}

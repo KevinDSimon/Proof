@@ -82,6 +82,8 @@ public final class Library {
         case grantWrite(SavedLocation)
         /// Mac: the folder linked photos are moved to (Move to Folder…).
         case moveLinked([PhotoReference])
+        /// Mac: the memory card, chosen once so Proof may read it (#586).
+        case allowCard(Card)
     }
 
     public private(set) var locations: [SavedLocation] = []
@@ -395,6 +397,7 @@ public final class Library {
         linkedPhotos = Self.makeLinkedPhotoStore(platform: platform)
         refreshLocations()
         observeSystem()
+        refreshCards()
         looks.onChange = { [weak self] in self?.refreshEditedThumbnails() }
         // Before All Photos, the selection was saved as a folder reference.
         selection = UserDefaults.standard.data(forKey: Self.selectionKey).flatMap { data in
@@ -1732,6 +1735,7 @@ public final class Library {
         session.index = checked.2
         session.newItems = checked.3
         session.archivedCount = items.count - checked.3.count
+        if let card = session.card { updateCard(card.id) { $0.newCount = checked.3.count } }
         session.pattern = checked.0.detected?.pattern ?? session.pattern
         session.makeRows()
     }
@@ -1812,7 +1816,132 @@ public final class Library {
     public func endArchiving() {
         if case .filing = archiving?.phase { return }
         releasePendingArchive()
+        let card = archiving?.card
         archiving = nil
+        // The archive may be new, or have the photos just filed.
+        if let card { Task { await count(card) } }
+    }
+
+    // MARK: Memory cards
+
+    /// A memory card plugged in now, with what Proof knows of its photos (#586).
+    public struct CardStatus: Identifiable {
+        public let card: Card
+        /// Whether the person has let Proof read the card.
+        public var isAllowed = false
+        /// Every photo on the card, once read.
+        public var photoCount: Int?
+        /// The photos not in the archive yet, once checked. `nil` with no archive chosen.
+        public var newCount: Int?
+
+        public var id: String { card.id }
+
+        /// “86 new photos, 412 already archived”, or the photos on the card while there is no archive.
+        public var countText: String? {
+            guard let photoCount else { return nil }
+            guard let newCount else { return photoCount == 1 ? "1 photo" : "\(photoCount) photos" }
+            if newCount == 0 { return photoCount == 1 ? "Already archived" : "All \(photoCount) photos archived" }
+            let new = newCount == 1 ? "1 new photo" : "\(newCount) new photos"
+            return newCount == photoCount ? new : "\(new), \(photoCount - newCount) already archived"
+        }
+
+        /// Whether Import has anything to do, as far as is known.
+        public var hasNewPhotos: Bool { newCount != 0 && photoCount != 0 }
+    }
+
+    public private(set) var cards: [CardStatus] = []
+    /// Each allowed card's photos, read once while it is plugged in.
+    private var cardItems: [Card.ID: [ArchiveItem]] = [:]
+    /// The folder each plugged-in card was allowed through, held while the card is plugged in.
+    private var cardAccess: [Card.ID: URL] = [:]
+
+    private let cardGrants = CardGrants()
+
+    /// Finds the cards plugged in now, and reads the photos of those the person allowed.
+    private func refreshCards() {
+        guard let volumes = platform.connectedVolumes?() else { return }
+        let found = volumes.compactMap { Card.at($0) }
+        for (id, url) in cardAccess where !found.contains(where: { $0.id == id }) {
+            cardGrants.close(url)
+            cardAccess[id] = nil
+            cardItems[id] = nil
+        }
+        for card in found where cardAccess[card.id] == nil {
+            cardAccess[card.id] = cardGrants.open(card)
+        }
+        cards = found.map { card in
+            cards.first { $0.id == card.id } ?? CardStatus(card: card, isAllowed: cardAccess[card.id] != nil)
+        }
+        for status in cards where status.isAllowed && status.photoCount == nil {
+            Task { await count(status.card) }
+        }
+    }
+
+    /// Keeps the folder the person chose on the card, and goes on to import from it.
+    private func allow(_ card: Card, with url: URL) throws {
+        guard let granted = try cardGrants.grant(card, url: url) else {
+            errorMessage = "Choose “\(card.name)” to import from it."
+            return
+        }
+        if let held = cardAccess[card.id] { cardGrants.close(held) }
+        cardAccess[card.id] = granted
+        cardItems[card.id] = nil
+        updateCard(card.id) { $0.isAllowed = true }
+        importCard(card)
+    }
+
+    private func updateCard(_ id: Card.ID, _ change: (inout CardStatus) -> Void) {
+        guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
+        change(&cards[index])
+    }
+
+    /// The card's photos, read once.
+    private func items(on card: Card) async -> [ArchiveItem]? {
+        if let items = cardItems[card.id] { return items }
+        guard let url = cardAccess[card.id] else { return nil }
+        let items = await Task.detached { Card.items(in: url) }.value
+        guard cardAccess[card.id] == url else { return nil }
+        cardItems[card.id] = items
+        updateCard(card.id) { $0.photoCount = items.count }
+        return items
+    }
+
+    /// Reads the card's photos and how many of them the archive doesn't have yet.
+    private func count(_ card: Card) async {
+        guard let items = await items(on: card) else { return }
+        guard let archive = currentArchive, let root = archive.url else {
+            updateCard(card.id) { $0.newCount = nil }
+            return
+        }
+        let cacheURL = Self.archiveIndexURL(for: root)
+        let newCount = await Task.detached {
+            var index = ArchiveIndex.read(at: root, keeping: ArchiveIndex.load(from: cacheURL))
+            let count = items.filter { !index.contains($0, root: root) }.count
+            try? index.save(to: cacheURL)
+            return count
+        }.value
+        updateCard(card.id) { $0.newCount = newCount }
+    }
+
+    public var canImportCards: Bool { !isEditing && archiving == nil && fileAccess != nil }
+
+    /// The card's Import: File to Archive's sheet for the photos on the card not yet archived. The
+    /// first time, the person allows Proof to read the card.
+    public func importCard(_ card: Card) {
+        guard canImportCards else { return }
+        guard cardAccess[card.id] != nil else {
+            requestFolder(.allowCard(card))
+            return
+        }
+        let session = ArchiveSession(photoCount: cardItems[card.id]?.count ?? 0, sources: [],
+                                     canRemoveOriginals: false, card: card)
+        archiving = session
+        Task {
+            guard let items = await items(on: card), archiving === session else { return }
+            session.photoCount = items.count
+            session.items = items
+            await checkArchive(for: session)
+        }
     }
 
     /// Photo › Show Original (backslash): the photo without its edit, to compare. Any change to
@@ -3285,7 +3414,11 @@ public final class Library {
 
     /// Where the folder picker opens: the folder being granted again, otherwise the system default.
     public var folderPickerDirectory: URL? {
-        if case .grantWrite(let location) = folderRequest { FileAccess.writeGrantFolder(for: location.lastKnownURL) } else { nil }
+        switch folderRequest {
+        case .grantWrite(let location): FileAccess.writeGrantFolder(for: location.lastKnownURL)
+        case .allowCard(let card): card.url
+        default: nil
+        }
     }
 
     public var folderPickerMessage: String {
@@ -3298,6 +3431,8 @@ public final class Library {
             photos.count == 1
                 ? "Choose a folder for “\(displayName(of: photos[0]))”. Its edit and rating go with it."
                 : "Choose a folder for \(photos.count) photos. Their edits and ratings go with them."
+        case .allowCard(let card):
+            "Proof needs permission to read “\(card.name)”. Proof only copies from the card and never changes it."
         }
     }
 
@@ -3305,6 +3440,7 @@ public final class Library {
         switch folderRequest {
         case .grantWrite: "Grant Access"
         case .moveLinked: "Move"
+        case .allowCard: "Allow"
         default: "Open"
         }
     }
@@ -3369,6 +3505,8 @@ public final class Library {
                 try fileAccess.add(url)
                 refreshLocations()
                 move(photos, to: url)
+            case .allowCard(let card):
+                try allow(card, with: url)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -3446,6 +3584,7 @@ public final class Library {
             switch event {
             case .volumesChanged:
                 recheckLocations()
+                refreshCards()
             case .becameActive:
                 // Coming back from the Finder, where the LUT library may have changed.
                 looks.reload()

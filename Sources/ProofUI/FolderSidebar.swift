@@ -112,11 +112,49 @@ public struct FolderSidebar: View {
                     .tag(SidebarItem.folder(LinkedPhotoStore.folder))
             }
         }
+        // Mac: memory cards while they are plugged in, to import from rather than browse (#586).
+        if !library.cards.isEmpty {
+            Section("Cards") {
+                ForEach(library.cards) { status in
+                    CardRow(library: library, status: status)
+                }
+            }
+        }
         if !library.locations.isEmpty {
             Section("Folders") {
                 ForEach(library.locations) { location in
                     LocationRow(library: library, location: location) { removing = $0 }
                 }
+            }
+        }
+    }
+}
+
+/// A memory card with how many of its photos are new, and its Import button. It has no tag, so it
+/// isn't selected: the card is imported from, not browsed.
+private struct CardRow: View {
+    let library: Library
+    let status: Library.CardStatus
+
+    var body: some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading) {
+                    Text(status.card.name)
+                    if let count = status.countText {
+                        Text(count)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: "sdcard")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if status.hasNewPhotos {
+                Button("Import") { library.importCard(status.card) }
+                    .disabled(!library.canImportCards)
+                    .help("Copy the photos on this card that aren't in the archive yet. The card isn't changed.")
             }
         }
     }
