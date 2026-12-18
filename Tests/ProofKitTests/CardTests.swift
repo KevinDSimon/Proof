@@ -32,6 +32,16 @@ final class CardTests {
         #expect(Card.at(file, isRemovable: true) == nil)
     }
 
+    @Test("A folder on a card is on the card, so it can't be the archive; a folder on a fixed drive isn't")
+    func containing() throws {
+        let card = try makeFolder("Card")
+        let folder = try makeFolder("Card/DCIM/100CANON")
+        try makeFolder("Fixed")
+        #expect(Card.containing(folder, volume: card, isRemovable: true)?.url == card)
+        #expect(Card.containing(folder, volume: card, isRemovable: false) == nil)
+        #expect(Card.containing(root, volume: root.appendingPathComponent("Fixed"), isRemovable: true) == nil)
+    }
+
     @Test("A card's photos are read from every DCIM folder, RAW and JPEG pairs as one, nothing outside DCIM")
     func items() throws {
         let card = try makeFolder("Card")

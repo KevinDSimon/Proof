@@ -29,6 +29,13 @@ public struct Card: Identifiable, Equatable, Sendable {
                     name: values?.volumeName ?? volume.lastPathComponent, url: volume)
     }
 
+    /// The card `url` is on, or `nil` when it isn't on one. A folder on a card can't be the archive,
+    /// since Proof never writes to a card. `volume` and `isRemovable` are read when not given.
+    public static func containing(_ url: URL, volume: URL? = nil, isRemovable: Bool? = nil) -> Card? {
+        guard let volume = volume ?? (try? url.resourceValues(forKeys: [.volumeURLKey]))?.volume else { return nil }
+        return at(volume, isRemovable: isRemovable)
+    }
+
     /// The photos under the card's `DCIM` folder, one item per photo, as File to Archive files them.
     /// `root` is the folder the person allowed: the card, or a folder on it.
     public static func items(in root: URL) -> [ArchiveItem] {
