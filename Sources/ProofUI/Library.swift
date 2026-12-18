@@ -1682,6 +1682,10 @@ public final class Library {
             session.refusal = "“\(url.lastPathComponent)” is in the Trash or a recycle bin, which holds old copies. Choose the archive’s folder."
             return
         }
+        if let card = Card.containing(url) {
+            session.refusal = "“\(url.lastPathComponent)” is on the memory card “\(card.name)”, and Proof never writes to a card. Choose the archive’s folder."
+            return
+        }
         releasePendingArchive()
         isAccessingPendingArchive = url.startAccessingSecurityScopedResource()
         pendingArchive = url
@@ -1764,6 +1768,7 @@ public final class Library {
         }
         guard let archiveFolder, let root = url(of: archiveFolder) else { return }
         session.rememberRemoving()
+        session.archiveURL = root
         let plan = session.plan
         let removing = session.removesOriginals && session.canRemoveOriginals
         session.phase = .filing(fractionDone: 0)
@@ -1845,6 +1850,13 @@ public final class Library {
             return newCount == photoCount ? new : "\(new), \(photoCount - newCount) already archived"
         }
 
+        /// The same, shorter, for a narrow sidebar: “86 new, 412 archived”.
+        public var shortCountText: String? {
+            guard let photoCount, let newCount, newCount != photoCount else { return countText }
+            if newCount == 0 { return "All archived" }
+            return "\(newCount) new, \(photoCount - newCount) archived"
+        }
+
         /// Whether Import has anything to do, as far as is known.
         public var hasNewPhotos: Bool { newCount != 0 && photoCount != 0 }
     }
@@ -1872,7 +1884,13 @@ public final class Library {
         cards = found.map { card in
             cards.first { $0.id == card.id } ?? CardStatus(card: card, isAllowed: cardAccess[card.id] != nil)
         }
-        for status in cards where status.isAllowed && status.photoCount == nil {
+        recountCards()
+    }
+
+    /// Counts each allowed card's new photos again, as when the archive's drive comes or goes or
+    /// its folder is removed from the sidebar.
+    private func recountCards() {
+        for status in cards where status.isAllowed {
             Task { await count(status.card) }
         }
     }
@@ -3524,6 +3542,8 @@ public final class Library {
         if selection?.folder?.locationID == location.id { selection = nil }
         refreshLocations()
         if selection?.isAcrossFolders == true { readAllPhotos() }
+        // The archive may have been in it.
+        recountCards()
     }
 
     /// Reads every folder already read again, on local disks and network volumes, after checking

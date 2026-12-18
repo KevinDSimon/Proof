@@ -137,29 +137,36 @@ private struct CardRow: View {
     let status: Library.CardStatus
 
     var body: some View {
-        HStack {
-            Label {
-                VStack(alignment: .leading) {
+        Label {
+            VStack(alignment: .leading) {
+                // Import on the name's line leaves the count the row's whole width.
+                HStack {
                     Text(status.card.name)
-                    if let count = status.countText {
-                        Text(count)
-                            .foregroundStyle(.secondary)
+                    Spacer()
+                    if status.hasNewPhotos {
+                        // Link text, as a missing folder's Locate…, so the sidebar's row actions read alike.
+                        Button { library.importCard(status.card) } label: {
+                            Text("Import").minimumTouchTarget()
+                        }
+                            .buttonStyle(.borderless)
+                            .disabled(!library.canImportCards)
+                            .help("Copy the photos on this card that aren't in the archive yet. The card isn't changed.")
                     }
                 }
-            } icon: {
-                Image(systemName: "sdcard")
+                if let count = status.countText, let short = status.shortCountText {
+                    // The Mac's sidebar rows don't grow to wrap a line, so a narrow sidebar
+                    // shows the shorter count rather than cutting it off.
+                    ViewThatFits(in: .horizontal) {
+                        Text(count)
+                        Text(short)
+                    }
+                    .lineLimit(1)
                     .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if status.hasNewPhotos {
-                // Link text, as a missing folder's Locate…, so the sidebar's row actions read alike.
-                Button { library.importCard(status.card) } label: {
-                    Text("Import").minimumTouchTarget()
                 }
-                    .buttonStyle(.borderless)
-                    .disabled(!library.canImportCards)
-                    .help("Copy the photos on this card that aren't in the archive yet. The card isn't changed.")
             }
+        } icon: {
+            Image(systemName: "sdcard")
+                .foregroundStyle(.secondary)
         }
     }
 }

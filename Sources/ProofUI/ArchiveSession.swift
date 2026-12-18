@@ -35,6 +35,8 @@ public final class ArchiveSession {
     public internal(set) var layout = ArchiveLayout(folders: [])
     /// Why the folder just picked can't be the archive.
     public internal(set) var refusal: String?
+    /// The archive's top folder, once filing starts.
+    var archiveURL: URL?
 
     // The photos.
     var items: [ArchiveItem]?
@@ -201,14 +203,40 @@ public final class ArchiveSession {
         return isExisting(row) ? count + " · existing" : count
     }
 
-    /// The summary at the end, as “212 moved, 3 left”, with the photos that were in the archive already.
-    public func summary(of result: ArchiveFiler.Result) -> String {
-        var parts: [String] = []
-        if !result.moved.isEmpty { parts.append("\(result.moved.count) moved") }
-        if !result.copied.isEmpty { parts.append("\(result.copied.count) copied") }
-        if !result.left.isEmpty || parts.isEmpty { parts.append("\(result.left.count) left") }
+    /// The summary's title: “212 Photos Copied”, or “209 of 212 Photos Filed” when some stayed.
+    public func title(of result: ArchiveFiler.Result) -> String {
+        let filed = result.filedCount
+        let total = filed + result.left.count
+        if filed == 0 { return total == 1 ? "The Photo Wasn’t Filed" : "No Photos Were Filed" }
+        if !result.left.isEmpty { return "\(filed) of \(total) Photos Filed" }
+        let verb = result.moved.isEmpty ? "Copied" : result.copied.isEmpty ? "Moved" : "Filed"
+        return filed == 1 ? "1 Photo \(verb)" : "\(filed) Photos \(verb)"
+    }
+
+    /// The line under it: where they went, the originals sent to the Trash, and the photos the
+    /// archive had already.
+    public func subtitle(of result: ArchiveFiler.Result) -> String {
+        var parts = ["Into “\(destinationName ?? "")”"]
+        if !result.moved.isEmpty { parts.append("originals in the Trash") }
         if archivedCount > 0 { parts.append("\(archivedCount) already archived") }
-        return parts.joined(separator: ", ")
+        return parts.joined(separator: " · ")
+    }
+
+    /// The folders filed into, as the confirm rows showed them, with how many photos each took.
+    public func filedFolders(of result: ArchiveFiler.Result) -> [(path: String, count: Int)] {
+        let filed = result.copied + result.moved
+        return rows.compactMap { row in
+            let count = row.group.items.filter { filed.contains($0) }.count
+            guard count > 0 else { return nil }
+            let path = pathText(of: row)
+            return (path.isEmpty ? "Top folder" : path, count)
+        }
+    }
+
+    /// The folders filed into, for Show in Finder.
+    public func filedFolderURLs(of result: ArchiveFiler.Result) -> [URL] {
+        guard let archiveURL else { return [] }
+        return result.folders.map { $0.reduce(archiveURL) { $0.appendingPathComponent($1) } }
     }
 
     private static let utc = TimeZone(secondsFromGMT: 0)!

@@ -182,22 +182,65 @@ struct ArchiveSheet: View {
 
     // MARK: Done
 
+    /// What was filed and where, as the confirm view showed the folders, and why any photo stayed.
     private func done(_ result: ArchiveFiler.Result) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(session.summary(of: result),
-                  systemImage: result.left.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
-                .font(.headline)
-            ForEach(Self.reasons, id: \.reason) { reason, title in
+        VStack(spacing: 0) {
+            VStack(spacing: 6) {
+                Image(systemName: result.left.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
+                    .font(.system(size: 44, weight: .light))
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 4)
+                    .accessibilityHidden(true)
+                Text(session.title(of: result))
+                    .font(.title2.weight(.semibold))
+                Text(session.subtitle(of: result))
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding([.horizontal, .top], 20)
+            let folders = session.filedFolders(of: result)
+            let stayed = Self.reasons.compactMap { reason, title in
                 let names = result.left.filter { $0.reason == reason }.map(\.item.name)
-                if !names.isEmpty { list(title(names.count), names) }
+                return names.isEmpty ? nil : (title: title(names.count), names: names)
+            }
+            if !folders.isEmpty || !stayed.isEmpty {
+                Form {
+                    if !folders.isEmpty {
+                        Section(folders.count == 1 ? "1 Folder" : "\(folders.count) Folders") {
+                            ForEach(folders, id: \.path) { folder in
+                                LabeledContent {
+                                    Text(folder.count == 1 ? "1 photo" : "\(folder.count) photos")
+                                } label: {
+                                    Text(folder.path)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                    }
+                    ForEach(stayed, id: \.title) { group in
+                        Section {
+                            ForEach(group.names, id: \.self) { Text($0) }
+                        } header: {
+                            Text(group.title)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .frame(maxHeight: 420)
+                .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
+                if !folders.isEmpty {
+                    Button("Show in Finder") { library.showInFinder(session.filedFolderURLs(of: result)) }
+                }
                 Spacer()
                 Button("Done") { library.endArchiving() }
                     .keyboardShortcut(.defaultAction)
             }
+            .padding(20)
         }
-        .padding(20)
     }
 
     private static let reasons: [(reason: ArchiveFiler.Reason, title: (Int) -> String)] = [
@@ -210,18 +253,4 @@ struct ArchiveSheet: View {
         (.notTrashed, { $0 == 1 ? "1 photo was copied, but its original couldn’t be moved to the Trash:"
                                 : "\($0) photos were copied, but their originals couldn’t be moved to the Trash:" }),
     ]
-
-    private func list(_ title: String, _ names: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(names, id: \.self) { Text($0).foregroundStyle(.secondary) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 100)
-        }
-    }
 }
