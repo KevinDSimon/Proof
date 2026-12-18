@@ -152,11 +152,11 @@ private struct CardRow: View {
             }
             Spacer()
             if status.hasNewPhotos {
-                // As a missing folder's Locate…, so the sidebar's row actions read alike.
+                // Link text, as a missing folder's Locate…, so the sidebar's row actions read alike.
                 Button { library.importCard(status.card) } label: {
                     Text("Import").minimumTouchTarget()
                 }
-                    .controlSize(.small)
+                    .buttonStyle(.borderless)
                     .disabled(!library.canImportCards)
                     .help("Copy the photos on this card that aren't in the archive yet. The card isn't changed.")
             }
@@ -191,11 +191,8 @@ private struct LocationRow: View {
                 Button { library.requestFolder(.locate(location)) } label: {
                     Text("Locate…").minimumTouchTarget()
                 }
-                    .controlSize(.small)
-                    #if os(iOS)
-                    // Reads as a link and takes its own tap instead of selecting the row.
+                    // Reads as a link and, on iPad and iPhone, takes its own tap instead of selecting the row.
                     .buttonStyle(.borderless)
-                    #endif
             }
             .help("Proof can't find this folder. It was last at \(location.lastKnownURL.path).")
             .tag(SidebarItem.folder(root))
