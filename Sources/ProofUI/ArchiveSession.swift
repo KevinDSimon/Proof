@@ -23,8 +23,11 @@ public final class ArchiveSession {
     }
 
     public var phase = Phase.confirming
-    /// How many photos were chosen, before those already archived are taken out.
-    public let photoCount: Int
+    /// How many photos were chosen, before those already archived are taken out. For a card, all
+    /// of its photos, known once they are read.
+    public internal(set) var photoCount: Int
+    /// The memory card the photos are imported from (#586), or `nil` for photos in folders.
+    public let card: Card?
 
     // The archive.
     public internal(set) var destinationName: String?
@@ -66,8 +69,9 @@ public final class ArchiveSession {
 
     static let groupingKey = "archiveGrouping"
 
-    init(photoCount: Int, sources: [(url: URL, reference: FileReference)], canRemoveOriginals: Bool) {
+    init(photoCount: Int, sources: [(url: URL, reference: FileReference)], canRemoveOriginals: Bool, card: Card? = nil) {
         self.photoCount = photoCount
+        self.card = card
         self.sources = sources
         self.canRemoveOriginals = canRemoveOriginals
         grouping = UserDefaults.standard.string(forKey: Self.groupingKey).flatMap(ArchiveGrouping.init) ?? .trip
@@ -138,6 +142,11 @@ public final class ArchiveSession {
     }
 
     // MARK: Text
+
+    public var title: String {
+        if let card { return "Import from “\(card.name)”" }
+        return photoCount == 1 ? "File 1 Photo to Archive" : "File \(photoCount) Photos to Archive"
+    }
 
     public var isReady: Bool {
         guard case .confirming = phase, destinationName != nil, let newItems, !newItems.isEmpty else { return false }

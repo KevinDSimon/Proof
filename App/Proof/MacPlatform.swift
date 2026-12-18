@@ -40,7 +40,11 @@ extension LibraryPlatform {
             }
         },
         reducesMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
-        photosThumbnail: photosThumbnail
+        photosThumbnail: photosThumbnail,
+        connectedVolumes: {
+            FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeIsRemovableKey],
+                                                  options: [.skipHiddenVolumes]) ?? []
+        }
     )
 
     /// A linked photo's thumbnail from Photos, which may come from iCloud but is never the

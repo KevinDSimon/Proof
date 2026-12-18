@@ -112,11 +112,53 @@ public struct FolderSidebar: View {
                     .tag(SidebarItem.folder(LinkedPhotoStore.folder))
             }
         }
+        // Mac: memory cards while they are plugged in, to import from rather than browse (#586).
+        if !library.cards.isEmpty {
+            Section("Cards") {
+                ForEach(library.cards) { status in
+                    CardRow(library: library, status: status)
+                }
+            }
+        }
         if !library.locations.isEmpty {
             Section("Folders") {
                 ForEach(library.locations) { location in
                     LocationRow(library: library, location: location) { removing = $0 }
                 }
+            }
+        }
+    }
+}
+
+/// A memory card with how many of its photos are new, and its Import button. It has no tag, so it
+/// isn't selected: the card is imported from, not browsed.
+private struct CardRow: View {
+    let library: Library
+    let status: Library.CardStatus
+
+    var body: some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading) {
+                    Text(status.card.name)
+                    if let count = status.countText {
+                        Text(count)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: "sdcard")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if status.hasNewPhotos {
+                // Link text, as a missing folder's Locate…, so the sidebar's row actions read alike.
+                Button { library.importCard(status.card) } label: {
+                    Text("Import").minimumTouchTarget()
+                }
+                    .buttonStyle(.borderless)
+                    .disabled(!library.canImportCards)
+                    .help("Copy the photos on this card that aren't in the archive yet. The card isn't changed.")
             }
         }
     }
@@ -149,11 +191,8 @@ private struct LocationRow: View {
                 Button { library.requestFolder(.locate(location)) } label: {
                     Text("Locate…").minimumTouchTarget()
                 }
-                    .controlSize(.small)
-                    #if os(iOS)
-                    // Reads as a link and takes its own tap instead of selecting the row.
+                    // Reads as a link and, on iPad and iPhone, takes its own tap instead of selecting the row.
                     .buttonStyle(.borderless)
-                    #endif
             }
             .help("Proof can't find this folder. It was last at \(location.lastKnownURL.path).")
             .tag(SidebarItem.folder(root))
