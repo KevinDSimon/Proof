@@ -152,7 +152,11 @@ private struct CardRow: View {
             }
             Spacer()
             if status.hasNewPhotos {
-                Button("Import") { library.importCard(status.card) }
+                // As a missing folder's Locate…, so the sidebar's row actions read alike.
+                Button { library.importCard(status.card) } label: {
+                    Text("Import").minimumTouchTarget()
+                }
+                    .controlSize(.small)
                     .disabled(!library.canImportCards)
                     .help("Copy the photos on this card that aren't in the archive yet. The card isn't changed.")
             }
