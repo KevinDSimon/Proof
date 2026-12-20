@@ -1,0 +1,32 @@
+{
+  "stock": "kodak_tmax_p3200",
+  "name": "Kodak T-MAX P3200",
+  "created": "2026-12-20",
+  "channel_model": "bw",
+  "development_time": 12,
+  "target_print": "ilford_mgrc_deluxe_grade2",
+  "reference_illuminant": "D55",
+  "source": {
+    "document": "Kodak Alaris F-4001, revised July 2018",
+    "url": "https://imaging.kodakalaris.com/sites/default/files/files/products/f4001_tmax_3200.pdf",
+    "sha256": "a6d735321d0411f1d5a8d689c4bb5bc67e450bd6173028b9d66009d0dcd85cae",
+    "density_curve": "PDF page 8, bottom-left characteristic curve, a raster image (576 by 565 pixels): KODAK PROFESSIONAL T-MAX Developer, rotary tube, 20 C, 12 minutes, daylight exposure, the time the sheet gives for EI 3200 at 20 C. Log exposure in lux-seconds, total diffuse visual density. The axes are mapped from the image's tick marks: log exposure -4.0 at x 79 to 1.0 at x 552, density 0 at y 493 to 4.0 at y 19.",
+    "log_sensitivity": "PDF page 7, lower spectral sensitivity curve, D = 1.0 above D-min, D-76 at 20 C, 1.4 s effective exposure, from the PDF's vector path. The axes are mapped from the plot frame, 250 to 750 nm and log sensitivity -1 to 3.",
+    "digitized_by": "The Proof project. The sensitivity from the PDF's vector path with PyMuPDF, its extra columns the PDF coordinates. The characteristic curve traced from the image's pixels, following the 12-minute dashes from column to column, with the toe below log exposure -3.2, where the four curves overlap, read by eye; its extra columns are the image's pixel coordinates.",
+    "license": "The digitized points are licensed CC BY-SA 4.0. The data sheet's rights stay with Kodak Alaris and Eastman Kodak Company."
+  },
+  "base_density": 0.3,
+  "max_density": 3.5,
+  "midgray_density": 0.75,
+  "sensitivity_last_nm": 665,
+  "layers": 4,
+  "rms_granularity": 18,
+  "density_tolerance": 0.03,
+  "assumptions": [
+    "The sheet plots no D-76 curve; its T-MAX Developer rotary-tube curve at 12 minutes, the time it gives for EI 3200 at 20 C, is used.",
+    "Base density 0.30 is just below the lowest traced density, 0.329; the sheet doesn't print the base alone.",
+    "The curve stops at 2.28; beyond it the density rolls off towards 3.5, which the sheet doesn't measure.",
+    "Sensitivity is measured from 420 nm; past 665 nm it is left out, because the plot reaches its lower edge at about 671 nm.",
+    "RMS granularity 18 is the sheet's, measured in D-76 at 20 C, a net diffuse density of 1.0 and a 48-micrometre aperture; the sheet gives none for T-MAX Developer at EI 3200."
+  ]
+}

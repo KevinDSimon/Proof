@@ -1,0 +1,32 @@
+{
+  "stock": "kodak_tmax_400",
+  "name": "Kodak T-MAX 400",
+  "created": "2026-12-20",
+  "channel_model": "bw",
+  "development_time": 8,
+  "target_print": "ilford_mgrc_deluxe_grade2",
+  "reference_illuminant": "D55",
+  "source": {
+    "document": "Kodak Alaris F-4043, revised February 2016",
+    "url": "https://imaging.kodakalaris.com/sites/default/files/files/products/f4043_tmax_400.pdf",
+    "sha256": "9bd252fdcf37019dc4fb73f40f4d316b28b814190a333b28e7d6c339689c9171",
+    "density_curve": "PDF page 8, top-left characteristic curve (F4043C): KODAK PROFESSIONAL Developer D-76, small tank, 20 C, 8 minutes, daylight exposure. Log exposure in lux-seconds, total diffuse visual density. The axes are mapped from the plot frame, which runs from -4.0 to 1.0 and from density 0 to 4; the sheet draws no tick marks.",
+    "log_sensitivity": "PDF page 7, dotted spectral sensitivity curve (F4043B), D = 1.0 above D-min, D-76 at 20 C. The axes are mapped from the plot frame, 250 to 750 nm and log sensitivity 0 to 4.",
+    "digitized_by": "The Proof project, from the PDF's vector paths with PyMuPDF. The extra columns are the points' PDF coordinates.",
+    "license": "The digitized points are licensed CC BY-SA 4.0. The data sheet's rights stay with Kodak Alaris and Eastman Kodak Company."
+  },
+  "base_density": 0.21,
+  "max_density": 3.5,
+  "midgray_density": 0.75,
+  "sensitivity_last_nm": 640,
+  "layers": 4,
+  "rms_granularity": 10,
+  "density_tolerance": 0.01,
+  "assumptions": [
+    "The sheet gives 7.5 minutes in D-76 at 20 C for a small tank at EI 400; its nearest plotted curve, 8 minutes, is used.",
+    "Base density 0.21 is just below the lowest plotted density, 0.223; the sheet doesn't print the base alone.",
+    "The curve stops at 2.17; beyond it the density rolls off towards 3.5, which the sheet doesn't measure.",
+    "Sensitivity is measured from 380 nm; past 640 nm, where the plotted curve ends, it is left out.",
+    "RMS granularity 10 is the sheet's, measured in D-76 at 20 C, a net diffuse density of 1.0 and a 48-micrometre aperture."
+  ]
+}

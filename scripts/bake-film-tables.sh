@@ -38,23 +38,29 @@ all_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fuji
   kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
   kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
   ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus
+  kodak_tmax_100 kodak_tmax_400 kodak_tmax_p3200
   fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 films=(${@:-$all_films})
 # CineStill 800T, adapted from Fotufilm under CC BY-SA 4.0 (Negs' data/FOTUFILM_LICENSE.txt).
 negs_commit=91bf26d
 negs_films=(cinestill_800t ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min
-  ilford_fp4_plus fujifilm_velvia_50)
-# Black-and-white, from Negs: Fotufilm's HP5 Plus, Delta 3200, Acros 100 II and FP4 Plus, and Negs'
-# own Tri-X 400 from Kodak's data sheet, all printed on Negs' Ilford Multigrade RC Deluxe
-# grade 2. Baked with spektrafilm at $grain_commit (scripts/film-bake-bw.py).
-bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus)
+  ilford_fp4_plus kodak_tmax_100 fujifilm_velvia_50)
+# Black-and-white, from Negs: Fotufilm's HP5 Plus, Delta 3200, Acros 100 II, FP4 Plus and T-MAX 100,
+# and Negs' own Tri-X 400 from Kodak's data sheet; and Proof's own T-MAX 400 and P3200 from
+# Kodak's data sheets (#596), made by scripts/film-datasheet.py from scripts/film-sources. All
+# print on Negs' Ilford Multigrade RC Deluxe grade 2. Baked with spektrafilm at $grain_commit
+# (scripts/film-bake-bw.py).
+bw_films=(ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus
+  kodak_tmax_100 kodak_tmax_400 kodak_tmax_p3200)
+datasheet_films=(kodak_tmax_400 kodak_tmax_p3200)
 # Slide films, viewed themselves rather than printed (#394): Fujifilm Velvia 50 from Negs,
 # adapted from Fotufilm, and spektrafilm's Provia 100F, Ektachrome 100 and Kodachrome 64.
 # Negatives with a scan table (#575, decision 0094), which new choices of them take.
 scanned_films=(kodak_portra_400 kodak_portra_160 kodak_ektar_100 kodak_gold_200 fujifilm_xtra_400
   kodak_portra_800 kodak_ultramax_400 fujifilm_pro_400h fujifilm_c200
   kodak_vision3_50d kodak_vision3_250d kodak_vision3_500t cinestill_800t
-  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus)
+  ilford_hp5_plus ilford_delta_3200 fujifilm_acros_100_ii kodak_trix400_d76_8min ilford_fp4_plus
+  kodak_tmax_100 kodak_tmax_400 kodak_tmax_p3200)
 slide_films=(fujifilm_velvia_50 fujifilm_provia_100f kodak_ektachrome_100 kodak_kodachrome_64)
 # A stock baked again at the same spektrafilm version gets a revision after a hyphen, and saved
 # edits keep the tables they recorded. X-TRA 400 was first printed on Kodak Portra Endura; on
@@ -103,6 +109,20 @@ fi
 for film in $negs_films; do
   "$work/venv/bin/python" -I scripts/film-negs-profile.py "$film" "$work/negs" "$work/spektrafilm" "$work/spektrafilm-grain"
 done
+# Stocks made from data sheets go into the grain checkout as Negs' black-and-white stocks do,
+# with the RMS granularity their recipe takes from the sheet. They print on the paper the loop
+# above copies there.
+grain_data=$work/spektrafilm-grain/src/spektrafilm/data
+for film in $datasheet_films; do
+  "$work/venv/bin/python" -I scripts/film-datasheet.py "scripts/film-sources/$film" "$work/datasheet/$film.json" \
+    --data "$grain_data" >/dev/null
+  cp "$work/datasheet/$film.json" "$grain_data/profiles/$film.json"
+  if ! grep -qx "\[$film\]" "$grain_data/presets/grain.toml"; then
+    rms=$("$work/venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["rms_granularity"])' \
+      "scripts/film-sources/$film/recipe.json")
+    printf '\n[%s]\nrms_granularity = [%s]\n' "$film" "$rms" >> "$grain_data/presets/grain.toml"
+  fi
+done
 
 mkdir -p "$out"
 for film in $films; do
@@ -117,7 +137,9 @@ for film in $films; do
     "$work/venv/bin/python" -I scripts/film-table.py "$bake"/*/lut_*.cube "$out/$film@$grain_commit.filmtable"
     "$work/venv-bw/bin/python" -I scripts/film-bake-bw.py "$film" "$print" "$grain_commit" "$out" "$work/split"
     if (( ${scanned_films[(Ie)$film]} )); then
-      "$work/venv/bin/python" -I scripts/film-scan.py "$film" "$grain_commit" "$work/negs/data/profiles/$film.json" "$out"
+      profile=$work/negs/data/profiles/$film.json
+      (( ${datasheet_films[(Ie)$film]} )) && profile=$work/datasheet/$film.json
+      "$work/venv/bin/python" -I scripts/film-scan.py "$film" "$grain_commit" "$profile" "$out"
     fi
     echo "Baked $film on $print"
     continue
@@ -213,14 +235,19 @@ a highlight shoulder of its own, then giving each density the hue and relative c
 that the stock's print table gives it (docs/decisions/0094-scanned-negatives.md).
 
 The black-and-white stocks are from the same Negs commit: ilford_hp5_plus,
-ilford_delta_3200, fujifilm_acros_100_ii and ilford_fp4_plus, adapted by Noah Haasis from
-the Fotufilm film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
+ilford_delta_3200, fujifilm_acros_100_ii, ilford_fp4_plus and kodak_tmax_100, adapted by
+Noah Haasis from the Fotufilm film profiles by MUAStudio Inc. (CC BY-SA 4.0, FOTUFILM_LICENSE.txt), and
 kodak_trix400_d76_8min, Tri-X 400 developed in D-76 for 8 minutes, made for Negs from
 Kodak's data sheet F-4017 and marked experimental there. Each prints on Negs'
 ilford_mgrc_deluxe_grade2, Ilford Multigrade RC Deluxe grade 2, the paper its profile
 names as target_print, made for Negs from Ilford's data sheet. Negs licenses its
 Tri-X 400 and Multigrade profiles CC BY-SA 4.0 (data/CHANGELOG.txt and
-data/profile-sources/bw-expansion/README.md at that commit). spektrafilm $version has no black-and-white pipeline, so they are
+data/profile-sources/bw-expansion/README.md at that commit). kodak_tmax_400 and
+kodak_tmax_p3200 are the Proof project's own, made by scripts/film-datasheet.py in the
+Proof repository from Kodak Alaris's data sheets, F-4043 (revised February 2016) for
+T-MAX 400 and F-4001 (revised July 2018) for T-MAX P3200, whose URLs and SHA-256 are in
+each profile's metadata and scripts/film-sources/<film>/recipe.json; they are licensed
+CC BY-SA 4.0 and print on the same paper. spektrafilm $version has no black-and-white pipeline, so they are
 baked with spektrafilm at commit $grain_commit, and their tables are named
 <film>@$grain_commit. Each <film>@$grain_commit.filmtable is
   spektrafilm-lut build --film <name> --print ilford_mgrc_deluxe_grade2 --input acescct --output srgb --topology 1lut --resolution 65
@@ -234,13 +261,16 @@ reads one channel's settings for a black-and-white film. Modified by the Proof p
 scripts/film-negs-profile.py keeps only the development time each profile names as
 default_development_time (HP5 Plus 6.5 minutes in Ilfotec HC 1+31, Delta 3200 9
 minutes in DD-X 1+4, Acros 100 II 7 minutes in D-76, FP4 Plus 8 minutes in Ilfotec HC
-1+31), since spektrafilm at that commit
+1+31, T-MAX 100 6 minutes in D-76), since spektrafilm at that commit
 doesn't read that field and would take the middle time; the profiles have four grain
 sublayers where spektrafilm's grain settings give three sizes, and as in Negs' engine
 the fourth takes the finest. Their grain is Negs' data/presets/grain.toml at the same
 commit: the RMS granularity per stock, with spektrafilm's black-and-white defaults for
 the rest. Ilford publishes no RMS granularity for FP4 Plus; Negs' figure for it, 10,
-is that of Kodak Plus-X 125, the nearest Kodak film that publishes one.
+is that of Kodak Plus-X 125, the nearest Kodak film that publishes one. T-MAX 400 (8
+minutes in D-76) and T-MAX P3200 (12 minutes in T-MAX Developer, its time for EI 3200)
+each have one development time, and their grain is the RMS granularity their data sheet
+gives, 10 and 18, which scripts/bake-film-tables.sh adds to the grain settings.
 
 Each <film>@$grain_commit.<filter>.expose.filmtable is the expose table of the same
 black-and-white simulation with a color taking filter on the lens, spektrafilm's
