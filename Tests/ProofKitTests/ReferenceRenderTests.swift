@@ -82,6 +82,10 @@ struct ReferenceRenderTests {
         ("film-trix-400-scanned", { var recipe = film(.kodakTriX400, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
         // FP4 Plus (#574), scanned as a new choice of it is.
         ("film-fp4-plus-scanned", { var recipe = film(.ilfordFP4Plus, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        // T-MAX 100, 400 and P3200 (#596), scanned as new choices of them are.
+        ("film-tmax-100-scanned", { var recipe = film(.kodakTMax100, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-tmax-400-scanned", { var recipe = film(.kodakTMax400, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
+        ("film-tmax-p3200-scanned", { var recipe = film(.kodakTMaxP3200, exposure: 0); recipe.film?.scanned = true; return recipe }(), nil),
         // The rest of the negatives scan the same way: the tungsten cine stocks keep their print's
         // daylight balance rather than turning blue, X-TRA 400 scans at 0.3.4-2, and HP5 Plus is
         // scanned from Negs' profile.

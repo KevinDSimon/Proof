@@ -162,7 +162,8 @@ struct FilmPreviewTests {
     func groups() {
         #expect(FilmStock.Group.cine.stocks == [.kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T])
         #expect(FilmStock.Group.slide.stocks == [.fujifilmVelvia50, .fujifilmProvia100F, .kodakEktachrome100, .kodakKodachrome64])
-        #expect(FilmStock.Group.blackAndWhite.stocks == [.kodakTriX400, .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .ilfordFP4Plus])
+        #expect(FilmStock.Group.blackAndWhite.stocks == [.kodakTriX400, .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .ilfordFP4Plus,
+                                                           .kodakTMax100, .kodakTMax400, .kodakTMaxP3200])
         #expect(FilmStock.Group.color.stocks.count == 9)
         #expect(FilmStock.Group.shown == [.color, .cine, .slide, .blackAndWhite])
         #expect(Set(FilmStock.all.map(\.name)).count == FilmStock.all.count)

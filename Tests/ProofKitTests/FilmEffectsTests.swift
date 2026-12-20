@@ -153,7 +153,7 @@ struct FilmEffectsTests {
         #expect(portra160 < portra400 && portra400 < gold, "\(portra160), \(portra400), \(gold)")
     }
 
-    @Test("A black-and-white stock's grain is the same in every channel, and finer for a slower stock: Acros 100 II, then FP4 Plus, then HP5 Plus and Tri-X 400, then Delta 3200")
+    @Test("A black-and-white stock's grain is the same in every channel, and finer for a slower stock: Acros 100 II, then FP4 Plus, then HP5 Plus and Tri-X 400, then Delta 3200, and T-MAX 100, then 400, then P3200")
     func blackAndWhiteGrain() throws {
         let input = Self.image(width: 128, height: 128) { _, _ in SIMD3(repeating: 0.3) }
         func rms(_ stock: FilmStock) throws -> Float {
@@ -172,6 +172,9 @@ struct FilmEffectsTests {
         let delta = try rms(.ilfordDelta3200), fp4 = try rms(.ilfordFP4Plus)
         #expect(acros < fp4 && fp4 < hp5 && fp4 < triX && hp5 < delta && triX < delta,
                 "\(acros), \(fp4), \(hp5), \(triX), \(delta)")
+        let tMax100 = try rms(.kodakTMax100), tMax400 = try rms(.kodakTMax400), tMaxP3200 = try rms(.kodakTMaxP3200)
+        #expect(acros < tMax100 && tMax100 < tMax400 && tMax400 < hp5 && tMax400 < triX && tMax400 < tMaxP3200,
+                "\(acros), \(tMax100), \(tMax400), \(hp5), \(triX), \(tMaxP3200)")
         #expect(try !Self.data(.kodakPortra400).monochrome)
     }
 

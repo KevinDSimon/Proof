@@ -58,6 +58,7 @@ Only the first two columns are read. Keep each point's PDF or pixel coordinates 
 | `midgray_density` | The density over base that an 18.4% gray should reach. Proof's black-and-white stocks use 0.75. |
 | `sensitivity_last_nm` | Where to stop the sensitivity when the plot runs off its lower edge. |
 | `layers` | How many normal CDFs fit the curve, usually 4. |
+| `rms_granularity` | The sheet's diffuse RMS granularity, for the stock's grain. The bake adds it to the grain settings. |
 | `density_tolerance` | How far, in density, the fit may be from any digitized point. 0.01 for a vector trace, about 0.03 for a raster trace. |
 | `assumptions` | Each value above that the sheet doesn't print, in a sentence. |
 

@@ -27,13 +27,17 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
     public static let kodakVision3_500T = FilmStock(rawValue: "kodak_vision3_500t")
     /// From Negs' profile, adapted from Fotufilm (CC BY-SA 4.0); spektrafilm has no CineStill.
     public static let cinestill800T = FilmStock(rawValue: "cinestill_800t")
-    /// The black-and-white stocks, from Negs' profiles (#391): HP5 Plus, Delta 3200, Acros 100 II
-    /// and FP4 Plus (#574) adapted from Fotufilm, and Tri-X 400 made for Negs from Kodak's data sheet.
+    /// The black-and-white stocks, from Negs' profiles (#391): HP5 Plus, Delta 3200, Acros 100 II,
+    /// FP4 Plus (#574) and T-MAX 100 (#596) adapted from Fotufilm, and Tri-X 400 made for Negs from
+    /// Kodak's data sheet. T-MAX 400 and P3200 (#596) are made by Proof from Kodak's data sheets.
     public static let ilfordHP5Plus = FilmStock(rawValue: "ilford_hp5_plus")
     public static let ilfordDelta3200 = FilmStock(rawValue: "ilford_delta_3200")
     public static let fujifilmAcros100II = FilmStock(rawValue: "fujifilm_acros_100_ii")
     public static let kodakTriX400 = FilmStock(rawValue: "kodak_trix400_d76_8min")
     public static let ilfordFP4Plus = FilmStock(rawValue: "ilford_fp4_plus")
+    public static let kodakTMax100 = FilmStock(rawValue: "kodak_tmax_100")
+    public static let kodakTMax400 = FilmStock(rawValue: "kodak_tmax_400")
+    public static let kodakTMaxP3200 = FilmStock(rawValue: "kodak_tmax_p3200")
     /// The slide films (#394). Velvia 50 is from Negs' profile, adapted from Fotufilm (CC BY-SA
     /// 4.0); spektrafilm has Velvia 100 but not 50.
     public static let fujifilmVelvia50 = FilmStock(rawValue: "fujifilm_velvia_50")
@@ -48,6 +52,7 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T,
         .fujifilmVelvia50, .fujifilmProvia100F, .kodakEktachrome100, .kodakKodachrome64,
         .kodakTriX400, .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .ilfordFP4Plus,
+        .kodakTMax100, .kodakTMax400, .kodakTMaxP3200,
     ]
 
     /// The version a new choice of the stock takes. X-TRA 400 was printed on Kodak Portra Endura at
@@ -89,7 +94,8 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         switch self {
         case .kodakVision3_50D, .kodakVision3_250D, .kodakVision3_500T, .cinestill800T: .cine
         case .fujifilmVelvia50, .fujifilmProvia100F, .kodakEktachrome100, .kodakKodachrome64: .slide
-        case .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .kodakTriX400, .ilfordFP4Plus: .blackAndWhite
+        case .ilfordHP5Plus, .ilfordDelta3200, .fujifilmAcros100II, .kodakTriX400, .ilfordFP4Plus,
+             .kodakTMax100, .kodakTMax400, .kodakTMaxP3200: .blackAndWhite
         default: .color
         }
     }
@@ -115,6 +121,9 @@ public struct FilmStock: RawRepresentable, Codable, Hashable, Sendable, Identifi
         case .fujifilmAcros100II: "Fujifilm Acros 100 II"
         case .kodakTriX400: "Kodak Tri-X 400"
         case .ilfordFP4Plus: "Ilford FP4 Plus"
+        case .kodakTMax100: "Kodak T-MAX 100"
+        case .kodakTMax400: "Kodak T-MAX 400"
+        case .kodakTMaxP3200: "Kodak T-MAX P3200"
         case .fujifilmVelvia50: "Fujifilm Velvia 50"
         case .fujifilmProvia100F: "Fujifilm Provia 100F"
         case .kodakEktachrome100: "Kodak Ektachrome 100"
