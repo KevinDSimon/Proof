@@ -29,6 +29,8 @@ struct ExportSheet: View {
     @State private var isRenaming = false
     @State private var isConfirmingDelete = false
     @State private var failure: String?
+    /// The form's full height, which the sheet takes up to a limit.
+    @State private var formHeight: CGFloat = 400
 
     /// Why the open panel is showing. One panel serves all three, as a view can have only one.
     private enum FolderPurpose {
@@ -63,7 +65,12 @@ struct ExportSheet: View {
             }
             // The sheet's own background, so the title above and the buttons below sit on the same surface.
             .scrollContentBackground(.hidden)
-            .scrollDisabled(true)
+            // As tall as its choices, up to a height that fits a laptop's window; with Print and
+            // separate margins it scrolls rather than pushing the buttons off screen.
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
+                formHeight = height
+            }
+            .frame(height: min(formHeight, 560))
             HStack {
                 if destinations != nil {
                     destinationsMenu

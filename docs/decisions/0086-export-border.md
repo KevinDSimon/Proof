@@ -1,7 +1,7 @@
 # 0086. Export border
 
 Date: 2026-12-05
-Status: Accepted
+Status: Accepted, extended by [0096](0096-print-sizes-and-margins.md) for print sizes and separate margins
 
 ## Context
 Photos posted to Instagram from Lightroom have a white border made with Lightroom's Border options, always at Thickness 8. Posts exported from Proof should look the same (#498). Two Lightroom exports of the same 3:2 photo, at Thickness 8 and 25 with shape 1:1, and nine posts at Thickness 8 give the rule: each border on the photo's long edge is Thickness × 0.5% of that edge, the photo keeps its export size, and the shape decides how far the other two edges are filled out. At Thickness 8 the 2048-pixel photo has 81 pixels each side, so the width is rounded down. Lightroom's on-screen preview draws a thinner border than its export.
