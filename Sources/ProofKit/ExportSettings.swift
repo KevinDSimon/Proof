@@ -39,8 +39,38 @@ public struct ExportSettings: Codable, Equatable, Sendable {
         public var bitsPerChannel: Int { self == .tiff ? 16 : 8 }
     }
 
+    /// Original and Long Edge size the photo; Print is a paper size, the whole print, with the
+    /// photo fitted to it and the border's margins as the paper's (#595).
     public enum Size: String, Codable, CaseIterable, Sendable {
-        case original, longEdge
+        case original, longEdge, print
+
+        public var title: String {
+            switch self {
+            case .original: "Original"
+            case .longEdge: "Long Edge"
+            case .print: "Print"
+            }
+        }
+    }
+
+    public enum Paper: String, Codable, CaseIterable, Sendable {
+        case fourBySix = "4x6"
+        case fiveBySeven = "5x7"
+
+        public var title: String {
+            switch self {
+            case .fourBySix: "4 × 6 in"
+            case .fiveBySeven: "5 × 7 in"
+            }
+        }
+
+        /// The paper's short and long sides, in inches.
+        public var inches: (short: Double, long: Double) {
+            switch self {
+            case .fourBySix: (4, 6)
+            case .fiveBySeven: (5, 7)
+            }
+        }
     }
 
     public enum Unit: String, Codable, CaseIterable, Sendable {
@@ -82,6 +112,8 @@ public struct ExportSettings: Codable, Equatable, Sendable {
     /// From 0 to 1, for JPEG and HEIC.
     public var quality: Double
     public var size: Size
+    /// The paper, used while `size` is `print`.
+    public var paper: Paper
     /// The long edge's length in `unit`, used while `size` is `longEdge`.
     public var longEdge: Double
     public var unit: Unit
@@ -91,15 +123,17 @@ public struct ExportSettings: Codable, Equatable, Sendable {
     public var colorSpace: ColorSpace
     /// Leaves out the GPS position and the location fields of the description.
     public var removesLocation: Bool
-    /// Added around the photo, which keeps the size above (#498).
+    /// Added around the photo, which keeps the size above (#498); on paper, the paper's margins (#595).
     public var border: ExportBorder
 
-    public init(format: Format = .jpeg, quality: Double = 0.85, size: Size = .original, longEdge: Double = 2048,
+    public init(format: Format = .jpeg, quality: Double = 0.85, size: Size = .original, paper: Paper = .fourBySix,
+                longEdge: Double = 2048,
                 unit: Unit = .pixels, resolution: Double = 300, colorSpace: ColorSpace = .sRGB,
                 removesLocation: Bool = false, border: ExportBorder = .none) {
         self.format = format
         self.quality = quality
         self.size = size
+        self.paper = paper
         self.longEdge = longEdge
         self.unit = unit
         self.resolution = resolution
@@ -114,6 +148,7 @@ public struct ExportSettings: Codable, Equatable, Sendable {
         format = try c.decode(Format.self, forKey: .format)
         quality = try c.decode(Double.self, forKey: .quality)
         size = try c.decode(Size.self, forKey: .size)
+        paper = try c.decodeIfPresent(Paper.self, forKey: .paper) ?? .fourBySix
         longEdge = try c.decode(Double.self, forKey: .longEdge)
         unit = try c.decode(Unit.self, forKey: .unit)
         resolution = try c.decode(Double.self, forKey: .resolution)
@@ -141,13 +176,33 @@ public struct ExportSettings: Codable, Equatable, Sendable {
         let scale = CGFloat(target) / long
         return CGSize(width: max((photoSize.width * scale).rounded(), 1), height: max((photoSize.height * scale).rounded(), 1))
     }
+
+    /// The size is a print, whose paper sets the whole canvas.
+    public var isOnPaper: Bool { size == .print }
+
+    /// Separate margins are lengths, not Thickness steps: on paper, and for a print size.
+    public var hasPhysicalMargins: Bool { isOnPaper || (size == .longEdge && unit.isPrintSize) }
+
+    /// The unit lengths on paper are shown in: centimeters when the size is in them, else inches.
+    public var lengthUnit: Unit { unit == .centimeters ? .centimeters : .inches }
+
+    /// The exported canvas for a photo whose cropped size at full resolution is `photoSize`: the
+    /// photo at `outputSize`, or fitted to the paper, with the border.
+    public func layout(for photoSize: CGSize) -> ExportBorder.Layout {
+        border.layout(for: isOnPaper ? photoSize : outputSize(for: photoSize), resolution: resolution,
+                      physicalMargins: hasPhysicalMargins, paperInches: isOnPaper ? paper.inches : nil)
+    }
+
+    /// What fills the canvas around the photo: the border's color, or white paper without a border.
+    public var canvasColor: ExportBorder.Color { border.isOn ? border.color : .white }
 }
 
 public extension ExportSettings {
     /// Whether the size can be exported: any size for Original, and a long edge, and a resolution
-    /// for a print size, above 0.
+    /// for a print size, above 0. On paper the paper sets the size, and the resolution must be above 0.
     var isValid: Bool {
-        size == .original || (longEdge > 0 && (!unit.isPrintSize || resolution > 0))
+        if isOnPaper { return resolution > 0 }
+        return size == .original || (longEdge > 0 && (!unit.isPrintSize || resolution > 0))
     }
 
     /// The key the settings of the last export without a destination are kept under, as JSON.

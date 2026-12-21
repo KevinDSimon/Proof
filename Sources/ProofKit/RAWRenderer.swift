@@ -850,7 +850,7 @@ public actor RAWRenderer {
     /// export: the only render of a whole photo at full sensor resolution. Like `thumbnail`, it
     /// decodes the file on its own, without caching, and leaves the open photo alone. The image
     /// has no alpha channel, and 16 bits per channel for TIFF. A border, if the settings have one,
-    /// surrounds the photo at that size.
+    /// surrounds the photo at that size, or the photo is fitted to the paper of a print.
     public func export(_ url: URL, recipe: EditRecipe, lut: PreparedLUT? = nil, settings: ExportSettings) throws -> CGImage {
         try export(url, recipe: recipe, lut: lut, settings: settings, maxTextureSide: Self.maxTextureSide)
     }
@@ -873,8 +873,10 @@ public actor RAWRenderer {
             throw RAWRendererError.unsupportedFile(url)
         }
         Self.select(recipe.profile, on: filter)
-        let size = settings.outputSize(for: Self.photoSize(nativeSize: filter.nativeSize, orientation: filter.orientation,
-                                                           crop: recipe.crop))
+        // The border's canvas holds the photo at its export size, or fitted to the paper, filled around it (#498, #595).
+        let layout = settings.layout(for: Self.photoSize(nativeSize: filter.nativeSize, orientation: filter.orientation,
+                                                         crop: recipe.crop))
+        var size = layout.photoSize
         // Decoded at the scale that fits, as the canvas is, so a smaller export looks like the canvas
         // at that size and costs a smaller decode.
         var scale = Self.scaleFactor(nativeSize: filter.nativeSize, orientation: filter.orientation,
@@ -900,6 +902,17 @@ public actor RAWRenderer {
                     kCIInputAspectRatioKey: (size.width / decoded.width) / (size.height / decoded.height),
                 ])
         }
+        // A photo that fills a print it nearly matches is trimmed evenly to the paper (#595).
+        if layout.photo.size != size {
+            let trimmed = layout.photo.size
+            let trimX = ((size.width - trimmed.width) / 2).rounded(.down)
+            // Core Image's y axis points up, so the bottom trim is what's left after the top's.
+            let trimTop = ((size.height - trimmed.height) / 2).rounded(.down)
+            let trimBottom = size.height - trimTop - trimmed.height
+            image = image.cropped(to: CGRect(x: trimX, y: trimBottom, width: trimmed.width, height: trimmed.height))
+                .transformed(by: CGAffineTransform(translationX: -trimX, y: -trimBottom))
+            size = trimmed
+        }
         // The intermediates a full-size render caches take several times the photo's own size.
         // Nothing reuses them, so they are freed with the render rather than kept until the
         // context's cache fills (#236).
@@ -912,15 +925,14 @@ public actor RAWRenderer {
         let is16Bit = settings.format.bitsPerChannel == 16
         let colorSpace = settings.colorSpace.cgColorSpace
         let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue | (is16Bit ? CGBitmapInfo.byteOrder16Little.rawValue : 0)
-        // The border's canvas holds the photo at its export size, filled around it (#498).
-        let (canvas, origin) = settings.border.layout(for: size)
+        let canvas = layout.canvas, origin = layout.photo.origin
         guard let bitmap = CGContext(data: nil, width: Int(canvas.width), height: Int(canvas.height),
                                      bitsPerComponent: is16Bit ? 16 : 8, bytesPerRow: 0, space: colorSpace,
                                      bitmapInfo: bitmapInfo),
               let data = bitmap.data
         else { throw RAWRendererError.renderFailed }
         if canvas != size {
-            bitmap.setFillColor(settings.border.color.cgColor)
+            bitmap.setFillColor(settings.canvasColor.cgColor)
             bitmap.fill(CGRect(origin: .zero, size: canvas))
         }
         let photoStart = data + Int(origin.y) * bitmap.bytesPerRow + Int(origin.x) * (is16Bit ? 8 : 4)

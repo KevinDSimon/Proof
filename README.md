@@ -47,9 +47,9 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 
 **Export**
 
-- JPEG, HEIC and TIFF, at full size, a long edge in pixels, or a print size
+- JPEG, HEIC and TIFF, at full size, a long edge in pixels, a print size, or a 4×6 or 5×7 print
 - sRGB, Display P3 or Adobe RGB color
-- A border as Lightroom's export makes one: Even, 1:1, 2:3, 3:2, 4:5 or 3:4, with a Thickness from 1 to 25
+- A border as Lightroom's export makes one: Even, 1:1, 2:3, 3:2, 4:5 or 3:4, with a Thickness from 1 to 25, or separate margins on each side
 - Several photos at once in the background, keeping camera details, rating and description
 - Saved export destinations for folders you export to often
 - On iPad and iPhone, to the share sheet, Files or Photos
