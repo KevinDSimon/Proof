@@ -415,15 +415,16 @@ public struct AdjustmentsInspector: View {
                        set: { value, lens in lens.distortion = value == 0 ? nil : value },
                        showsGrid: true,
                        help: "Straightens lines that bow outward, or inward with negative values. The photo fills the frame")
-            sectionHeading("Vignetting")
+            // Not "Vignetting", which was taken for the Effects card's Vignette (#602).
+            sectionHeading("Corner Brightness")
                 .padding(.top, 6)
             let vignetting = corrections.vignetting ?? LensVignetting()
-            lensSlider("Amount", spoken: "Lens Vignetting Amount", range: LensVignetting.amountRange,
+            lensSlider("Amount", spoken: "Corner Brightness Amount", range: LensVignetting.amountRange,
                        value: vignetting.amount, track: AdjustmentSlider.vignetteAmountTrack,
                        set: { value, lens in Self.setVignetting(&lens) { $0.amount = value } },
                        help: "Brightens the corners the lens darkened, or darkens them")
             // The midpoint does nothing without an amount, as in Lightroom.
-            lensSlider("Midpoint", spoken: "Lens Vignetting Midpoint", range: LensVignetting.midpointRange,
+            lensSlider("Midpoint", spoken: "Corner Brightness Midpoint", range: LensVignetting.midpointRange,
                        value: vignetting.midpoint, showsSign: false, defaultValue: 50,
                        set: { value, lens in Self.setVignetting(&lens) { $0.midpoint = value } },
                        help: "How far toward the center the correction reaches")

@@ -146,7 +146,7 @@ public struct CopySettingsSheet: View {
         case .lensProfile: "Profile Corrections"
         case .chromaticAberration: "Remove Chromatic Aberration"
         case .distortion: "Distortion"
-        case .lensVignetting: "Vignetting"
+        case .lensVignetting: "Corner Brightness"
         case .transform: "Transform"
         case .crop: "Crop"
         case .spotRemoval: "Spot Removal"
