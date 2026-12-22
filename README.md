@@ -30,7 +30,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Selective color: hue, saturation and brightness for eight color ranges
 - Black and white with Green, Yellow-green, Yellow, Orange and Red filters
 - Sharpening and noise reduction that look on screen as they will in the export, with zoom to 100% and beyond
-- Lens corrections from the camera's profile, manual distortion, chromatic aberration and lens vignetting
+- Lens corrections from the camera's profile, manual distortion, chromatic aberration and lens vignetting (Corner Brightness)
 - Perspective correction, automatic or guided by lines you draw
 - Crop, straighten, rotate and flip
 - Spot removal for dust and blemishes, as circles or strokes painted over hairs and scratches, healed or cloned from a source Proof picks and you can move
