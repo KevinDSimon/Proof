@@ -48,6 +48,7 @@ struct ContentView: View {
         // Inside the folder picker's view: two presentations on one view can keep one from opening.
         .revertConfirmation(library)
         .removalConfirmation(library)
+        .deletionConfirmation(library)
         .virtualCopyDialogs(library)
         .fileImporter(isPresented: $library.isChoosingFolder, allowedContentTypes: [.folder],
                       allowsMultipleSelection: library.folderPickerAllowsSeveral) { result in
@@ -232,12 +233,14 @@ struct ContentView: View {
                 // to every photo selected.
                 Button("Paste Edits", systemImage: "doc.on.clipboard") { library.pasteSettings(to: photos) }
                     .disabled(library.copiedSettings == nil || !photos.contains(where: \.isEditable))
-                // Trailing, as Delete in Photos, where only linked photos are listed.
-                if library.selection == .folder(LinkedPhotoStore.folder) {
-                    Spacer()
-                    Button("Remove", systemImage: "trash") { library.requestRemoval(of: photos) }
-                        .disabled(!library.canRemoveFromProof(photos))
+                // Trailing, as Delete in Photos. Photos linked from Photos are removed from Proof;
+                // with both kinds selected it does neither.
+                Spacer()
+                let canRemove = library.canRemoveFromProof(photos)
+                Button(canRemove ? "Remove" : "Delete", systemImage: "trash") {
+                    if canRemove { library.requestRemoval(of: photos) } else { library.requestDeletion(of: photos) }
                 }
+                .disabled(!canRemove && !library.canDeletePhotos(photos))
             }
         } else if library.selection != nil, !library.isEditing {
             ToolbarItem {

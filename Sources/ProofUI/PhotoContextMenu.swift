@@ -88,6 +88,10 @@ public struct PhotoContextMenu: View {
                 .disabled(!library.canFileToArchive(photos))
         }
         #endif
+        if library.canDeletePhotos(photos) {
+            Divider()
+            Button(Library.deleteTitle(photos), role: .destructive) { library.requestDeletion(of: photos) }
+        }
         if library.canRemoveFromProof(photos) {
             Divider()
             #if os(macOS)

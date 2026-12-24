@@ -134,6 +134,8 @@ struct ProofCommands: Commands {
                 .disabled(!library.isEditing || library.isCropping || library.isRemovingSpots || library.isMasking
                           || library.selectedEdit == nil)
             // No ⌘⌫, which a text field being typed in needs.
+            Button(Library.deleteTitle(targets)) { library.requestDeletion(of: targets) }
+                .disabled(!library.canDeletePhotos(targets))
             Button(Library.removeTitle(count: targets.count)) { library.requestRemoval(of: targets) }
                 .disabled(!library.canRemoveFromProof(targets))
             Divider()

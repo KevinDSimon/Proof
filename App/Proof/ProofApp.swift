@@ -175,17 +175,15 @@ struct ProofApp: App {
                 // Acts on the photo in view, or the one selected last.
                 VirtualCopyMenuItems(library: library, photo: library.browse.selectedPhoto, shortcut: KeyboardShortcut("'"))
                 Divider()
-                // ⌘⌫, as Delete in Photos, except while a field is being typed in, where it
-                // deletes to the start of the line.
-                Button(Library.removeTitle(count: library.selectedPhotosInOrder.count)) {
-                    if Self.isTyping {
-                        Self.sendToTextField(#selector(NSResponder.deleteToBeginningOfLine(_:)))
-                    } else {
-                        library.requestRemoval()
-                    }
-                }
-                    .keyboardShortcut(.delete)
-                    .disabled(!library.canRemoveFromProof(library.selectedPhotosInOrder))
+                // ⌘⌫, as Delete in Photos, for whichever of the two applies to the selection.
+                let selected = library.selectedPhotosInOrder
+                let canRemove = library.canRemoveFromProof(selected)
+                Button(Library.deleteTitle(selected)) { Self.unlessTyping { library.requestDeletion() } }
+                    .keyboardShortcut(canRemove ? nil : KeyboardShortcut(.delete))
+                    .disabled(!library.canDeletePhotos(selected))
+                Button(Library.removeTitle(count: selected.count)) { Self.unlessTyping { library.requestRemoval() } }
+                    .keyboardShortcut(canRemove ? KeyboardShortcut(.delete) : nil)
+                    .disabled(!canRemove)
                 Button(Library.moveTitle(count: library.selectedPhotosInOrder.count)) { library.requestMove() }
                     .disabled(!library.canMoveToFolder(library.selectedPhotosInOrder))
                 // Backslash, as in Lightroom. A toggle, so the menu marks it while the original shows.
@@ -281,6 +279,11 @@ struct ProofApp: App {
     /// A text field is being typed in, so the pasteboard commands act on its text.
     private static var isTyping: Bool {
         NSApp.keyWindow?.firstResponder is NSText
+    }
+
+    /// Runs ⌘⌫'s command, or deletes to the start of the line in a field being typed in.
+    private static func unlessTyping(_ command: () -> Void) {
+        if isTyping { sendToTextField(#selector(NSResponder.deleteToBeginningOfLine(_:))) } else { command() }
     }
 
     private static func sendToTextField(_ action: Selector) {
@@ -392,6 +395,7 @@ struct ContentView: View {
             Text("Their edits are removed. To bring one back, open it in Edit and choose Undo before quitting Proof.")
         }
         .removalConfirmation(library)
+        .deletionConfirmation(library)
         .virtualCopyDialogs(library)
         .sheet(isPresented: Binding(get: { library.moving != nil }, set: { if !$0 { library.moving = nil } })) {
             if let moving = library.moving { MoveProgressView(library: library, moving: moving) }

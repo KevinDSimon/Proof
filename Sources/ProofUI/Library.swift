@@ -1488,6 +1488,141 @@ public final class Library {
         undoSteps += 1
     }
 
+    // MARK: Deleting photos in folders
+
+    /// Whether Delete Photo… applies to `photos`: all of them are in folders, and Browse is showing.
+    /// Linked photos have Remove from Proof…, and a selection of both kinds offers neither. A
+    /// virtual copy has Delete Copy…, and counts here only when its original is selected too.
+    public func canDeletePhotos(_ photos: [PhotoReference]) -> Bool {
+        guard !isEditing, !photos.isEmpty, fileAccess != nil, !exports.isVisible else { return false }
+        let selected = Set(photos)
+        return photos.allSatisfy { $0.folder != LinkedPhotoStore.folder && ($0.copy == nil || selected.contains($0.original)) }
+    }
+
+    /// The menu item's title for `photos`. Copies aren't counted, as they go with their photo.
+    public static func deleteTitle(_ photos: [PhotoReference]) -> String {
+        let count = photos.count { $0.copy == nil }
+        return count > 1 ? "Delete \(count) Photos…" : "Delete Photo…"
+    }
+
+    /// What the delete confirmation is asking about.
+    public private(set) var pendingDeletion: PendingDeletion?
+    public var isConfirmingDeletion = false {
+        didSet { if !isConfirmingDeletion { pendingDeletion = nil } }
+    }
+    /// Photos to ask about again once their folder is granted for writing.
+    private var photosAwaitingWriteAccess: [PhotoReference] = []
+    /// Folders found to have no Trash only when a file was moved there.
+    private var foldersWithoutTrash: Set<FileReference> = []
+
+    /// Delete Photo…: asks before deleting `photos`, every selected photo by default, with their
+    /// sidecars and the photos hidden in their collapsed stacks. A folder Proof can only read is
+    /// asked for first, every time, since nothing can be kept in memory to do later.
+    public func requestDeletion(of photos: [PhotoReference]? = nil) {
+        let selected = photos ?? selectedPhotosInOrder
+        guard canDeletePhotos(selected), let fileAccess else { return }
+        let all = StackMark.deleted(with: Set(selected), in: visiblePhotos, marks: stackMarks, open: openStacks)
+        for folder in Set(all.map(\.folder)) {
+            guard let photo = all.first(where: { $0.folder == folder }), let url = url(ofPhoto: photo.name, in: folder),
+                  !fileAccess.canWrite(to: url), let location = fileAccess.location(containing: url) else { continue }
+            requestFolder(.grantWrite(location))
+            photosAwaitingWriteAccess = selected
+            return
+        }
+        Task { await confirmDeletion(of: all, hiddenCount: all.count - selected.count { $0.copy == nil }) }
+    }
+
+    /// Finds out which photos have no Trash to go to, then shows the confirmation.
+    private func confirmDeletion(of photos: [PhotoReference], hiddenCount: Int) async {
+        guard let first = photos.first else { return }
+        let folders = Set(photos.map(\.folder)).compactMap { folder in
+            photos.first { $0.folder == folder }.flatMap { url(ofPhoto: $0.name, in: folder) }
+                .map { (folder, $0.deletingLastPathComponent()) }
+        }
+        let known = foldersWithoutTrash
+        let permanent = await Task.detached {
+            Set(folders.filter { known.contains($0.0) || !PhotoDeletion.hasTrash(for: $0.1) }.map(\.0))
+        }.value
+        let listed = photos.compactMap { photo in contents[photo.folder]?.photos.first { $0.name == photo.name } }
+        pendingDeletion = PendingDeletion(photos: photos, name: displayName(of: first), hiddenCount: hiddenCount,
+                                          copyCount: listed.reduce(0) { $0 + $1.copies.count }, permanentFolders: permanent)
+        isConfirmingDeletion = true
+    }
+
+    /// The confirmation's Delete button, given what it asked about, since `pendingDeletion` is
+    /// cleared as the confirmation closes. Photos that couldn't be deleted stay, and stay selected. If
+    /// a folder turns out to have no Trash, its photos stay until the person confirms again.
+    public func delete(_ pending: PendingDeletion) {
+        stepCommitter.cancel()
+        let shownBefore = shownPhotos
+        let batches = Dictionary(grouping: pending.photos, by: \.folder).compactMap { folder, photos in
+            url(ofPhoto: photos[0].name, in: folder).map {
+                (folder: folder, names: photos.map(\.name), url: $0.deletingLastPathComponent(),
+                 permanently: pending.permanentFolders.contains(folder))
+            }
+        }
+        // Queued with the rating writes: one still waiting would write a sidecar for a deleted photo.
+        let previous = metadataWrite
+        let deletion = Task {
+            await previous?.value
+            return await Task.detached {
+                batches.map { ($0.folder, PhotoDeletion().delete($0.names, in: $0.url, permanently: $0.permanently)) }
+            }.value
+        }
+        metadataWrite = Task { _ = await deletion.value }
+        Task { await didDelete(await deletion.value, shownBefore: shownBefore) }
+    }
+
+    private func didDelete(_ results: [(folder: FileReference, result: PhotoDeletion.Result)], shownBefore: [ListedPhoto]) async {
+        var deleted: Set<PhotoReference> = [], withoutTrash: [PhotoReference] = []
+        var failures: [(photo: PhotoReference, reason: String)] = [], sidecarsLeft: [String] = []
+        for (folder, result) in results {
+            deleted.formUnion(result.deleted.map { PhotoReference(folder: folder, name: $0) })
+            sidecarsLeft += result.sidecarsLeft
+            for left in result.left {
+                let photo = PhotoReference(folder: folder, name: left.name)
+                switch left.reason {
+                case .noTrash:
+                    foldersWithoutTrash.insert(folder)
+                    withoutTrash.append(photo)
+                case .failed(let reason):
+                    failures.append((photo, reason))
+                }
+            }
+        }
+        let next = browse.next(afterDeleting: deleted, in: shownBefore)
+        let isSelectionDeleted = browse.selectedPhoto.map { deleted.contains($0.original) } ?? false
+        forget(deleted)
+        for folder in Set(deleted.map(\.folder)) {
+            contents[folder]?.photos.removeAll { deleted.contains(PhotoReference(folder: folder, name: $0.name)) }
+        }
+        browse.keep(only: shownPhotos)
+        // While selecting on iPad and iPhone, a photo ticked by Proof could be deleted by a second tap.
+        if isSelectionDeleted, browse.selectedPhotos.isEmpty, !isSelectingPhotos { browse.selectedPhoto = next }
+        for (folder, _) in results { await load(folder, force: true) }
+        guard !failures.isEmpty || !sidecarsLeft.isEmpty || !withoutTrash.isEmpty else { return }
+        // The confirmation is still closing when deleting fails at once, and iOS drops a dialog or
+        // an alert shown meanwhile.
+        try? await Task.sleep(for: .milliseconds(700))
+        if let message = PendingDeletion.failureMessage(failures.map { (displayName(of: $0.photo), $0.reason) },
+                                                        sidecarsLeft: sidecarsLeft) {
+            errorMessage = message
+        } else if !withoutTrash.isEmpty {
+            await confirmDeletion(of: withoutTrash, hiddenCount: 0)
+        }
+    }
+
+    /// Drops what Proof holds in memory of deleted photos and their copies, so a photo added later
+    /// with the same name starts anew.
+    private func forget(_ deleted: Set<PhotoReference>) {
+        edits = edits.filter { !deleted.contains($0.key.original) }
+        editedThumbnails = editedThumbnails.filter { !deleted.contains($0.key.original) }
+        openedPhotos = openedPhotos.filter { !deleted.contains($0.original) }
+        changedPhotos = changedPhotos.filter { !deleted.contains($0.original) }
+        unsavedMetadata = unsavedMetadata.filter { !deleted.contains($0.original) }
+        openStacks.subtract(deleted)
+    }
+
     // MARK: Moving linked photos
 
     /// Whether Move to Folder… applies to `photos`: as Remove from Proof…, all linked and in Browse.
@@ -3443,6 +3578,8 @@ public final class Library {
         switch folderRequest {
         case .add: ""
         case .locate(let location): "Choose where “\(location.name)” is now."
+        case .grantWrite(let location) where !photosAwaitingWriteAccess.isEmpty:
+            "Proof needs permission to delete photos in “\(FileAccess.writeGrantFolder(for: location.lastKnownURL).lastPathComponent)”. It asks again before deleting anything."
         case .grantWrite(let location):
             "Proof needs permission to save edits in “\(FileAccess.writeGrantFolder(for: location.lastKnownURL).lastPathComponent)”. Your photos are never changed."
         case .moveLinked(let photos):
@@ -3464,6 +3601,7 @@ public final class Library {
     }
 
     public func requestFolder(_ request: FolderRequest) {
+        photosAwaitingWriteAccess = []
         folderRequest = request
         isChoosingFolder = true
     }
@@ -3518,6 +3656,14 @@ public final class Library {
                 }
                 for photo in unsavedMetadata where photo.folder.locationID == location.id {
                     saveMetadata(of: photo)
+                }
+                let toDelete = photosAwaitingWriteAccess
+                photosAwaitingWriteAccess = []
+                if !toDelete.isEmpty {
+                    Task {
+                        await waitForPickerToDismiss()
+                        requestDeletion(of: toDelete)
+                    }
                 }
             case .moveLinked(let photos):
                 try fileAccess.add(url)
