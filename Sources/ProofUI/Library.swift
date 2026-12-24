@@ -1545,17 +1545,19 @@ public final class Library {
         }.value
         let listed = photos.compactMap { photo in contents[photo.folder]?.photos.first { $0.name == photo.name } }
         pendingDeletion = PendingDeletion(photos: photos, name: displayName(of: first), hiddenCount: hiddenCount,
-                                          copyCount: listed.reduce(0) { $0 + $1.copies.count }, permanentFolders: permanent)
+                                          copyCount: listed.reduce(0) { $0 + $1.copies.count }, permanentFolders: permanent,
+                                          filtered: StackMark.hiddenByFilter(besides: photos, in: listedPhotos, visible: visiblePhotos))
         isConfirmingDeletion = true
     }
 
-    /// The confirmation's Delete button, given what it asked about, since `pendingDeletion` is
-    /// cleared as the confirmation closes. Photos that couldn't be deleted stay, and stay selected. If
+    /// The confirmation's Delete buttons, given what it asked about, since `pendingDeletion` is
+    /// cleared as the confirmation closes. `includingFiltered` deletes the JPEG and HEIC photos the
+    /// filter hides too. Photos that couldn't be deleted stay, and stay selected. If
     /// a folder turns out to have no Trash, its photos stay until the person confirms again.
-    public func delete(_ pending: PendingDeletion) {
+    public func delete(_ pending: PendingDeletion, includingFiltered: Bool = false) {
         stepCommitter.cancel()
         let shownBefore = shownPhotos
-        let batches = Dictionary(grouping: pending.photos, by: \.folder).compactMap { folder, photos in
+        let batches = Dictionary(grouping: pending.photos + (includingFiltered ? pending.filtered : []), by: \.folder).compactMap { folder, photos in
             url(ofPhoto: photos[0].name, in: folder).map {
                 (folder: folder, names: photos.map(\.name), url: $0.deletingLastPathComponent(),
                  permanently: pending.permanentFolders.contains(folder))

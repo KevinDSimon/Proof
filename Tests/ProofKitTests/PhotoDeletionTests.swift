@@ -132,6 +132,18 @@ final class PhotoDeletionTests {
         StackMark.deleted(with: Set(selected), in: Self.listed, marks: StackMark.marks(in: Self.listed), open: open).map(\.name)
     }
 
+    @Test("The JPEG the filter hides is found for a RAW, but not one in view, nor the RAW of a JPEG")
+    func hiddenByFilter() {
+        let raw = Self.reference("A.DNG"), jpeg = Self.reference("A.JPG")
+        func hidden(_ deleted: [PhotoReference], showing names: [String]) -> [PhotoReference] {
+            StackMark.hiddenByFilter(besides: deleted, in: Self.listed, visible: Self.listed.filter { names.contains($0.name) })
+        }
+        #expect(hidden([raw], showing: ["A.DNG"]) == [jpeg])
+        #expect(hidden([raw], showing: ["A.DNG", "A.JPG"]).isEmpty)
+        #expect(hidden([Self.reference("B.DNG")], showing: ["B.DNG"]).isEmpty)
+        #expect(hidden([jpeg], showing: ["A.JPG"]).isEmpty)
+    }
+
     @Test("A collapsed stack goes whole, and in an open one only the photos selected")
     func stacks() {
         let raw = Self.reference("A.DNG"), jpeg = Self.reference("A.JPG"), other = Self.reference("B.DNG")
