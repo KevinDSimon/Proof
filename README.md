@@ -1,6 +1,6 @@
 # Proof
 
-Proof is a RAW photo editor for the Mac. It opens photos where they already are, on your Mac, an external drive or a network drive, and never changes the original files. Your edits are saved in a small file next to each photo, so there is no catalog or library to import into or keep in sync.
+Proof is a RAW photo editor for the Mac. It opens photos where they already are, on your Mac, an external drive or a network drive, and never changes the original files; it deletes one only when you ask it to and confirm. Your edits are saved in a small file next to each photo, so there is no catalog or library to import into or keep in sync.
 
 ![Proof editing a photo, with the adjustment panel beside it](docs/images/edit.png)
 
@@ -18,6 +18,7 @@ Proof is a RAW photo editor for the Mac. It opens photos where they already are,
 - Ratings and flags read from and saved to XMP sidecars, so other photo apps see them
 - An Info panel with camera details, and a title, caption, keywords, creator, copyright and location
 - Folders on external and network drives; renamed photos are found again with their edits
+- Deleting photos in folders after a confirmation, together with their edits and ratings, into the Trash where the location has one
 - On the Mac, File to Archive: copies photos with their edits into dated folders of an archive on a NAS, drive or iCloud Drive, skipping photos already there, and can move the originals to the Trash once every copy is verified
 - On the Mac, a memory card shows in the sidebar while it is plugged in, with how many of its photos are new, and Import copies only those into the archive; the card is never changed
 
@@ -65,7 +66,7 @@ Proof needs a Mac with Apple silicon (M1 or later) running macOS 27 or later.
 
 Proof opens the RAW formats macOS supports, including DNG and the formats of most current cameras.
 
-Your original photos are never changed. Edits go into a `.proof` file next to each photo, and ratings and flags into an `.xmp` file, which other photo apps can read too. To remove everything Proof added to a folder, delete those files.
+Your original photos are never changed. Proof removes them only when you confirm Delete Photo… or choose Move in File to Archive. Edits go into a `.proof` file next to each photo, and ratings and flags into an `.xmp` file, which other photo apps can read too. To remove everything Proof added to a folder, delete those files.
 
 To report a problem, [open a bug report](https://github.com/KevinDSimon/Proof/issues/new/choose).
 

@@ -194,6 +194,14 @@ public struct BrowseState: Equatable, Sendable {
         if let anchor, !shown.contains(anchor) { self.anchor = primary }
     }
 
+    /// The photo to select once `deleted` are gone from `photos`: the first left after the photo
+    /// selected, or the last left before it. A copy goes with its photo.
+    public func next(afterDeleting deleted: Set<PhotoReference>, in photos: [ListedPhoto]) -> PhotoReference? {
+        guard let current = photos.firstIndex(where: { $0.id == selectedPhoto }) else { return nil }
+        let isLeft = { (photo: ListedPhoto) in !deleted.contains(photo.id.original) }
+        return (photos[current...].first(where: isLeft) ?? photos[..<current].last(where: isLeft))?.id
+    }
+
     /// The selected photo's position among `photos`, counting from 1, as in "3 of 120".
     public func position(in photos: [ListedPhoto]) -> Int? {
         photos.firstIndex { $0.id == selectedPhoto }.map { $0 + 1 }

@@ -145,6 +145,24 @@ extension StackMark {
         return photos.filter { shown.contains($0.id) || ($0.copy != nil && shown.contains($0.id.original)) }
     }
 
+    /// The photos that deleting `selected` deletes, in order, each without its copies, which go with
+    /// it: the photos selected, and for the first photo of a collapsed stack every photo in the
+    /// stack, such as the JPEG of a RAW (#604). `marks` are `marks(in: photos)`.
+    public static func deleted(with selected: Set<PhotoReference>, in photos: [ListedPhoto],
+                               marks: [PhotoReference: StackMark], open: Set<PhotoReference>) -> [PhotoReference] {
+        var first: PhotoReference?
+        return photos.compactMap { photo in
+            switch marks[photo.id] {
+            case .first: first = photo.id
+            case .member: break
+            case nil: first = nil
+            }
+            guard photo.copy == nil else { return nil }
+            let isInDeletedStack = first.map { selected.contains($0) && !open.contains($0) } ?? false
+            return selected.contains(photo.id) || isInDeletedStack ? photo.id : nil
+        }
+    }
+
     /// The first photo of the stack `photo` is in, `photo` itself if it is the first, or `nil`
     /// when it isn't in one. `marks` are `marks(in: photos)`.
     public static func first(of photo: PhotoReference, in photos: [ListedPhoto],
