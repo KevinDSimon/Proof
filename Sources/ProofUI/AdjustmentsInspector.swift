@@ -1,19 +1,6 @@
 import ProofKit
 import SwiftUI
 
-/// The tools in the inspector that work on the photo itself, which each app draws over it.
-public struct OnPhotoTools: OptionSet, Sendable {
-    public let rawValue: Int
-    public init(rawValue: Int) { self.rawValue = rawValue }
-
-    /// The White Balance card's eyedropper.
-    public static let eyedropper = OnPhotoTools(rawValue: 1 << 0)
-    /// Guided Upright's guides.
-    public static let guides = OnPhotoTools(rawValue: 1 << 1)
-    public static let all: OnPhotoTools = [.eyedropper, .guides]
-}
-
-
 /// The White Balance card's eyedropper button. While the eyedropper is open it is inverted, as
 /// selection is marked throughout Proof, rather than tinted.
 struct EyedropperButton: View {
@@ -47,135 +34,58 @@ private struct SelectedHistogram: View {
     }
 }
 
-/// The adjustments for the photo being edited, in the trailing inspector. It sits on the same
-/// plain color as the photo's canvas, so the panel and the photo read as one surface.
-///
-/// `tools` are the tools that work on the photo itself, which each app draws over it.
+/// The panel height below which the histogram is left out, so the controls keep the room.
+private let minimumHeightForHistogram: CGFloat = 360
+
+/// The adjustments for the photo being edited, in the trailing inspector: the histogram and tabs,
+/// which stay in view, over the chosen tab's cards (decision 0098). It sits on the same plain
+/// color as the photo's canvas, so the panel and the photo read as one surface.
 public struct AdjustmentsInspector: View {
     let library: Library
     let renderer: RAWRenderer?
-    let tools: OnPhotoTools
-    /// Whether Transform's Aspect, Scale and Offset are shown; `nil` follows whether the photo
-    /// uses them. Back to `nil` for each photo.
-    @State private var showsMoreTransform: Bool?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Selective Color's range and the curve's channel, kept while another tab shows.
+    @State private var colorRange: ColorRange = .red
+    @State private var curveChannel: ToneCurve.Channel = .rgb
+    /// Whether the panel is tall enough for the histogram beside the tabs and controls.
+    @State private var hasRoomForHistogram = true
 
-    public init(library: Library, renderer: RAWRenderer?, tools: OnPhotoTools) {
+    public init(library: Library, renderer: RAWRenderer?) {
         self.library = library
         self.renderer = renderer
-        self.tools = tools
     }
 
     public var body: some View {
-        InspectorPanel {
-            InspectorCard(title: "Histogram") {
-                SelectedHistogram(library: library)
-                CaptureSettingsLine(settings: library.selectedEdit?.captureSettings)
-                // The decoder's profile sets the colors every adjustment starts from. It sits with
-                // the capture settings, in a card without a switch, since it isn't compared on and off.
-                ProfileRow(library: library)
+        InspectorPanel(contentID: library.inspectorTab) {
+            VStack(spacing: 16) {
+                if hasRoomForHistogram {
+                    InspectorCard {
+                        SelectedHistogram(library: library)
+                        CaptureSettingsLine(settings: library.selectedEdit?.captureSettings)
+                    }
+                }
+                InspectorTabPicker(library: library)
             }
-            #if !os(macOS)
-            // On the Mac, Info is a panel of its own beside the photo (#473).
-            InfoCard(library: library)
-            #endif
-            // First, as the photo's starting look; the cards below adjust on top of it (#443).
-            LookCard(library: library, renderer: renderer)
-            adjustmentCards
+        } content: {
+            // First, so it is in view in every tab.
             unsavedCard
+            switch library.inspectorTab {
+            case .looks: LookCard(library: library, renderer: renderer)
+            case .light: lightCards
+            case .color: colorCards
+            case .detail: detailCards
+            case .effects: effectsCard
+            }
         }
-        // Every titled card here can fold; the crop tool's single card can't.
-        .environment(\.foldedCards, Binding(get: { library.foldedCards }, set: { library.foldedCards = $0 }))
-        #if os(macOS)
-        // No switches or Reset beside the photo on the Mac (#535); iPad keeps them.
-        .environment(\.showsCardControls, false)
-        #endif
+        // The iPad's compact-width sheet at its small height has room for the tabs and a control.
+        .onGeometryChange(for: Bool.self) { $0.size.height >= minimumHeightForHistogram } action: {
+            hasRoomForHistogram = $0
+        }
     }
 
-    /// Every card below the Looks card.
-    @ViewBuilder private var adjustmentCards: some View {
-        InspectorCard(title: "White Balance", isOn: library.isOnBinding(.whiteBalance), canSwitch: library.showsSwitch(.whiteBalance),
-                      canReset: basic.whiteBalance != .asShot,
-                      reset: { library.changeEdit { $0.basic.resetWhiteBalance() } }) {
-            // The eyedropper after the pop-up; Custom is listed only while it is chosen.
-            HStack {
-                PopUpMenu(title: basic.whiteBalance.title,
-                          items: WhiteBalancePreset.menu(showing: basic.whiteBalance,
-                                                         isRAW: library.selectedEdit?.isRAW ?? true)
-                              .map { preset in
-                                  .action(preset.title, isChecked: preset == basic.whiteBalance) {
-                                      if preset == .auto {
-                                          guard let renderer else { return }
-                                          Task { await library.autoWhiteBalance(with: renderer) }
-                                      } else {
-                                          library.changeEdit { $0.basic.choose(preset) }
-                                      }
-                                  }
-                              })
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("White Balance Preset")
-                if tools.contains(.eyedropper) {
-                    EyedropperButton(isOn: library.isPickingWhiteBalance) { library.toggleWhiteBalancePicker() }
-                        .disabled(renderer == nil)
-                }
-            }
-            AdjustmentSlider(
-                title: "Temperature",
-                value: Binding(get: { shown.temperature },
-                               set: { kelvin in library.changeEdit { $0.basic.setTemperature(kelvin) } }),
-                range: WhiteBalance.temperatureRange, fineStep: 1, step: 10, coarseStep: 100, fractionDigits: 0,
-                unit: "Kelvin", track: AdjustmentSlider.temperatureTrack,
-                position: WhiteBalance.sliderPosition(forTemperature:),
-                valueAtPosition: WhiteBalance.temperature(atSliderPosition:),
-                reset: { library.changeEdit { $0.basic.resetTemperature() } },
-                isAdjusting: { library.isAdjusting = $0 })
-            AdjustmentSlider(
-                title: "Tint",
-                value: Binding(get: { shown.tint },
-                               set: { tint in library.changeEdit { $0.basic.setTint(tint) } }),
-                range: WhiteBalance.tintRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                showsSign: true, track: AdjustmentSlider.tintTrack,
-                reset: { library.changeEdit { $0.basic.resetTint() } },
-                isAdjusting: { library.isAdjusting = $0 })
-        }
-        // White balance can't be shown until the camera's has been read from the photo.
-        .disabled(library.selectedEdit?.asShot == nil)
-        InspectorCard(title: "Basic", isOn: library.isOnBinding(.basic), canSwitch: library.showsSwitch(.basic),
-                      canReset: basic.exposure != 0 || basic.contrast != 0 || basic.texture != 0
-                          || basic.clarity != 0 || basic.dehaze != 0 || basic.highlights != 0 || basic.shadows != 0
-                          || basic.whites != 0 || basic.blacks != 0,
-                      reset: {
-                          library.changeEdit(label: "Reset Basic") {
-                              $0.basic.exposure = 0
-                              $0.basic.contrast = 0
-                              $0.basic.texture = 0
-                              $0.basic.clarity = 0
-                              $0.basic.dehaze = 0
-                              $0.basic.highlights = 0
-                              $0.basic.shadows = 0
-                              $0.basic.whites = 0
-                              $0.basic.blacks = 0
-                          }
-                      }) {
-            // Grouped and ordered as in Lightroom's Basic panel, with Auto on the Tone row as there.
-            HStack {
-                sectionHeading("Tone")
-                Spacer()
-                if library.isMetering {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Metering")
-                }
-                AutoMenu(library: library, renderer: renderer) { Text("Auto") }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .fixedSize()
-                    .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
-                          ? "Set white balance, meter Exposure for the film, so the middle tones reach it at middle gray, and set the other Tone sliders for the photo at that Exposure"
-                          : "Set white balance, Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
-                    .accessibilityLabel("Auto Tone")
-            }
+    // MARK: Light
+
+    @ViewBuilder private var lightCards: some View {
+        InspectorCard(title: "Tone", accessory: AnyView(autoControl)) {
             ExposureSlider(library: library)
             CameraMatchNote(library: library)
             AdjustmentSlider(
@@ -218,37 +128,87 @@ public struct AdjustmentsInspector: View {
                 showsSign: true, track: AdjustmentSlider.blacksTrack,
                 reset: { library.changeEdit { $0.basic.blacks = 0 } },
                 isAdjusting: { library.isAdjusting = $0 })
-            sectionHeading("Presence")
-                .padding(.top, 6)
+        }
+        .disabled(library.selectedEdit == nil)
+        InspectorCard(title: "Curve") {
+            CurveEditor(library: library, channel: $curveChannel)
+        }
+        .disabled(library.selectedEdit == nil)
+    }
+
+    /// Auto across from Tone, as in Lightroom's Basic panel, with a spinner while it measures.
+    private var autoControl: some View {
+        HStack {
+            if library.isMetering {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Metering")
+            }
+            AutoMenu(library: library, renderer: renderer) { Text("Auto") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .fixedSize()
+                .help(library.selectedEdit?.recipe.film != nil && library.isOn(.film)
+                      ? "Set white balance, meter Exposure for the film, so the middle tones reach it at middle gray, and set the other Tone sliders for the photo at that Exposure"
+                      : "Set white balance, Exposure, Contrast, Highlights, Shadows, Whites and Blacks from the photo")
+                .accessibilityLabel("Auto Tone")
+        }
+    }
+
+    // MARK: Color
+
+    @ViewBuilder private var colorCards: some View {
+        // The decoder's profile sets the colors every adjustment starts from. A JPEG or HEIC has
+        // none (#239).
+        if library.selectedEdit?.isRAW != false {
+            InspectorCard { ProfileRow(library: library) }
+        }
+        InspectorCard(title: "White Balance") {
+            // The eyedropper after the pop-up; Custom is listed only while it is chosen.
+            HStack {
+                PopUpMenu(title: basic.whiteBalance.title,
+                          items: WhiteBalancePreset.menu(showing: basic.whiteBalance,
+                                                         isRAW: library.selectedEdit?.isRAW ?? true)
+                              .map { preset in
+                                  .action(preset.title, isChecked: preset == basic.whiteBalance) {
+                                      if preset == .auto {
+                                          guard let renderer else { return }
+                                          Task { await library.autoWhiteBalance(with: renderer) }
+                                      } else {
+                                          library.changeEdit { $0.basic.choose(preset) }
+                                      }
+                                  }
+                              })
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("White Balance Preset")
+                EyedropperButton(isOn: library.isPickingWhiteBalance) { library.toggleWhiteBalancePicker() }
+                    .disabled(renderer == nil)
+            }
             AdjustmentSlider(
-                title: "Texture",
-                value: Binding(get: { basic.texture },
-                               set: { value in library.changeEdit { $0.basic.texture = value } }),
-                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                showsSign: true, track: AdjustmentSlider.textureTrack,
-                reset: { library.changeEdit { $0.basic.texture = 0 } },
+                title: "Temperature",
+                value: Binding(get: { shown.temperature },
+                               set: { kelvin in library.changeEdit { $0.basic.setTemperature(kelvin) } }),
+                range: WhiteBalance.temperatureRange, fineStep: 1, step: 10, coarseStep: 100, fractionDigits: 0,
+                unit: "Kelvin", track: AdjustmentSlider.temperatureTrack,
+                position: WhiteBalance.sliderPosition(forTemperature:),
+                valueAtPosition: WhiteBalance.temperature(atSliderPosition:),
+                reset: { library.changeEdit { $0.basic.resetTemperature() } },
                 isAdjusting: { library.isAdjusting = $0 })
             AdjustmentSlider(
-                title: "Clarity",
-                value: Binding(get: { basic.clarity },
-                               set: { value in library.changeEdit { $0.basic.clarity = value } }),
-                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                showsSign: true, track: AdjustmentSlider.clarityTrack,
-                reset: { library.changeEdit { $0.basic.clarity = 0 } },
+                title: "Tint",
+                value: Binding(get: { shown.tint },
+                               set: { tint in library.changeEdit { $0.basic.setTint(tint) } }),
+                range: WhiteBalance.tintRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.tintTrack,
+                reset: { library.changeEdit { $0.basic.resetTint() } },
                 isAdjusting: { library.isAdjusting = $0 })
-            AdjustmentSlider(
-                title: "Dehaze",
-                value: Binding(get: { basic.dehaze },
-                               set: { value in library.changeEdit { $0.basic.dehaze = value } }),
-                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-                showsSign: true, track: AdjustmentSlider.dehazeTrack,
-                reset: { library.changeEdit { $0.basic.dehaze = 0 } },
-                isAdjusting: { library.isAdjusting = $0 })
-            // Color or Black & White heads the Color section, with or without a film (decision
-            // 0079). Each treatment shows only the controls that change it; the other's keep their
-            // values. A black-and-white stock keeps Vibrance and Saturation, which change its grays.
-            sectionHeading("Color")
-                .padding(.top, 6)
+        }
+        // White balance can't be shown until the camera's has been read from the photo.
+        .disabled(library.selectedEdit?.asShot == nil)
+        // Color or Black & White, with or without a film (decision 0079). Each treatment shows only
+        // the controls that change it; the other's keep their values. A black-and-white stock keeps
+        // Vibrance and Saturation, which change its grays.
+        InspectorCard(title: "Color") {
             Picker("Treatment", selection: Binding(get: { selectedRecipe?.isBlackAndWhite ?? false },
                                                    set: { isOn in library.setBlackAndWhite(isOn, with: renderer) })) {
                 Text("Color").tag(false)
@@ -291,67 +251,51 @@ public struct AdjustmentsInspector: View {
             }
         }
         .disabled(library.selectedEdit == nil)
-        InspectorCard(title: "Curve", isOn: library.isOnBinding(.curve), canSwitch: library.showsSwitch(.curve),
-                      canReset: !(library.selectedEdit?.recipe.curve.isIdentity ?? true),
-                      reset: { library.changeEdit { $0.curve = ToneCurve() } }) {
-            CurveEditor(library: library)
+        SelectiveColorCard(library: library, selected: $colorRange)
+    }
+
+    // MARK: Detail
+
+    @ViewBuilder private var detailCards: some View {
+        InspectorCard(title: "Presence") {
+            AdjustmentSlider(
+                title: "Texture",
+                value: Binding(get: { basic.texture },
+                               set: { value in library.changeEdit { $0.basic.texture = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.textureTrack,
+                reset: { library.changeEdit { $0.basic.texture = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Clarity",
+                value: Binding(get: { basic.clarity },
+                               set: { value in library.changeEdit { $0.basic.clarity = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.clarityTrack,
+                reset: { library.changeEdit { $0.basic.clarity = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
+            AdjustmentSlider(
+                title: "Dehaze",
+                value: Binding(get: { basic.dehaze },
+                               set: { value in library.changeEdit { $0.basic.dehaze = value } }),
+                range: -100...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+                showsSign: true, track: AdjustmentSlider.dehazeTrack,
+                reset: { library.changeEdit { $0.basic.dehaze = 0 } },
+                isAdjusting: { library.isAdjusting = $0 })
         }
         .disabled(library.selectedEdit == nil)
-        SelectiveColorCard(library: library)
         // A JPEG or HEIC has no sharpening or noise reduction to set (#239).
-        if library.selectedEdit?.isRAW != false { detailCard }
-        lensAndTransformCard
-        effectsCard
-    }
-
-    /// Why the edit, or the rating and flag, isn't saved, in both segments.
-    @ViewBuilder private var unsavedCard: some View {
-        if let unsaved = library.selectedEdit?.unsaved {
-            InspectorCard {
-                Text(Self.message(for: unsaved))
-                    .foregroundStyle(.secondary)
-                if unsaved == .noAccess {
-                    Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
-                }
-            }
-        } else if let photo = library.browse.selectedPhoto, library.unsavedMetadata.contains(photo) {
-            InspectorCard {
-                Text("Rating and flag not saved. Proof needs permission to save in this photo's folder.")
-                    .foregroundStyle(.secondary)
-                Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
-            }
-        }
-    }
-
-    private var basic: BasicAdjustments { library.selectedEdit?.recipe.basic ?? BasicAdjustments() }
-    private var selectedRecipe: EditRecipe? { library.selectedEdit?.recipe }
-    private var blackAndWhite: BlackAndWhite { library.selectedEdit?.recipe.blackAndWhite ?? BlackAndWhite() }
-
-    /// One channel of the black-and-white mix. Its track runs from that channel's color in shadow
-    /// to the color lit, as the channel goes from darkening to lightening it.
-    private func mixSlider(_ title: String, _ keyPath: WritableKeyPath<BlackAndWhite, Double>,
-                           hue: Double, help: String) -> some View {
-        AdjustmentSlider(
-            title: title,
-            value: Binding(get: { blackAndWhite[keyPath: keyPath] },
-                           set: { value in library.changeEdit { $0.blackAndWhite[keyPath: keyPath] = value } }),
-            range: BlackAndWhite.range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
-            showsSign: true, track: SelectiveColorCard.brightnessTrack(hue: hue),
-            reset: { library.changeEdit { $0.blackAndWhite[keyPath: keyPath] = 0 } },
-            isAdjusting: { library.isAdjusting = $0 })
-            .help(help)
+        if library.selectedEdit?.isRAW != false { sharpeningCard }
+        lensCard
     }
 
     /// Sharpening, which Proof applies after the film from process version 8 (decision 0075), and
     /// noise reduction, which `CIRAWFilter` applies as it decodes. The sliders start at the
-    /// camera's values, or the scanner's sharpening with a film; Reset returns to them, and the
-    /// switch off shows them.
-    private var detailCard: some View {
-        let detail = library.selectedEdit?.recipe.detail ?? DetailAdjustments()
+    /// camera's values, or the scanner's sharpening with a film, and reset to them.
+    private var sharpeningCard: some View {
         let shown = shownDetail
         let sharpensItself = library.selectedEdit?.recipe.sharpensItself ?? true
-        return InspectorCard(title: "Detail", isOn: library.isOnBinding(.detail), canSwitch: library.showsSwitch(.detail), canReset: !detail.isNeutral,
-                             reset: { library.changeEdit { $0.detail = DetailAdjustments() } }) {
+        return InspectorCard(title: "Sharpening and Noise") {
             // Grouped as in Lightroom's Detail panel, so Detail reads as part of noise reduction
             // rather than as the card's own control.
             sectionHeading("Sharpening")
@@ -379,14 +323,14 @@ public struct AdjustmentsInspector: View {
 
     /// Remove Chromatic Aberration, which Proof measures, and the lens's correction profile, which
     /// `CIRAWFilter` applies as it decodes. Many RAW files carry no profile, such as Leica M files;
-    /// the card then leaves its switch out. The lens's name is in Info, not here, since it can't
+    /// the card then leaves that switch out. The lens's name is in Info, not here, since it can't
     /// be changed (#473).
     private var lensCard: some View {
         let edit = library.selectedEdit
         let lens = edit?.cameraLens
         let corrections = edit?.recipe.lens ?? LensCorrections()
-        return Group {
-            lensSwitch("Remove Chromatic Aberration", isOn: Binding(
+        return InspectorCard(title: "Lens Corrections") {
+            InspectorSwitch("Remove Chromatic Aberration", isOn: Binding(
                 get: { corrections.chromaticAberration != nil || library.isMeasuringChromaticAberration },
                 set: { value in
                     guard let renderer else { return }
@@ -398,7 +342,7 @@ public struct AdjustmentsInspector: View {
             // Only a RAW file with a profile has the switch; nothing is said in its place.
             let isRAW = edit?.isRAW != false
             if let lens, lens.hasProfile, isRAW {
-                lensSwitch("Profile Corrections", isOn: Binding(
+                InspectorSwitch("Profile Corrections", isOn: Binding(
                     get: { corrections.appliesProfile(for: lens) },
                     set: { value in
                         // Back to the decoder's default rather than a saved value when they match,
@@ -433,196 +377,6 @@ public struct AdjustmentsInspector: View {
         .disabled(edit == nil)
     }
 
-    /// Lens Corrections, then Transform, in one card (#445). Its switch turns both groups on or
-    /// off: an edit saved with only one off shows the card off, and switching it on turns on both.
-    /// Reset resets both.
-    private var lensAndTransformCard: some View {
-        let recipe = library.selectedEdit?.recipe ?? EditRecipe()
-        let isOn = Binding(get: { library.isOn(.lens) && library.isOn(.transform) },
-                           set: { library.setOn([.lens, .transform], $0) })
-        return InspectorCard(title: "Lens & Transform", isOn: isOn, canSwitch: library.showsSwitch(.lens, .transform),
-                             canReset: !recipe.lens.isNeutral || !recipe.transform.isNeutral || !recipe.transform.guides.isEmpty,
-                             reset: {
-                                 library.isDrawingGuides = false
-                                 library.changeEdit(label: "Reset Lens & Transform") {
-                                     $0.lens = LensCorrections()
-                                     $0.transform = PerspectiveTransform()
-                                 }
-                             }) {
-            lensCard
-            sectionHeading("Transform")
-                .padding(.top, 6)
-            transformCard
-        }
-    }
-
-    /// Perspective correction, as in Lightroom's Transform panel: Upright sets the sliders from
-    /// lines in the photo, or from guides drawn on it, and the sliders stay editable.
-    private var transformCard: some View {
-        let edit = library.selectedEdit
-        let transform = edit?.recipe.transform ?? PerspectiveTransform()
-        return Group {
-            // A pop-up, as Lightroom's Geometry panel has it, with its name above, as the sliders
-            // have theirs. What Upright is doing shows on the name's line, so nothing below moves.
-            InspectorField("Upright") {
-                uprightStatus
-            } content: {
-                // The chosen mode at once, while Upright looks for lines for it.
-                let shownMode = library.isFindingLines ? library.findingMode : transform.upright
-                PopUpMenu(title: Self.title(of: shownMode), items: Array(uprightGroups.map { group in
-                    group.map { mode -> PopUpMenu.Item in
-                        .action(Self.title(of: mode), isChecked: mode == transform.upright) {
-                            guard let renderer else { return }
-                            Task { await library.setUpright(mode, with: renderer) }
-                        }
-                    }
-                }.joined(separator: [.separator])))
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Upright")
-                .disabled(renderer == nil || library.isFindingLines)
-            }
-            .help("Auto balances level and perspective. Guided follows lines you draw. Level turns the photo level, Vertical also makes upright lines parallel, Full also makes level lines parallel. Choose a mode again to undo changes to its sliders")
-            if transform.upright == .guided && !library.isFindingLines && tools.contains(.guides) { guidedButtons(transform) }
-            // Under Upright, as in Lightroom Classic: Upright's corrections are the ones that leave
-            // empty edges, and it sets how every slider below comes out.
-            lensSwitch("Constrain Crop", isOn: Binding(
-                get: { transform.constrainCrop },
-                set: { value in library.changeEdit { $0.transform.constrainCrop = value } }),
-                help: "Enlarges the corrected photo so it fills the frame, with no empty edges")
-            // The sliders Upright sets, and the ones most often nudged by hand.
-            transformSlider("Vertical", \.vertical, range: PerspectiveTransform.tiltRange,
-                            help: "Tilts the photo top to bottom. Negative values straighten a building that leans back")
-            transformSlider("Horizontal", \.horizontal, range: PerspectiveTransform.tiltRange,
-                            help: "Tilts the photo side to side, to face a wall square on")
-            transformSlider("Rotate", \.rotate, range: PerspectiveTransform.rotateRange, step: 0.1, fractionDigits: 1,
-                            unit: "degrees", help: "Turns the photo, in degrees clockwise")
-            #if os(macOS)
-            // Nothing folds on the Mac (#473): all of Transform's sliders show.
-            moreTransformSliders
-            #else
-            // Rarely needed, so closed unless the photo uses them.
-            let usesMore = transform.aspect != 0 || transform.scale != 100 || transform.xOffset != 0 || transform.yOffset != 0
-            let showsMore = Binding(get: { showsMoreTransform ?? usesMore },
-                                    set: { showsMoreTransform = $0 })
-            DisclosureGroup(isExpanded: showsMore) {
-                moreTransformSliders
-                    .padding(.top, 6)
-            } label: {
-                // The whole row opens it, as the cards' headers do, not just the arrow.
-                Text("Aspect, Scale and Offset")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showsMore.wrappedValue.toggle() }
-                    }
-            }
-            .inspectorLabelStyle()
-            #endif
-        }
-        .disabled(edit == nil)
-        .onChange(of: library.browse.selectedPhoto) { showsMoreTransform = nil }
-    }
-
-    /// Transform's less used sliders, under a disclosure on iPad and always shown on the Mac.
-    private var moreTransformSliders: some View {
-        VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
-            transformSlider("Aspect", \.aspect, range: PerspectiveTransform.aspectRange,
-                            help: "Stretches the photo across, or upward with negative values, to undo the stretch a correction leaves")
-            transformSlider("Scale", \.scale, range: PerspectiveTransform.scaleRange, defaultValue: 100, showsSign: false,
-                            unit: "percent", help: "Enlarges or shrinks the photo about its center")
-            transformSlider("X Offset", \.xOffset, range: PerspectiveTransform.offsetRange,
-                            help: "Moves the photo right, or left with negative values")
-            transformSlider("Y Offset", \.yOffset, range: PerspectiveTransform.offsetRange,
-                            help: "Moves the photo up, or down with negative values")
-        }
-    }
-
-    /// Upright's menu, grouped as in Lightroom: Off, then Auto and Guided, then the fixed
-    /// corrections from least to most. Guided is drawn on the photo, so it's left out without
-    /// the guide tool, unless the photo already uses it.
-    private var uprightGroups: [[UprightMode?]] {
-        let guided = tools.contains(.guides) || library.selectedEdit?.recipe.transform.upright == .guided
-        return [[nil], guided ? [.auto, .guided] : [.auto], [.level, .vertical, .full]]
-    }
-
-    private static func title(of mode: UprightMode?) -> String {
-        switch mode {
-        case nil: "Off"
-        case .auto: "Auto"
-        case .guided: "Guided"
-        case .level: "Level"
-        case .vertical: "Vertical"
-        case .full: "Full"
-        }
-    }
-
-    /// What Upright is doing, beside its name: looking for lines, or having found none.
-    @ViewBuilder
-    private var uprightStatus: some View {
-        if library.isFindingLines || library.browse.selectedPhoto.map(library.photosAwaitingUpright.contains) == true {
-            ProgressView()
-                .accessibilityLabel("Finding lines")
-            Text("Finding lines…")
-        } else if library.foundNoLines {
-            Text("No straight lines found")
-        }
-    }
-
-    /// Guided's way in and out of drawing, with Clear All while drawing, so nothing covers the
-    /// photo but the guides.
-    private func guidedButtons(_ transform: PerspectiveTransform) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Button {
-                    library.isDrawingGuides.toggle()
-                } label: {
-                    Text(library.isDrawingGuides ? "Done" : transform.guides.isEmpty ? "Draw Guides" : "Edit Guides")
-                        .frame(maxWidth: .infinity)
-                }
-                .help(library.isDrawingGuides ? "Stop drawing guides (Return or Esc)"
-                                              : "Draw along edges that should be upright or level. Two each way set every slider")
-                if library.isDrawingGuides {
-                    Button {
-                        library.clearGuides()
-                    } label: {
-                        Text("Clear All").frame(maxWidth: .infinity)
-                    }
-                    .disabled(transform.guides.isEmpty)
-                    .accessibilityLabel("Clear All Guides")
-                }
-            }
-            // The guide tapped or clicked last, which touch has no Delete key for.
-            if library.isDrawingGuides, let index = library.selectedGuide, transform.guides.indices.contains(index) {
-                Button {
-                    library.removeGuide(at: index)
-                } label: {
-                    Text("Delete Guide").frame(maxWidth: .infinity)
-                }
-                .help("Remove the selected guide (Delete)")
-            }
-        }
-    }
-
-    private func transformSlider(_ title: String, _ keyPath: WritableKeyPath<PerspectiveTransform, Double>,
-                                 range: ClosedRange<Double>, step: Double = 1, fractionDigits: Int = 0,
-                                 defaultValue: Double = 0, showsSign: Bool = true, unit: String = "",
-                                 help: String) -> some View {
-        let transform = library.selectedEdit?.recipe.transform ?? PerspectiveTransform()
-        return AdjustmentSlider(
-            title: title,
-            spokenTitle: "Transform \(title)",
-            value: Binding(get: { transform[keyPath: keyPath] },
-                           set: { new in library.changeEdit { $0.transform[keyPath: keyPath] = new } }),
-            range: range, fineStep: step, step: step, coarseStep: step * 10, fractionDigits: fractionDigits,
-            showsSign: showsSign, unit: unit,
-            reset: { library.changeEdit { $0.transform[keyPath: keyPath] = defaultValue } },
-            isAdjusting: { adjusting in
-                library.isAdjusting = adjusting
-                library.isAdjustingGeometry = adjusting
-            })
-            .help(help)
-    }
-
     /// Changes the lens vignetting, back to `nil` at its defaults so the edit stays neutral.
     private static func setVignetting(_ lens: inout LensCorrections, _ change: (inout LensVignetting) -> Void) {
         var vignetting = lens.vignetting ?? LensVignetting()
@@ -648,35 +402,13 @@ public struct AdjustmentsInspector: View {
             .help(help)
     }
 
-    /// A switch on the card's trailing edge, lined up with the cards' own, with its name ahead of
-    /// it, and a spinner beside it while `isBusy`.
-    private func lensSwitch(_ title: String, isOn: Binding<Bool>, isBusy: Bool = false, help: String) -> some View {
-        HStack {
-            Text(title)
-                .inspectorLabelStyle()
-                .accessibilityHidden(true)
-            Spacer()
-            if isBusy {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Measuring")
-            }
-            Toggle(title, isOn: isOn)
-                .toggleStyle(.switch)
-                // The highlight, as the cards' own switches are.
-                .tint(.highlight)
-                .labelsHidden()
-        }
-        .help(help)
-    }
+    // MARK: Effects
 
-    /// Vignette, then the film effects, under one switch as in Lightroom's Effects panel. The
+    /// Vignette, then the film effects, as in Lightroom's Effects panel. The
     /// vignette is Lightroom's post-crop one: it centers on the cropped frame and follows any crop.
     private var effectsCard: some View {
         let recipe = library.selectedEdit?.recipe ?? EditRecipe()
-        return InspectorCard(title: "Effects", isOn: library.isOnBinding(.effects), canSwitch: library.showsSwitch(.effects),
-                             canReset: !recipe.hasNoEffects,
-                             reset: { library.changeEdit(label: "Reset Effects") { $0.removeEffects() } }) {
+        return InspectorCard(title: "Effects") {
             sectionHeading("Vignette")
             effectSlider("Amount", spoken: "Vignette Amount", \.vignette.amount, range: VignetteAdjustments.amountRange,
                          showsSign: true, track: AdjustmentSlider.vignetteAmountTrack,
@@ -820,6 +552,44 @@ public struct AdjustmentsInspector: View {
     /// The white balance the photo shows, the camera's where it hasn't been changed.
     private var shown: WhiteBalance {
         basic.whiteBalance(asShot: library.selectedEdit?.asShot ?? WhiteBalance(temperature: 5500, tint: 0))
+    }
+
+    /// Why the edit, or the rating and flag, isn't saved.
+    @ViewBuilder private var unsavedCard: some View {
+        if let unsaved = library.selectedEdit?.unsaved {
+            InspectorCard {
+                Text(Self.message(for: unsaved))
+                    .foregroundStyle(.secondary)
+                if unsaved == .noAccess {
+                    Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
+                }
+            }
+        } else if let photo = library.browse.selectedPhoto, library.unsavedMetadata.contains(photo) {
+            InspectorCard {
+                Text("Rating and flag not saved. Proof needs permission to save in this photo's folder.")
+                    .foregroundStyle(.secondary)
+                Button("Grant Access…") { library.grantWriteAccessForSelectedPhoto() }
+            }
+        }
+    }
+
+    private var basic: BasicAdjustments { library.selectedEdit?.recipe.basic ?? BasicAdjustments() }
+    private var selectedRecipe: EditRecipe? { library.selectedEdit?.recipe }
+    private var blackAndWhite: BlackAndWhite { library.selectedEdit?.recipe.blackAndWhite ?? BlackAndWhite() }
+
+    /// One channel of the black-and-white mix. Its track runs from that channel's color in shadow
+    /// to the color lit, as the channel goes from darkening to lightening it.
+    private func mixSlider(_ title: String, _ keyPath: WritableKeyPath<BlackAndWhite, Double>,
+                           hue: Double, help: String) -> some View {
+        AdjustmentSlider(
+            title: title,
+            value: Binding(get: { blackAndWhite[keyPath: keyPath] },
+                           set: { value in library.changeEdit { $0.blackAndWhite[keyPath: keyPath] = value } }),
+            range: BlackAndWhite.range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,
+            showsSign: true, track: SelectiveColorCard.brightnessTrack(hue: hue),
+            reset: { library.changeEdit { $0.blackAndWhite[keyPath: keyPath] = 0 } },
+            isAdjusting: { library.isAdjusting = $0 })
+            .help(help)
     }
 
     private static func message(for unsaved: PhotoEdit.Unsaved) -> String {

@@ -1,7 +1,8 @@
 import ProofKit
 import SwiftUI
 
-/// The crop tool's controls, which take the inspector's place while the tool is open.
+/// The crop tool's controls, which take the inspector's place while the tool is open: the crop,
+/// then Transform (#605), since both set the photo's shape. Done and Cancel cover both.
 public struct CropInspector: View {
     let library: Library
     /// Renders the photo for Auto to look for the horizon in.
@@ -18,7 +19,7 @@ public struct CropInspector: View {
 
     public var body: some View {
         InspectorPanel {
-            // One card, without a switch: the tool already shows the whole photo, and Done or
+            // Without a switch: the tool already shows the whole photo, and Done or
             // Cancel is the comparison.
             InspectorCard(title: "Crop", canReset: library.canResetCropRectangle || canResetTurn,
                           reset: {
@@ -107,6 +108,9 @@ public struct CropInspector: View {
             // A Mac button has a bezel of its own; on iOS a plain button is bare text.
             .buttonStyle(.bordered)
             #endif
+            // The rectangle is out of sight while guides are drawn in its place.
+            .disabled(library.isDrawingGuides)
+            TransformCard(library: library, renderer: renderer)
         }
         // The photo's size comes from the file, read when it opens.
         .disabled(library.turnedPhotoSize == nil)

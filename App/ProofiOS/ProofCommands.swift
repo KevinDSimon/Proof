@@ -84,18 +84,24 @@ struct ProofCommands: Commands {
                 library.isInspectorShown.toggle()
             }
             .keyboardShortcut("i", modifiers: [.command, .control])
-            .disabled(!library.isEditing)
+            .disabled(!library.isEditing || library.usesPhoneEditor)
             Button(library.isFilmstripShown ? "Hide Filmstrip" : "Show Filmstrip") {
                 library.isFilmstripShown.toggle()
             }
             .keyboardShortcut("f", modifiers: [.command, .option])
-            .disabled(!library.isEditing)
+            .disabled(!library.isEditing || library.usesPhoneEditor)
             Button(library.isHistoryShown ? "Hide History" : "Show History") {
                 library.isHistoryShown.toggle()
             }
             .keyboardShortcut("y")
             .disabled(!library.isEditing || library.isCropping)
             Divider()
+            // iPad only: the iPhone's editor has its own tools in place of the inspector. They dim
+            // while a narrow iPad window shows that editor.
+            if !library.tapSelectsPhoto {
+                InspectorTabMenuItems(library: library)
+                Divider()
+            }
             Button("Zoom In") { library.zoom.zoomIn() }
                 .keyboardShortcut("+")
                 .disabled(!library.isEditing || !library.zoom.canZoomIn)
@@ -140,9 +146,14 @@ struct ProofCommands: Commands {
                 .disabled(!library.canRemoveFromProof(targets))
             Divider()
             if library.isCropping {
-                Button("Done Cropping") { library.finishCropping() }
+                // While guides are drawn, Return and Esc end that instead, as on the Mac.
+                Button("Done Cropping") {
+                    if library.isDrawingGuides { library.isDrawingGuides = false } else { library.finishCropping() }
+                }
                     .keyboardShortcut(.return, modifiers: [])
-                Button("Cancel Cropping") { library.cancelCropping() }
+                Button("Cancel Cropping") {
+                    if library.isDrawingGuides { library.isDrawingGuides = false } else { library.cancelCropping() }
+                }
                     .keyboardShortcut(.escape, modifiers: [])
                 Button("Swap Crop Orientation") { library.swapCropOrientation() }
                     .keyboardShortcut("x", modifiers: [])

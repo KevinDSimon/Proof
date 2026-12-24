@@ -140,6 +140,9 @@ struct ProofApp: App {
                 }
                 .keyboardShortcut("y")
                 .disabled(!library.isEditing)
+                Divider()
+                InspectorTabMenuItems(library: library)
+                Divider()
                 CanvasColorMenu(library: library)
                 Divider()
                 Button("Zoom In") { library.zoom.zoomIn() }
@@ -194,12 +197,12 @@ struct ProofApp: App {
                               || library.selectedEdit == nil)
                 Divider()
                 // C opens and closes the crop tool, as R does in Lightroom's.
-                // While the ruler is on, Return and Esc end it instead, from its pill on the photo.
+                // While the ruler or Guided Upright is drawing, Return and Esc end that instead.
                 if library.isCropping {
                     Button("Done Cropping") { library.finishCropping() }
-                        .keyboardShortcut(library.isDrawingLevelLine ? nil : KeyboardShortcut(.return, modifiers: []))
+                        .keyboardShortcut(library.isDrawingInCrop ? nil : KeyboardShortcut(.return, modifiers: []))
                     Button("Cancel Cropping") { library.cancelCropping() }
-                        .keyboardShortcut(library.isDrawingLevelLine ? nil : KeyboardShortcut(.escape, modifiers: []))
+                        .keyboardShortcut(library.isDrawingInCrop ? nil : KeyboardShortcut(.escape, modifiers: []))
                     Button("Swap Crop Orientation") { library.swapCropOrientation() }
                         .keyboardShortcut("x", modifiers: [])
                 } else {
@@ -307,7 +310,7 @@ struct ContentView: View {
                 // In Edit the leading column holds the Info or History panel instead of the
                 // folders, one at a time (#473).
                 if library.isEditing {
-                    if library.isInfoCardExpanded {
+                    if library.isEditInfoShown {
                         InfoInspector(library: library)
                     } else {
                         HistorySidebar(library: library)
@@ -347,10 +350,9 @@ struct ContentView: View {
                     } else if library.isMasking {
                         MasksInspector(library: library, renderer: renderer)
                     } else {
-                        AdjustmentsInspector(library: library, renderer: renderer, tools: .all)
+                        AdjustmentsInspector(library: library, renderer: renderer)
                     }
                 }
-                // Wide enough at its narrowest for the longest card header, "Lens Corrections" beside Reset and its switch.
                 .inspectorColumnWidth(min: 300, ideal: 320, max: 420)
             }
         }
@@ -414,7 +416,7 @@ struct ContentView: View {
         .onAppear {
             TextFieldKeys.watch { [library] in
                 library.isCropping || library.isMasking || library.isRemovingSpots
-                    || library.isDrawingGuides || library.isPickingWhiteBalance
+                    || library.isPickingWhiteBalance
             }
         }
         .onChange(of: library.isEditing) { _, isEditing in
@@ -427,10 +429,10 @@ struct ContentView: View {
         }
         // Info and History share the leading column, so showing one hides the other.
         .onChange(of: library.isHistoryShown) { _, isShown in
-            if isShown { library.isInfoCardExpanded = false }
+            if isShown { library.isEditInfoShown = false }
             if library.isEditing { columnVisibility = isEditPanelShown ? .all : .detailOnly }
         }
-        .onChange(of: library.isInfoCardExpanded) { _, isShown in
+        .onChange(of: library.isEditInfoShown) { _, isShown in
             if isShown { library.isHistoryShown = false }
             if library.isEditing { columnVisibility = isEditPanelShown ? .all : .detailOnly }
         }
@@ -438,14 +440,14 @@ struct ContentView: View {
         .onChange(of: columnVisibility) { _, visibility in
             if library.isEditing, visibility == .detailOnly {
                 library.isHistoryShown = false
-                library.isInfoCardExpanded = false
+                library.isEditInfoShown = false
             }
         }
     }
 
     /// Whether Edit's leading column shows a panel: Info or History.
     private var isEditPanelShown: Bool {
-        library.isHistoryShown || library.isInfoCardExpanded
+        library.isHistoryShown || library.isEditInfoShown
     }
 
     @ToolbarContentBuilder private var browseToolbar: some ToolbarContent {
@@ -579,17 +581,17 @@ struct ContentView: View {
                     ZoomMenu(zoom: library.zoom)
                     // Esc reaches the window before the menu bar, so the button holds it as well as the Photo menu.
                     Button("Cancel") { library.cancelCropping() }
-                        .keyboardShortcut(library.isDrawingLevelLine ? nil : .cancelAction)
-                        .help("Return to the crop from before the tool opened (Esc)")
+                        .keyboardShortcut(library.isDrawingInCrop ? nil : .cancelAction)
+                        .help("Return to the crop and Transform from before the tool opened (Esc)")
                     Button("Done") { library.finishCropping() }
-                        .keyboardShortcut(library.isDrawingLevelLine ? nil : KeyboardShortcut(.return, modifiers: []))
-                        .help("Keep the crop (Return)")
+                        .keyboardShortcut(library.isDrawingInCrop ? nil : KeyboardShortcut(.return, modifiers: []))
+                        .help("Keep the crop and Transform (Return)")
                 }
             } else {
                 ToolbarItemGroup {
                     ZoomMenu(zoom: library.zoom)
                     Button("Crop", systemImage: "crop") { library.startCropping() }
-                        .help("Crop, straighten, rotate and flip the photo (C)")
+                        .help("Crop, straighten, turn and correct the perspective of the photo (C)")
                         .disabled(library.selectedEdit == nil)
                     Toggle(isOn: Binding(get: { library.isRemovingSpots }, set: { _ in library.toggleSpotRemoval() })) {
                         Label("Spot Removal", systemImage: "bandage")
@@ -625,7 +627,7 @@ struct EditCanvas: View {
     var body: some View {
         PhotoCanvas(url: url, renderer: renderer, recipe: shownRecipe, lutGeneration: library.looks.generation,
                     backdrop: library.canvasColor,
-                    angle: library.isCropping ? library.selectedCrop.angle : 0,
+                    angle: library.isCropping && !library.isDrawingGuides ? library.selectedCrop.angle : 0,
                     viewport: library.zoom.viewport, zoom: library.zoom, previews: ThumbnailCache.shared) { error in
             library.errorMessage = "The photo couldn't be shown. (\(error))"
         } onHistogram: { histogram, url in
@@ -640,7 +642,10 @@ struct EditCanvas: View {
             }
         }
         .overlay {
-            if library.isCropping, let frame = library.selectedCropFrame {
+            if library.isDrawingGuides, let size = library.selectedEdit?.size {
+                GuideOverlay(library: library, zoom: library.zoom, transform: shownRecipe.transform, crop: shownRecipe.crop,
+                             photoSize: size)
+            } else if library.isCropping, let frame = library.selectedCropFrame {
                 CropOverlay(library: library, frame: frame, aspect: library.selectedCrop.aspect,
                            backdrop: library.canvasColor.color)
             } else if library.isRemovingSpots, let size = library.selectedEdit?.size {
@@ -649,9 +654,6 @@ struct EditCanvas: View {
                 MaskOverlay(library: library, renderer: renderer, zoom: library.zoom, crop: shownRecipe.crop, photoSize: size)
             } else if library.isPickingWhiteBalance {
                 WhiteBalancePicker(library: library, renderer: renderer)
-            } else if library.isDrawingGuides, let size = library.selectedEdit?.size {
-                GuideOverlay(library: library, zoom: library.zoom, transform: shownRecipe.transform, crop: shownRecipe.crop,
-                             photoSize: size)
             } else if library.isAdjustingGeometry {
                 DistortionGrid(zoom: library.zoom)
             }
@@ -669,7 +671,7 @@ struct EditCanvas: View {
         // The same menu as the photo's thumbnail, while no tool takes clicks on the photo.
         .contextMenu {
             if let photo = library.browse.selectedPhoto, !library.isCropping, !library.isRemovingSpots, !library.isMasking,
-               !library.isPickingWhiteBalance, !library.isDrawingGuides {
+               !library.isPickingWhiteBalance {
                 PhotoContextMenu(library: library, photo: photo)
             }
         }
@@ -679,15 +681,17 @@ struct EditCanvas: View {
             library.zoom.reset()
             library.zoom.preview = nil
         }
-        // The crop tool shows the whole photo, so zoom is off while it's open.
-        .onChange(of: library.isCropping, initial: true) { _, isCropping in
-            library.zoom.isEnabled = !isCropping
-            if isCropping { library.zoom.reset() }
+        // The crop tool shows the whole photo, so zoom is off while it's open, except while guides
+        // are drawn, which need a close look at an edge.
+        .onChange(of: library.isCropping && !library.isDrawingGuides, initial: true) { _, showsWholePhoto in
+            library.zoom.isEnabled = !showsWholePhoto
+            if showsWholePhoto { library.zoom.reset() }
         }
     }
 
     /// While cropping, the whole photo, turned and flipped: the canvas tilts it and the overlay
-    /// marks the rectangle, so a drag doesn't wait for a render.
+    /// marks the rectangle, so a drag doesn't wait for a render. Guides are drawn on it untilted,
+    /// as Upright takes the straighten angle back to zero.
     private var shownRecipe: EditRecipe {
         var recipe = library.selectedEdit?.recipe ?? EditRecipe()
         if library.browse.isShowingOriginal { return recipe.original }

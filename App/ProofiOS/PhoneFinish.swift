@@ -60,7 +60,7 @@ struct PhoneLensSwitches: View {
 
     /// The sheet has no card switches, so a lens switch turns the card on, as a slider does.
     private func switchLensOn() {
-        if !library.isOn(.lens) { library.setOn(.lens, true) }
+        library.switchOn(.lens)
     }
 }
 
@@ -102,7 +102,7 @@ struct PhoneDiffusionRow: View {
 
     private func change(_ body: (inout EditRecipe) -> Void) {
         // The sheet has no switches, so choosing turns Effects on, as a slider does.
-        if !library.isOn(.effects) { library.setOn(.effects, true) }
+        library.switchOn(.effects)
         library.changeEdit(body)
     }
 }

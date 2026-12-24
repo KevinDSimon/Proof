@@ -33,7 +33,7 @@ extension EditRecipe {
         if moved.count == 1, let (title, path, digits) = moved.first {
             parts.append("\(title) \(Self.format(basic[keyPath: path], digits: digits, signed: true))")
         } else if !moved.isEmpty {
-            // Auto Tone, or a reset of the Basic card.
+            // Auto Tone, or a reset of the Tone sliders.
             parts.append("Basic")
         }
 

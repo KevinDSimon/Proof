@@ -27,7 +27,9 @@ public struct CurveEditor: View {
     /// points, no black, midtone and white handles, and a graph short enough to show whole at the
     /// sheet's medium height.
     let isPhoneSheet: Bool
-    @State private var channel: ToneCurve.Channel = .rgb
+    /// Where the chosen channel is kept, for a panel that shows the curve only some of the time.
+    private let keptChannel: Binding<ToneCurve.Channel>?
+    @State private var ownChannel: ToneCurve.Channel = .rgb
     @State private var selected: Int?
     /// The point a tap offered to remove, on touch.
     @State private var removalOffer: Int?
@@ -74,16 +76,19 @@ public struct CurveEditor: View {
     #endif
     private static let removeDistance: CGFloat = 12
 
-    public init(library: Library, isPhoneSheet: Bool = false) {
+    public init(library: Library, isPhoneSheet: Bool = false, channel: Binding<ToneCurve.Channel>? = nil) {
         self.library = library
         self.isPhoneSheet = isPhoneSheet
+        keptChannel = channel
     }
+
+    private var channel: ToneCurve.Channel { keptChannel?.wrappedValue ?? ownChannel }
 
     public var body: some View {
         // More room under the channels on the iPhone, where the regular-size picker sits close
         // to the top of the graph otherwise.
         VStack(alignment: .leading, spacing: isPhoneSheet ? 18 : 6) {
-            Picker("Channel", selection: $channel) {
+            Picker("Channel", selection: keptChannel ?? $ownChannel) {
                 ForEach(ToneCurve.Channel.allCases, id: \.self) { Text(Self.title(of: $0)) }
             }
             .segmentedPicker()
@@ -514,7 +519,7 @@ public struct CurveEditor: View {
 
     private func set(_ points: [CurvePoint]) {
         let channel = channel
-        library.setOn(.curve, true)
+        library.switchOn(.curve)
         library.changeEdit { $0.curve[channel] = points }
     }
 
@@ -699,7 +704,7 @@ private struct LevelsTrack: View {
         let channel = channel
         let rounded = Levels(black: CurveEditing.rounded(levels.black), midtone: CurveEditing.rounded(levels.midtone),
                              white: CurveEditing.rounded(levels.white))
-        library.setOn(.curve, true)
+        library.switchOn(.curve)
         library.changeEdit { $0.curve[levels: channel] = rounded }
     }
 

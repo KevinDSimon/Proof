@@ -40,13 +40,13 @@ struct EffectsTests {
         #expect(try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(edited)) == edited)
     }
 
-    @Test("The Effects card starts on for any effect, and switching it off removes all four")
+    @Test("Any effect counts as one, and leaving Effects out removes all four")
     func effectsGroup() {
         for change in [{ (r: inout EditRecipe) in r.grain.amount = 10 }, { $0.halation.amount = 10 },
                        { $0.bloom.amount = 10 }, { $0.vignette.amount = -10 }] {
             var recipe = EditRecipe()
             change(&recipe)
-            #expect(!AdjustmentGroup.initiallyOff(for: recipe).contains(.effects))
+            #expect(!recipe.hasNoEffects)
         }
         var recipe = EditRecipe()
         recipe.grain = GrainAdjustments(amount: 20)

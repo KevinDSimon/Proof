@@ -1,7 +1,7 @@
 # 0076. One Looks card
 
 Date: 2026-12-04
-Status: Accepted
+Status: Accepted. Its one scrolling inspector is superseded by [0098](0098-inspector-tabs.md), which puts Looks in a tab.
 
 ## Context
 Decision 0067 split the Mac and iPad inspector into Film and Fine-tune segments (#402). In use, the split put controls in the wrong places. Exposure was in both segments. The film's Grain and Halation were in Film, while the Effects card's Grain and Halation were in Fine-tune, and which one applied depended on whether a film was chosen. Auto exposure, a light control, sat with the film. The person's own LUTs were halfway down Fine-tune, although a film and a LUT are the same kind of choice: a starting look. A LUT on top of a film simulation grades the photo twice.

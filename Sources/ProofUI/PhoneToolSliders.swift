@@ -22,7 +22,7 @@ public struct PhoneToolSliders: View {
         VStack(alignment: .leading, spacing: GroupedStyle.sheetRowSpacing) {
             ForEach(adjustments) { adjustment in
                 slider(adjustment)
-                // Why Camera couldn't match the photo, as under Exposure in the Mac's Basic card.
+                // Why Camera couldn't match the photo, as under Exposure in the Mac's Tone card.
                 if adjustment == .exposure {
                     CameraMatchNote(library: library)
                 }
@@ -62,7 +62,7 @@ public struct PhoneToolSliders: View {
         Binding(get: { value(of: adjustment) ?? 0 }, set: { newValue in
             // The sheet has no switches, so a change to a card switched off on the Mac switches
             // it on first, as choosing a look does.
-            if !library.isOn(adjustment.group) { library.setOn(adjustment.group, true) }
+            library.switchOn(adjustment.group)
             library.changeEdit { adjustment.set(newValue, in: &$0) }
         })
     }

@@ -1,34 +1,20 @@
 import ProofKit
 import SwiftUI
 
-/// The Looks card, first in the Mac and iPad inspector (#443): the film simulations, shown
+/// The inspector's Looks tab on the Mac and iPad (#443, #605): the film simulations, shown
 /// directly. LUTs can't be chosen since #467 (decision 0078); an edit saved with one shows its name,
 /// Strength and Remove above the films, until it is removed or a film is chosen. The controls that
 /// only mean something with the look chosen stay here: a saved LUT's Strength, and the film's
 /// Character with its own Grain, Halation and Softness under the films (#576). Exposure and its
-/// metering are in Basic, and a black-and-white stock's color filter in Basic's Color section
-/// (decision 0079).
-///
-/// The switch shows once the photo has a film or a LUT, and compares the photo with and without it.
-/// Reset removes the film and the LUT, and with the film its Character.
+/// metering are under Light, and a black-and-white stock's color filter under Color (decision
+/// 0079). None removes the film, and with it its Character.
 struct LookCard: View {
     let library: Library
     let renderer: RAWRenderer?
 
     var body: some View {
         let recipe = library.selectedEdit?.recipe
-        // An edit saved with both, from before #443, switches its film; its LUT has Remove.
-        let group: AdjustmentGroup? = recipe?.film != nil ? .film : recipe?.look != nil ? .look : nil
-        // With nothing chosen the switch is dimmed, as every card's is with nothing to turn off (#473).
-        InspectorCard(title: "Looks", isOn: group.map { library.isOnBinding($0) } ?? .constant(true),
-                      canSwitch: group != nil,
-                      canReset: recipe?.film != nil || recipe?.look != nil,
-                      reset: {
-                          library.changeEdit(label: "Reset Looks") {
-                              $0.chooseFilm(nil)
-                              $0.look = nil
-                          }
-                      }) {
+        InspectorCard(title: "Films") {
             if recipe?.offersLook == true {
                 SavedLUTControls(library: library)
             }
@@ -133,7 +119,7 @@ struct FilmPicker: View {
     }
 }
 
-/// Exposure, in Basic, and on iPhone under Light: one setting.
+/// Exposure, under Light: one setting.
 struct ExposureSlider: View {
     let library: Library
 
@@ -150,7 +136,7 @@ struct ExposureSlider: View {
     }
 }
 
-/// Auto, on Basic's Tone row and in the iPhone's Light sheet (#458). Both forms also set white
+/// Auto, beside Tone in the inspector's Light tab and in the iPhone's Light sheet (#458). Both forms also set white
 /// balance first (#520). With a film chosen and on, it is
 /// a menu of the metering patterns: choosing one meters Exposure that way (decision 0068), and the
 /// pattern Auto's Exposure was metered with is checked while that Exposure stands. Without a film it
@@ -200,9 +186,9 @@ public struct AutoMenu<Label: View>: View {
         library.chooseMetering(metering, with: renderer)
     }
 
-    /// Auto shows its result, as a slider does: the iPhone's sheet has no card switches.
+    /// Auto shows its result, as a slider does.
     private func switchBasicOn() {
-        if !library.isOn(.basic) { library.setOn(.basic, true) }
+        library.switchOn(.basic)
     }
 }
 
@@ -241,8 +227,8 @@ struct FilmAmountSlider: View {
             spokenTitle: "Film \(title)",
             value: Binding(get: { library.selectedEdit?.recipe.film.flatMap { shown($0) ?? $0[keyPath: keyPath] } ?? 100 },
                            set: { value in
-                               // As Character: the iPhone has no switch, so a switched-off film comes back on.
-                               if !library.isOn(.film) { library.setOn(.film, true) }
+                               // As Character: there is no switch, so a switched-off film comes back on.
+                               library.switchOn(.film)
                                library.changeEdit { $0.film?[keyPath: keyPath] = value }
                            }),
             range: range, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",
@@ -296,8 +282,8 @@ struct FilmCharacterSlider: View {
             spokenTitle: "Film Character",
             value: Binding(get: { library.selectedEdit?.recipe.film?.renderedCharacter ?? 100 },
                            set: { value in
-                               // As the LUT's Strength: the iPhone has no switch, so a switched-off film comes back on.
-                               if !library.isOn(.film) { library.setOn(.film, true) }
+                               // As the LUT's Strength: there is no switch, so a switched-off film comes back on.
+                               library.switchOn(.film)
                                library.changeEdit { $0.film?.character = value }
                            }),
             range: Film.characterRange, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0, unit: "percent",

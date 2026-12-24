@@ -1,7 +1,7 @@
 # 0054. The iPhone editor: five tools in native sheets
 
 Date: 2026-11-26
-Status: Accepted. Replaces 0048's "Edit on iPhone" and the iPhone inspector sheet (#228). Amended by #380, which brings the Curve to the iPhone.
+Status: Accepted. Replaces 0048's "Edit on iPhone" and the iPhone inspector sheet (#228). Amended by #380, which brings the Curve to the iPhone. Since [0098](0098-inspector-tabs.md), a narrow iPad window has this editor too.
 
 ## Context
 Issue #285. Decision 0048 gave the iPhone the Mac's inspector, every card in the Mac's order, in a sheet below the photo (#228). Decision 0051 then made iPad and iPhone serve a mobile workflow: quick edits on the go, detailed editing back on the Mac. A phone showing curves, selective color, lens corrections and transform in a small sheet is a mobile Lightroom, which is the wrong tool for that workflow. Apple Photos, VSCO and Apple Maps show a better shape for the phone: a few focused tools, each in a sheet that leaves the photo in view.

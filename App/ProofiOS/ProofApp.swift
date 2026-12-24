@@ -44,6 +44,7 @@ struct ContentView: View {
         Group {
             if sizeClass == .compact { compactStack } else { splitView }
         }
+        .onChange(of: sizeClass, initial: true) { library.isWindowNarrow = sizeClass == .compact }
         .modifier(EditsCopiedConfirmation(library: library))
         // Inside the folder picker's view: two presentations on one view can keep one from opening.
         .revertConfirmation(library)
@@ -62,7 +63,8 @@ struct ContentView: View {
         // Edit presents it itself, as a tool's sheet may be up.
         .errorAlert(library, presentedWhere: { !library.isEditing })
         .linkNoticeAlert(library)
-        .sheet(isPresented: Binding(get: { library.infoSheetPhoto != nil },
+        // Edit beside the inspector presents it itself, from its Info button.
+        .sheet(isPresented: Binding(get: { library.infoSheetPhoto != nil && (!library.isEditing || library.usesPhoneEditor) },
                                     set: { if !$0 { library.infoSheetPhoto = nil } })) {
             if let photo = library.infoSheetPhoto {
                 PhotoInfoSheet(library: library, photo: photo)
@@ -174,9 +176,10 @@ struct ContentView: View {
             // Select All takes the back button's place while selecting, as in Files.
             .navigationBarBackButtonHidden(library.isSelectingPhotos)
             .navigationDestination(isPresented: isEditing) {
-                // iPhone has its own editor of a few tools, opened from the selected photo's toolbar
-                // (decision 0054, #292); iPad keeps the inspector.
-                if library.tapSelectsPhoto {
+                // iPhone has its own editor of a few tools (decision 0054), and a narrow iPad window
+                // has it too (decision 0098); a wide one keeps the inspector. By the size class
+                // itself, so neither editor shows for a moment in the other's layout.
+                if library.tapSelectsPhoto || sizeClass == .compact {
                     PhoneEditor(library: library, renderer: renderer)
                 } else {
                     PhotoView(library: library, renderer: renderer)
@@ -371,36 +374,35 @@ private enum BrowseScreen: Hashable {
 }
 
 /// The photo in Edit on iPad, centered on the canvas with a margin, with the filmstrip under it.
-/// The adjustments are in the trailing inspector in regular width, and in a sheet below the photo
-/// in a narrow window, as `.inspector` presents there. Undo and Redo lead the toolbar, as in
-/// Photos. iPhone has `PhoneEditor` instead (decision 0054).
+/// The adjustments are in a trailing column. Undo and Redo lead the toolbar, as in Photos.
+/// iPhone and a narrow iPad window have `PhoneEditor` instead (decisions 0054 and 0098).
 private struct PhotoView: View {
     @Bindable var library: Library
     let renderer: RAWRenderer?
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sheetHeight = PresentationDetent.inspectorSmall
-    /// The top of the inspector's sheet, in global coordinates, while it is up.
-    @State private var sheetTop: CGFloat?
-    /// The bottom of the space the photo and filmstrip are laid out in, in global coordinates.
-    @State private var photoAreaBottom: CGFloat = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            photo
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(library.canvasColor.color)
-            if library.isFilmstripShown {
-                Filmstrip(library: library, photos: library.shownPhotos)
-                    // With Reduce Motion it fades rather than sliding up.
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                photo
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(library.canvasColor.color)
+                if library.isFilmstripShown {
+                    Filmstrip(library: library, photos: library.shownPhotos)
+                        // With Reduce Motion it fades rather than sliding up.
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            if library.isInspectorShown {
+                inspector
+                    // Wider than the Mac's, for the larger controls of touch.
+                    .frame(width: 380)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
-        // The photo and filmstrip fit above the sheet, so it never covers them.
-        .padding(.bottom, sheetInset)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { photoAreaBottom = $0 }
         .animation(.snappy(duration: 0.25), value: library.isFilmstripShown)
+        .animation(.snappy(duration: 0.25), value: library.isInspectorShown)
         .background(Color.interfaceBackground.ignoresSafeArea())
         // As on iPhone: a copy's own name, with its photo's under it, and the title opens a menu
         // of the photo's versions, with Create, Rename and Delete (#538).
@@ -409,48 +411,8 @@ private struct PhotoView: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(VersionsTitleMenu(library: library, photo: hasVersionsMenu ? selectedPhoto : nil))
         .navigationBarBackButtonHidden(library.isCropping || library.isRemovingSpots || library.isMasking)
-        .inspector(isPresented: $library.isInspectorShown) {
-            Group {
-                if library.isCropping {
-                    CropInspector(library: library, renderer: renderer)
-                } else if library.isRemovingSpots {
-                    SpotRemovalInspector(library: library)
-                } else if library.isMasking {
-                    MasksInspector(library: library, renderer: renderer)
-                } else if isEditable {
-                    AdjustmentsInspector(library: library, renderer: renderer, tools: .all)
-                }
-            }
-            // Wider than the Mac's: iOS switches are larger, and the longest header, "Lens
-            // Corrections" beside Reset and its switch, needs the room.
-            .inspectorColumnWidth(min: 360, ideal: 380, max: 460)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            // In compact width the inspector is a sheet. These apply to it only there.
-            .environment(\.isInspectorSheet, sizeClass == .compact)
-            .presentationBackground(Color.sheetBackground)
-            .presentationDetents(sheetHeights, selection: $sheetHeight)
-            .presentationBackgroundInteraction(.enabled)
-            .presentationContentInteraction(.scrolls)
-            // The tools' controls are only here, so the sheet stays up until the tool is closed.
-            .interactiveDismissDisabled(library.isCropping || library.isRemovingSpots || library.isMasking)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
-                if sizeClass == .compact { sheetTop = top }
-            }
-            .onDisappear { sheetTop = nil }
-            // Presented from the sheet, which is the top presentation while it is up.
-            .errorAlert(library, presentedWhere: { library.isEditing && sheetTop != nil })
-            .sheet(isPresented: compactHistory(whileSheetIsUp: true)) { historySheet }
-            .sheet(isPresented: export(whileSheetIsUp: true)) { ExportSheet(library: library) }
-        }
-        // While the inspector's sheet is down, History and Export present from here.
-        .errorAlert(library, presentedWhere: { library.isEditing && sheetTop == nil })
-        .sheet(isPresented: compactHistory(whileSheetIsUp: false)) { historySheet }
-        .sheet(isPresented: export(whileSheetIsUp: false)) { ExportSheet(library: library) }
-        .onChange(of: sizeClass) { if sizeClass != .compact { sheetTop = nil } }
-        // A phone in landscape has room for the photo only above a small sheet.
-        .onChange(of: verticalSizeClass, initial: true) {
-            if verticalSizeClass == .compact { sheetHeight = .inspectorSmall }
-        }
+        .errorAlert(library, presentedWhere: { library.isEditing })
+        .sheet(isPresented: library.exportSheet(presentedWhere: { library.isEditing })) { ExportSheet(library: library) }
         .toolbar {
             if library.isCropping {
                 // Cancel and Done stand in for the rest, so the tool is left only one of two ways.
@@ -479,6 +441,23 @@ private struct PhotoView: View {
         }
     }
 
+    /// A column of its own rather than `.inspector`, which the system turns into a sheet as the
+    /// window narrows. The iPhone's editor takes over there, and the sheet stayed behind, empty,
+    /// over it (decision 0098).
+    @ViewBuilder private var inspector: some View {
+        if library.isCropping {
+            CropInspector(library: library, renderer: renderer)
+        } else if library.isRemovingSpots {
+            SpotRemovalInspector(library: library)
+        } else if library.isMasking {
+            MasksInspector(library: library, renderer: renderer)
+        } else if isEditable {
+            AdjustmentsInspector(library: library, renderer: renderer)
+        } else {
+            Color.interfaceBackground.ignoresSafeArea()
+        }
+    }
+
     @ToolbarContentBuilder private var undoItems: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarLeading) {
             Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }
@@ -499,13 +478,22 @@ private struct PhotoView: View {
                 library.isHistoryShown.toggle()
             }
             .disabled(!isEditable)
-            .popover(isPresented: Binding(get: { sizeClass == .regular && library.isHistoryShown },
-                                          set: { library.isHistoryShown = $0 })) {
+            .popover(isPresented: $library.isHistoryShown) {
                 history
                     // As tall as its steps, up to most of the screen, where it scrolls.
                     .frame(width: 320, height: min(CGFloat(HistorySidebar.rowCount(for: library)) * 52 + 100, 600))
                     .presentationCompactAdaptation(.popover)
             }
+        }
+        // Beside History, as on the Mac (#605).
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Info", systemImage: "info.circle") { library.infoSheetPhoto = selectedPhoto }
+                .popover(isPresented: Binding(get: { library.infoSheetPhoto != nil },
+                                              set: { if !$0 { library.infoSheetPhoto = nil } })) {
+                    info
+                        .frame(width: 360, height: 600)
+                        .presentationCompactAdaptation(.popover)
+                }
         }
         ToolbarSpacer(.fixed, placement: .topBarLeading)
         ToolbarItem(placement: .topBarLeading) {
@@ -555,44 +543,14 @@ private struct PhotoView: View {
             HistorySidebar(library: library)
                 .navigationTitle("History")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    if sizeClass == .compact {
-                        // Close, not Done: a confirming button takes the highlight as a fill.
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(role: .close) { library.isHistoryShown = false }
-                        }
-                    }
-                }
         }
-        // The iPhone inspector sheet's gray, rather than glass, as a sheet and as a popover.
+        // The iPhone sheets' gray, rather than glass.
         .scrollContentBackground(.hidden)
         .presentationBackground(Color.sheetBackground)
     }
 
-    private var historySheet: some View {
-        history.presentationDetents([.medium, .large])
-    }
-
-    /// History is a sheet in compact width, presented from the inspector's sheet while it is up,
-    /// since a view under a presented sheet can't present another.
-    private func compactHistory(whileSheetIsUp: Bool) -> Binding<Bool> {
-        Binding(get: { sizeClass == .compact && library.isHistoryShown && (sheetTop != nil) == whileSheetIsUp },
-                set: { library.isHistoryShown = $0 })
-    }
-
-    private func export(whileSheetIsUp: Bool) -> Binding<Bool> {
-        library.exportSheet(presentedWhere: { library.isEditing && (sheetTop != nil) == whileSheetIsUp })
-    }
-
-    /// The sheet's heights: small and medium, or only small in landscape on a phone.
-    private var sheetHeights: Set<PresentationDetent> {
-        verticalSizeClass == .compact ? [.inspectorSmall] : [.inspectorSmall, .medium]
-    }
-
-    /// How much of the photo's space the inspector's sheet takes from the bottom.
-    private var sheetInset: CGFloat {
-        guard let sheetTop else { return 0 }
-        return max(0, photoAreaBottom - sheetTop)
+    @ViewBuilder private var info: some View {
+        if let photo = library.infoSheetPhoto { PhotoInfoSheet(library: library, photo: photo) }
     }
 
     private var isEditable: Bool { library.browse.selectedPhoto?.isEditable != false }
@@ -661,7 +619,7 @@ struct EditCanvas: View {
     var body: some View {
         PhotoCanvas(url: url, renderer: renderer, recipe: shownRecipe, lutGeneration: library.looks.generation,
                     backdrop: library.canvasColor,
-                    angle: library.isCropping ? library.selectedCrop.angle : 0,
+                    angle: library.isCropping && !library.isDrawingGuides ? library.selectedCrop.angle : 0,
                     viewport: library.zoom.viewport, zoom: library.zoom, previews: ThumbnailCache.shared,
                     actions: actions) { error in
             library.errorMessage = "The photo couldn't be shown. (\(error))"
@@ -676,11 +634,14 @@ struct EditCanvas: View {
             }
         }
         .overlay {
-            if library.isCropping, let frame = library.selectedCropFrame {
+            if library.isDrawingGuides, let size = library.selectedEdit?.size {
+                GuideOverlay(library: library, zoom: library.zoom, transform: shownRecipe.transform, crop: shownRecipe.crop,
+                             photoSize: size)
+            } else if library.isCropping, let frame = library.selectedCropFrame {
                 // iPhone's crop mode keeps the thirds grid up, as Photos does (#287).
                 CropOverlay(library: library, frame: frame, aspect: library.selectedCrop.aspect,
                            backdrop: library.canvasColor.color,
-                           showsThirds: UIDevice.current.userInterfaceIdiom == .phone)
+                           showsThirds: library.usesPhoneEditor)
             } else if library.isRemovingSpots, let size = library.selectedEdit?.size {
                 SpotOverlay(library: library, renderer: renderer, zoom: library.zoom, crop: shownRecipe.crop, photoSize: size)
             } else if library.isMasking, let size = library.selectedEdit?.size {
@@ -690,9 +651,6 @@ struct EditCanvas: View {
                 PhoneWhiteBalancePicker(library: library, renderer: renderer)
             } else if library.isPickingWhiteBalance {
                 WhiteBalancePicker(library: library, renderer: renderer)
-            } else if library.isDrawingGuides, let size = library.selectedEdit?.size {
-                GuideOverlay(library: library, zoom: library.zoom, transform: shownRecipe.transform, crop: shownRecipe.crop,
-                             photoSize: size)
             }
         }
         .accessibilityElement()
@@ -711,15 +669,17 @@ struct EditCanvas: View {
             library.zoom.preview = nil
         }
         // The crop tool shows the whole photo and takes every touch on it, so the canvas's
-        // zoom, swipes and hold for the original are off while it's open.
-        .onChange(of: library.isCropping, initial: true) { _, isCropping in
-            library.zoom.isEnabled = !isCropping
-            if isCropping { library.zoom.reset() }
+        // zoom, swipes and hold for the original are off while it's open. Guides are drawn with
+        // the zoom on, for a close look at an edge.
+        .onChange(of: library.isCropping && !library.isDrawingGuides, initial: true) { _, showsWholePhoto in
+            library.zoom.isEnabled = !showsWholePhoto
+            if showsWholePhoto { library.zoom.reset() }
         }
     }
 
     /// While cropping, the whole photo, turned and flipped: the canvas tilts it and the overlay
-    /// marks the rectangle, so a drag doesn't wait for a render.
+    /// marks the rectangle, so a drag doesn't wait for a render. Guides are drawn on it untilted,
+    /// as Upright takes the straighten angle back to zero.
     private var shownRecipe: EditRecipe {
         var recipe = library.selectedEdit?.recipe ?? EditRecipe()
         if library.browse.isShowingOriginal { return recipe.original }
@@ -743,17 +703,5 @@ struct EditCanvas: View {
         var browse = library.browse
         browse.move(move, in: photos, columns: photos.count)
         if let photo = browse.selectedPhoto, photo != library.browse.selectedPhoto { library.showVersion(photo) }
-    }
-}
-
-private extension PresentationDetent {
-    /// The inspector sheet's small height on iPhone: the histogram and the start of the next card,
-    /// taller at larger text sizes.
-    static let inspectorSmall = PresentationDetent.custom(InspectorSmallDetent.self)
-}
-
-private struct InspectorSmallDetent: CustomPresentationDetent {
-    static func height(in context: Context) -> CGFloat? {
-        PresentationDetent.scaledHeight(220, in: context)
     }
 }

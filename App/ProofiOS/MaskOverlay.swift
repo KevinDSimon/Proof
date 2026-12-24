@@ -60,7 +60,7 @@ struct MaskOverlay: View {
                         if case let .pin(id)? = press.movingPart,
                            hypot(location.x - start.x, location.y - start.y) < 4 { tappedPin = id }
                         press.ended(at: location, layout: layout, library: library)
-                        removalOffer = UIDevice.current.userInterfaceIdiom == .phone ? tappedPin : nil
+                        removalOffer = library.usesPhoneEditor ? tappedPin : nil
                     }
                 case let .hover(location):
                     hover = location

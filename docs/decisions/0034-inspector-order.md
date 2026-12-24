@@ -1,7 +1,7 @@
 # 0034. Order of the adjustments inspector
 
 Date: 2026-11-15
-Status: Accepted
+Status: Accepted. Its card order and folding are superseded by [0098](0098-inspector-tabs.md).
 
 ## Context
 Issue #161 asks whether the order of cards in the adjustments inspector follows a sensible editing workflow. The cards were added one phase at a time, each below the last, so the order reflects when they were built rather than when they are used. Card order changes only the panel; the pipeline's processing order is separate, and no saved edit renders differently.
