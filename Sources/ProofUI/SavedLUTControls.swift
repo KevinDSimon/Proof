@@ -34,7 +34,7 @@ public struct SavedLUTControls: View {
                     value: Binding(get: { look.strength * 100 },
                                    set: { value in
                                        // The iPhone's sheet has no switch, so a switched-off LUT comes back on.
-                                       if !library.isOn(.look) { library.setOn(.look, true) }
+                                       library.switchOn(.look)
                                        library.changeEdit { $0.look?.strength = value / 100 }
                                    }),
                     range: 0...100, fineStep: 1, step: 1, coarseStep: 10, fractionDigits: 0,

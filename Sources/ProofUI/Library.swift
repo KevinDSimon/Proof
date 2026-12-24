@@ -142,7 +142,6 @@ public final class Library {
             finishMasking()
             if let previous = oldValue.selectedPhoto { commitEdit(of: previous) }
             openSelectedEdit()
-            closedGroups = AdjustmentGroup.initiallyOff(for: selectedEdit?.recipe)
             if isEditing, let photo = browse.selectedPhoto { downloadAround(photo) }
         }
     }
@@ -233,46 +232,23 @@ public final class Library {
     /// Thumbnails of photos edited since Proof started, showing their current edit. The grid and
     /// the filmstrip show these over the thumbnails they loaded.
     public private(set) var editedThumbnails: [PhotoReference: CGImage] = [:]
-    /// Cards switched off while at their defaults, so their controls stay closed. Switching one
-    /// off changes nothing that renders, so it isn't saved; opening a photo sets these again.
-    /// Cards whose switch changes the render are switched off in the edit (decision 0046).
-    private var closedGroups: Set<AdjustmentGroup> = []
 
+    /// Whether the edit renders `group`'s adjustments. Only edits saved while the inspector's cards
+    /// had switches leave a group out (decision 0046).
     public func isOn(_ group: AdjustmentGroup) -> Bool {
-        #if os(macOS)
-        // The Mac's cards don't fold (#473), and a card at its defaults has no switch, so closing
-        // one would leave no way to open it.
-        return selectedEdit?.recipe.switchedOff.contains(group) != true
-        #else
-        return !closedGroups.contains(group) && selectedEdit?.recipe.switchedOff.contains(group) != true
-        #endif
+        selectedEdit?.recipe.switchedOff.contains(group) != true
     }
 
-    /// Switching a card off leaves its adjustments out of the edit's render, on the canvas, in
-    /// thumbnails and in export, as one undo step that is saved like any other change.
-    public func setOn(_ group: AdjustmentGroup, _ isOn: Bool) {
-        setOn([group], isOn)
-    }
-
-    /// Switches several groups at once, as one undo step: the Lens & Transform card's switch (#445).
-    public func setOn(_ groups: [AdjustmentGroup], _ isOn: Bool) {
+    /// Puts back a group the edit was saved without, as its own undo step, so a change to it shows.
+    public func switchOn(_ group: AdjustmentGroup) {
         showEdited()
-        if isOn { closedGroups.subtract(groups) }
-        guard let photo = browse.selectedPhoto, let recipe = edits[photo]?.recipe else { return }
-        let changed = groups.filter { group in
-            if isOn { return recipe.switchedOff.contains(group) }
-            guard recipe.rendersDifferently(without: group) else {
-                closedGroups.insert(group)
-                return false
-            }
-            return true
-        }
-        guard !changed.isEmpty else { return }
+        guard let photo = browse.selectedPhoto, edits[photo]?.recipe.switchedOff.contains(group) == true else { return }
         stepCommitter.cancel()
         commitEdit(of: photo)
-        if isOn { edits[photo]!.recipe.switchedOff.subtract(changed) } else { edits[photo]!.recipe.switchedOff.formUnion(changed) }
+        edits[photo]!.recipe.switchedOff.remove(group)
         commitEdit(of: photo)
     }
+
     /// A control is being dragged. The change becomes one undo step, and is saved, when it ends.
     public var isAdjusting = false {
         didSet {
@@ -314,16 +290,34 @@ public final class Library {
     /// The Info panel's width when last open, so the grid can lay out for the width it will have
     /// once the panel has slid in or out.
     public var infoPanelWidth: CGFloat = 320
-    /// Info in Edit: on the Mac the Info panel, which takes History's place beside the photo
-    /// (#473); on iPad the Info card below the histogram, collapsed until opened.
-    public var isInfoCardExpanded = false
-    /// The inspector cards folded with their arrows, remembered across photos and launches.
-    public var foldedCards = UserDefaults.standard.stringArray(forKey: Library.foldedCardsKey).map { FoldedCards(Set($0)) }
-        ?? .initial {
-        didSet { UserDefaults.standard.set(foldedCards.titles.sorted(), forKey: Self.foldedCardsKey) }
+    /// The Mac's Info panel in Edit, which takes History's place beside the photo (#473). iPad has
+    /// `infoSheetPhoto`.
+    public var isEditInfoShown = false
+    /// The inspector's tab on the Mac and iPad (#605): Looks the first time, then the one used last,
+    /// from photo to photo and across launches.
+    public var inspectorTab = UserDefaults.standard.string(forKey: Library.inspectorTabKey).flatMap(InspectorTab.init)
+        ?? .looks {
+        didSet {
+            UserDefaults.standard.set(inspectorTab.rawValue, forKey: Self.inspectorTabKey)
+            // Its button is under Color, so it isn't left open with nothing showing that it is.
+            if inspectorTab != .color { isPickingWhiteBalance = false }
+        }
     }
-    // A new key with #445, so the folds start over once from `FoldedCards.initial`.
-    private static let foldedCardsKey = "foldedInspectorCards2"
+    private static let inspectorTabKey = "inspectorTab"
+
+    /// Whether the inspector shows its tabs: in Edit, with no tool's controls in their place.
+    var canShowInspectorTab: Bool {
+        isEditing && !usesPhoneEditor && selectedEdit != nil && !isCropping && !isRemovingSpots && !isMasking
+            && browse.selectedPhoto?.isEditable != false
+    }
+
+    /// Shows `tab` from its key or the menu bar, opening the inspector if it is hidden.
+    func show(_ tab: InspectorTab) {
+        guard canShowInspectorTab else { return }
+        inspectorTab = tab
+        isInspectorShown = true
+    }
+
     /// How far the photo in Edit is zoomed and where; back to Fit for each photo and for the crop tool.
     public let zoom = CanvasZoom()
     /// The LUT library's names, for edits saved with a LUT (#467).
@@ -382,6 +376,22 @@ public final class Library {
     var reducesMotion: Bool { platform.reducesMotion() }
     /// iPhone: a tap in the grid selects a photo rather than opening it (#292).
     public var tapSelectsPhoto: Bool { platform.tapSelectsPhoto() }
+    /// An iPad window too narrow for the inspector, which has the iPhone's editor (#605). What the
+    /// other editor has no controls for ends as the window changes; Crop, Spot Removal and Masks
+    /// are in both and stay open.
+    public var isWindowNarrow = false {
+        didSet {
+            guard isWindowNarrow != oldValue else { return }
+            isPickingWhiteBalance = false
+            isDrawingLevelLine = false
+            isDrawingGuides = false
+            finishSamplingWhiteBalance()
+            // An open tool's controls are in the inspector once the window is wide.
+            if !isWindowNarrow, isCropping || isRemovingSpots || isMasking { isInspectorShown = true }
+        }
+    }
+    /// Edit is the iPhone's editor of a few tools rather than the inspector.
+    public var usesPhoneEditor: Bool { tapSelectsPhoto || isWindowNarrow }
     /// The folder's name for Info where the system names it rather than by path (#274).
     func folderName(of folder: URL) -> String? { platform.folderName?(folder) }
 
@@ -784,23 +794,15 @@ public final class Library {
         }
     }
 
-    /// Whether the photo's info is in view: the panel in Browse, the open card in Edit.
+    /// Mac: whether the photo's info is in view, in Browse's panel or Edit's.
     public var isShowingInfo: Bool {
-        #if os(macOS)
-        isEditing ? isInfoCardExpanded : isInfoShown
-        #else
-        isEditing ? isInspectorShown && isInfoCardExpanded : isInfoShown
-        #endif
+        isEditing ? isEditInfoShown : isInfoShown
     }
 
-    /// Shows or hides the photo's info, for ⌘I. In Edit it opens the inspector if it is hidden.
+    /// Shows or hides the photo's info, for ⌘I.
     public func toggleInfo() {
         if isEditing {
-            let show = !isShowingInfo
-            isInfoCardExpanded = show
-            #if !os(macOS)
-            if show { isInspectorShown = true }
-            #endif
+            isEditInfoShown.toggle()
         } else {
             isInfoShown.toggle()
         }
@@ -853,7 +855,7 @@ public final class Library {
         // size, doesn't read `edits` while it is being written, which stops the app.
         var recipe = previous
         change(&recipe)
-        // The Mac's cards and the iPhone's sheets have no switches, so a change to a group an edit
+        // The inspector and the iPhone's sheets have no switches, so a change to a group an edit
         // switched off switches it back on, in the same undo step (#535).
         recipe.switchedOff.subtract(recipe.switchedOffGroupsChanged(from: previous))
         edits[photo]!.recipe = recipe
@@ -1046,10 +1048,6 @@ public final class Library {
             commitEdit(of: photo)
             edits[photo]!.recipe = edits[photo]!.recipe.pasting(copied)
             commitEdit(of: photo, label: "Paste Settings")
-        }
-        if isEditing, let shown = browse.selectedPhoto, photos.contains(shown), let recipe = selectedEdit?.recipe {
-            let pasted = Set(copied.items.compactMap(\.group))
-            closedGroups.subtract(pasted.subtracting(AdjustmentGroup.initiallyOff(for: recipe)))
         }
         if !measuring.isEmpty { pasteUpright(copied, to: measuring) }
     }
@@ -2752,13 +2750,15 @@ public final class Library {
     public var isStraightening = false
     /// The edit when the crop tool opened, which Cancel returns to.
     private var recipeBeforeCrop: EditRecipe?
+    /// Counts Cancel, so lines Upright was still looking for then don't change the photo after it.
+    @ObservationIgnored private var cancelledCrops = 0
     /// The rectangle as it was before straightening shrank it, so it grows back as the angle
     /// returns toward zero.
     private var unstraightenedFrame: CropFrame?
     /// Drags on the photo draw a line to level the photo along, instead of moving the rectangle.
     /// The line stays, with its ends draggable, until the ruler is turned off.
     public var isDrawingLevelLine = false {
-        didSet { if !isDrawingLevelLine { keptLevelLine = nil } }
+        didSet { if isDrawingLevelLine { isDrawingGuides = false } else { keptLevelLine = nil } }
     }
     /// The last line drawn with the ruler, and the turn and flips it was drawn on.
     private var keptLevelLine: (line: LevelLine, turn: Crop)?
@@ -2812,6 +2812,7 @@ public final class Library {
     public func cancelCropping() {
         guard isCropping, let photo = browse.selectedPhoto else { return }
         stepCommitter.cancel()
+        cancelledCrops += 1
         if let recipeBeforeCrop { edits[photo]?.recipe = recipeBeforeCrop }
         endCropping(of: photo)
         commitEdit(of: photo)
@@ -2823,6 +2824,7 @@ public final class Library {
         isCropping = false
         isStraightening = false
         isDrawingLevelLine = false
+        isDrawingGuides = false
         foundNoHorizon = false
         recipeBeforeCrop = nil
         unstraightenedFrame = nil
@@ -2905,7 +2907,7 @@ public final class Library {
                 if let previewed { recipe.basic.setMetered(previewed, by: .default) }
             }
         }
-        if stock != nil, !isOn(.film) { setOn(.film, true) }
+        if stock != nil, !isOn(.film) { switchOn(.film) }
         guard previewed == nil, let metering, let renderer else { return }
         Task { await stepCommitter.holding { await meter(metering, with: renderer, label: "Film") } }
     }
@@ -2920,7 +2922,7 @@ public final class Library {
         let label = isOn ? "Black & White" : "Color"
         changeEdit(label: label) { $0.setBlackAndWhite(isOn) }
         let group: AdjustmentGroup = changed.film != nil ? .film : .basic
-        if !self.isOn(group) { setOn(group, true) }
+        switchOn(group)
         guard let stock = changed.film?.stock, let metering = recipe.metering(onChoosing: stock),
               let renderer else { return }
         Task { await stepCommitter.holding { await meter(metering, with: renderer, label: label) } }
@@ -2972,7 +2974,6 @@ public final class Library {
             let whiteBalance = setsTone ? try? await renderer.autoWhiteBalance(recipe: measured) : nil
             var balanced = measured
             balanced.setAutoWhiteBalance(whiteBalance)
-            if whiteBalance != nil { closedGroups.remove(.whiteBalance) }
             let stops: Double
             do {
                 stops = try await renderer.meteredExposure(recipe: balanced, metering: metering, lut: lut)
@@ -3006,6 +3007,7 @@ public final class Library {
     /// Opens or closes the White Balance eyedropper.
     public func toggleWhiteBalancePicker() {
         guard isEditing, !isCropping, selectedEdit?.asShot != nil else { return }
+        inspectorTab = .color
         showEdited()
         finishRemovingSpots()
         finishMasking()
@@ -3031,7 +3033,7 @@ public final class Library {
         if isTooDark {
             platform.beep()
         } else {
-            setOn(.whiteBalance, true)
+            switchOn(.whiteBalance)
             isPickingWhiteBalance = false
         }
     }
@@ -3099,7 +3101,6 @@ public final class Library {
         }
         // Done or Cancel may have closed the mode while it measured.
         guard let found, isSamplingWhiteBalance || keepsWhiteBalanceWhenMeasured, whiteBalanceSampling?.photo == photo, edits[photo] != nil else { return }
-        closedGroups.remove(.whiteBalance)
         sampling.sample(found, into: &edits[photo]!.recipe)
     }
 
@@ -3141,7 +3142,6 @@ public final class Library {
         }
         await autoAdjust(with: renderer, what: "tone", label: "Auto Tone") { renderer, recipe in
             let found = try await renderer.autoAdjustments(recipe: recipe)
-            if found.whiteBalance != nil { closedGroups.remove(.whiteBalance) }
             return { found.apply(to: &$0) }
         }
     }
@@ -3173,10 +3173,16 @@ public final class Library {
     public private(set) var findingMode: UprightMode?
     /// Upright found no lines to go by, which the Transform card shows for a moment.
     public private(set) var foundNoLines = false
-    /// Guided is open: a drag on the photo draws a line to make upright or level.
+    /// Guided is open in the crop tool: a drag on the photo draws a line to make upright or level,
+    /// and the guides show in the crop rectangle's place.
     public var isDrawingGuides = false {
-        didSet { selectedGuide = nil }
+        didSet {
+            selectedGuide = nil
+            if isDrawingGuides { isDrawingLevelLine = false }
+        }
     }
+    /// The crop tool is drawing the level line or guides, so Return and Esc end that first.
+    public var isDrawingInCrop: Bool { isDrawingLevelLine || isDrawingGuides }
     /// The guide chosen last on the guide tool, by its place in the photo's guides, which Delete
     /// Guide removes.
     public var selectedGuide: Int?
@@ -3193,7 +3199,7 @@ public final class Library {
     /// straighten angle goes back to zero, as Lightroom resets it.
     public func setUpright(_ mode: UprightMode?, with renderer: RAWRenderer) async {
         guard let photo = browse.selectedPhoto, let recipe = selectedEdit?.recipe else { return }
-        setOn(.transform, true)
+        switchOn(.transform)
         switch mode {
         case nil:
             isDrawingGuides = false
@@ -3214,6 +3220,7 @@ public final class Library {
         case let mode?:
             isDrawingGuides = false
             guard !isFindingLines, let url = selectedPhotoURL else { return }
+            let cancelled = cancelledCrops
             isFindingLines = true
             findingMode = mode
             defer { isFindingLines = false }
@@ -3227,8 +3234,8 @@ public final class Library {
                     return
                 }
             }
-            // Another photo may have been chosen meanwhile.
-            guard browse.selectedPhoto == photo, let found = foundLines, found.photo == photo else { return }
+            // Another photo may have been chosen meanwhile, or the crop tool cancelled.
+            guard browse.selectedPhoto == photo, cancelled == cancelledCrops, let found = foundLines, found.photo == photo else { return }
             // With no lines to go by, the mode is still the one chosen, so the menu shows it, but
             // it corrects nothing.
             let solved = Upright.solve(mode, segments: found.segments, size: found.size, from: recipe.transform)

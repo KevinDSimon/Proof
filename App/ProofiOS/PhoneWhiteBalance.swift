@@ -40,7 +40,7 @@ struct PhoneWhiteBalanceRow: View {
 
     private func choose(_ preset: WhiteBalancePreset) {
         // The sheet has no switches, so choosing turns the card on, as a slider does.
-        if !library.isOn(.whiteBalance) { library.setOn(.whiteBalance, true) }
+        library.switchOn(.whiteBalance)
         if preset == .auto {
             guard let renderer else { return }
             Task { await library.autoWhiteBalance(with: renderer) }

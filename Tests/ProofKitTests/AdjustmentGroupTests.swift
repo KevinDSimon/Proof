@@ -23,46 +23,16 @@ struct AdjustmentGroupTests {
         return recipe
     }
 
-    @Test("A card shows its switch only while it has changes or is switched off")
-    func showsSwitch() {
-        for group in AdjustmentGroup.allCases {
-            #expect(!EditRecipe().showsSwitch(for: group), "\(group) at its defaults")
-            #expect(Self.edited.showsSwitch(for: group) == (group != .lens), "\(group) edited")
-        }
-        var lens = EditRecipe()
-        lens.lens.distortion = 10
-        #expect(lens.showsSwitch(for: .lens) && !lens.showsSwitch(for: .transform))
-        var asShot = EditRecipe()
-        asShot.basic.setTemperature(4000)
-        #expect(asShot.showsSwitch(for: .whiteBalance) && !asShot.showsSwitch(for: .basic))
-        // Reset while off: the switch stays, so the card can be switched back on.
-        var off = EditRecipe()
-        off.switchedOff = [.effects, .lens]
-        #expect(off.showsSwitch(for: .effects) && off.showsSwitch(for: .lens) && !off.showsSwitch(for: .curve))
-    }
-
-    @Test("Film, Selective Color, Curve, Detail, Transform, Effects and Looks start off, unless the recipe has that adjustment")
-    func initiallyOff() {
-        #expect(AdjustmentGroup.initiallyOff(for: nil) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])
-        #expect(AdjustmentGroup.initiallyOff(for: EditRecipe()) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])
-        #expect(AdjustmentGroup.initiallyOff(for: Self.edited).isEmpty)
-        var lookOnly = EditRecipe()
-        lookOnly.look = Look(lut: "Mono.cube")
-        #expect(AdjustmentGroup.initiallyOff(for: lookOnly) == [.film, .selectiveColor, .curve, .detail, .transform, .effects])
+    @Test("Leaving a group out keeps the settings that belong to no group's render")
+    func withoutKeepsTheRest() {
         var filmOnly = EditRecipe()
         filmOnly.film = Film(.kodakPortra400)
-        #expect(AdjustmentGroup.initiallyOff(for: filmOnly) == [.selectiveColor, .curve, .detail, .transform, .effects, .look])
         #expect(filmOnly.without([.film]).isNeutral && filmOnly.without([.look]).film == Film(.kodakPortra400))
-        var vignetteOnly = EditRecipe()
-        vignetteOnly.vignette.amount = 25
-        #expect(AdjustmentGroup.initiallyOff(for: vignetteOnly) == [.film, .selectiveColor, .curve, .detail, .transform, .look])
         var selectiveOnly = EditRecipe()
         selectiveOnly.selectiveColor[.green] = ColorRangeAdjustment(hue: 20)
-        #expect(AdjustmentGroup.initiallyOff(for: selectiveOnly) == [.film, .curve, .detail, .transform, .effects, .look])
         #expect(selectiveOnly.without([.selectiveColor]).selectiveColor.isNeutral)
         var grayOnly = EditRecipe()
         grayOnly.blackAndWhite = BlackAndWhite(isOn: true, red: 40)
-        #expect(AdjustmentGroup.initiallyOff(for: grayOnly) == [.film, .selectiveColor, .curve, .detail, .transform, .effects, .look])
         #expect(grayOnly.without([.basic]).blackAndWhite == BlackAndWhite(isOn: false, red: 40))
         #expect(grayOnly.without([.basic]).isNeutral)
     }
@@ -77,8 +47,6 @@ struct AdjustmentGroupTests {
         #expect(!noLens.lens.appliesProfile(for: CameraLens(hasProfile: true, profileIsOnByDefault: true)))
         #expect(noLens.basic == recipe.basic && noLens.vignette == recipe.vignette && noLens.crop == recipe.crop)
         #expect(recipe.without([.effects]).lens == recipe.lens)
-        // Lens Corrections starts on, so a photo whose profile applies by default opens as before.
-        #expect(!AdjustmentGroup.initiallyOff(for: EditRecipe()).contains(.lens))
     }
 
     @Test("A group switched off renders as if its adjustments were neutral, and leaves the others")

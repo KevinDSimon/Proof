@@ -43,7 +43,7 @@ struct SpotOverlay: View {
                     // A press already on a spot or source, which lifted without moving it.
                     let tappedExisting = press.isActive && press.painted == nil && distance < 4
                     press.ended(at: location, distance: distance, layout: layout, library: library, renderer: renderer)
-                    if tappedExisting && UIDevice.current.userInterfaceIdiom == .phone {
+                    if tappedExisting && library.usesPhoneEditor {
                         removalOffer = library.selectedSpot
                     }
                 case .cancelled:

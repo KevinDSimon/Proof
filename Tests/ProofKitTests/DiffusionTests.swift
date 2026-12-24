@@ -34,7 +34,6 @@ struct DiffusionTests {
         #expect(try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(recipe)) == recipe)
         // Switching Effects off removes the filter too, so Bloom stays off in the render as well.
         #expect(recipe.without([.effects]).diffusion == nil)
-        #expect(!AdjustmentGroup.initiallyOff(for: EditRecipe(diffusion: DiffusionFilter(.proMist))).contains(.effects))
     }
 
     @Test("A family this Proof doesn't know is kept and renders as no filter; a missing grade reads as half")

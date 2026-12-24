@@ -253,7 +253,7 @@ public struct CropOverlay: View {
         var shadowed = context
         shadowed.addFilter(.shadow(color: .black.opacity(0.45), radius: 1))
 
-        let divisions = library.isStraightening || levelDrag != nil ? 8 : dragStart != nil || showsThirds ? 3 : 0
+        let divisions = library.isStraightening || library.isAdjustingGeometry || levelDrag != nil ? 8 : dragStart != nil || showsThirds ? 3 : 0
         if divisions > 0 {
             var grid = Path()
             for index in 1..<divisions {

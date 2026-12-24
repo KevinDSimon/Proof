@@ -1,7 +1,7 @@
 # 0090. Mac inspector cards without switches or Reset
 
 Date: 2026-12-09
-Status: Accepted. Supersedes, on the Mac, "Reset and switches always show" in 0081 and the card switches of 0015 and 0046. iPad keeps them.
+Status: Accepted. Supersedes, on the Mac, "Reset and switches always show" in 0081 and the card switches of 0015 and 0046. iPad kept them until [0098](0098-inspector-tabs.md).
 
 ## Context
 Every adjustment card on the Mac had an on/off switch and a Reset button beside its title (decision 0081). Down the inspector that made a column of switches and buttons beside the photo, dimmed on most cards, for things the inspector already offers another way: a slider resets with a double-click, and Photo › Revert to Original or Undo puts the photo back. The iPhone already has neither (decision 0089). The owner wants a simpler inspector (#535).

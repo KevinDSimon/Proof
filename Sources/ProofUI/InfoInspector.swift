@@ -13,7 +13,7 @@ public struct InfoInspector: View {
     public var body: some View {
         if let photo = library.infoPhoto, let url = library.url(ofPhoto: photo.name, in: photo.folder) {
             InspectorPanel {
-                PhotoInfoView(library: library, photo: photo, url: url, style: .cards)
+                PhotoInfoView(library: library, photo: photo, url: url)
                     .id(photo)
             }
         } else {
@@ -33,7 +33,8 @@ public struct InfoInspector: View {
 }
 
 #if !os(macOS)
-/// iPad and iPhone: the Info panel's cards in a sheet, for the photo whose menu showed it (#233).
+/// iPad and iPhone: the Info panel's cards in a sheet, for the photo whose menu showed it (#233),
+/// and in Edit on iPad from the toolbar's Info button, in a popover where there is room (#605).
 /// iOS has no panel beside the grid, and a sheet describes the photo touched without selecting it.
 public struct PhotoInfoSheet: View {
     let library: Library
@@ -50,7 +51,7 @@ public struct PhotoInfoSheet: View {
             Group {
                 if let url = library.url(ofPhoto: photo.name, in: photo.folder) {
                     InspectorPanel {
-                        PhotoInfoView(library: library, photo: photo, url: url, style: .cards)
+                        PhotoInfoView(library: library, photo: photo, url: url)
                     }
                 } else {
                     ContentUnavailableView("Photo Not Found", systemImage: "info.circle")
@@ -73,35 +74,9 @@ public struct PhotoInfoSheet: View {
 }
 #endif
 
-/// The Info card below the histogram in Edit: the same details, collapsed until opened.
-public struct InfoCard: View {
-    let library: Library
-
-    public init(library: Library) {
-        self.library = library
-    }
-
-    public var body: some View {
-        if let photo = library.browse.selectedPhoto, let url = library.selectedPhotoURL {
-            InspectorCard(title: "Info", isExpanded: Binding(get: { library.isInfoCardExpanded },
-                                                             set: { library.isInfoCardExpanded = $0 })) {
-                PhotoInfoView(library: library, photo: photo, url: url, style: .sections)
-                    .id(photo)
-            }
-        }
-    }
-}
-
 /// A photo's details, read-only, and its description, saved to its XMP sidecar when a field is
 /// left or Return is pressed.
 private struct PhotoInfoView: View {
-    enum Style {
-        /// A card for each section, for the Browse panel.
-        case cards
-        /// Sections with small headings inside one card, for the Edit inspector.
-        case sections
-    }
-
     private enum Field: Hashable {
         case title, caption, keywords, creator, copyright, sublocation, city, state, country
     }
@@ -109,7 +84,6 @@ private struct PhotoInfoView: View {
     let library: Library
     let photo: PhotoReference
     let url: URL
-    let style: Style
 
     @State private var info: PhotoInfo?
     @State private var draft = PhotoDescription.empty
@@ -119,7 +93,7 @@ private struct PhotoInfoView: View {
     @FocusState private var focus: Field?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: style == .cards ? InspectorCard<EmptyView>.spacing : 20) {
+        VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.spacing) {
             section("File") {
                 row("Name", info?.fileName ?? library.displayName(of: photo))
                 row("Folder", photo.folder == LinkedPhotoStore.folder ? Library.photosLibraryName
@@ -177,20 +151,8 @@ private struct PhotoInfoView: View {
 
     // MARK: Sections
 
-    @ViewBuilder
     private func section<Content: View>(_ title: String, @ViewBuilder content: @escaping () -> Content) -> some View {
-        switch style {
-        case .cards:
-            InspectorCard(title: title, content: content)
-        case .sections:
-            VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
-                Text(title)
-                    .groupHeading()
-                VStack(alignment: .leading, spacing: InspectorCard<EmptyView>.controlSpacing) {
-                    content()
-                }
-            }
-        }
+        InspectorCard(title: title, content: content)
     }
 
     /// A read-only value beside its name; a missing one shows a dash, so rows don't jump as the file is read.

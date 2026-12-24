@@ -5,7 +5,7 @@ import SwiftUI
 /// glass's own color as a small circle centered above its name, as Negs shows them. The same grid sets a
 /// black-and-white stock's glass (decision 0074) or, without one, the black-and-white mix. The
 /// chosen tile is a step lighter with the selection outline; none is marked for a mix of the
-/// person's own. The Basic card's Color section shows it on the Mac and the Color sheet on iPhone,
+/// person's own. The Color card shows it on the Mac and the Color sheet on iPhone,
 /// while the switch reads Black & White.
 public struct BlackAndWhiteFilterPicker: View {
     let library: Library

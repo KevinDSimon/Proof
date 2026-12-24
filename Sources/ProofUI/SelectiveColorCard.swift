@@ -11,18 +11,17 @@ import SwiftUI
 /// slider tracks and the histogram are: they show the photo's colors.
 public struct SelectiveColorCard: View {
     let library: Library
-    @State private var selected: ColorRange = .red
+    @Binding private var selected: ColorRange
 
-    public init(library: Library) {
+    public init(library: Library, selected: Binding<ColorRange>) {
         self.library = library
+        _selected = selected
     }
 
     public var body: some View {
         let selective = library.selectedEdit?.recipe.selectiveColor ?? SelectiveColor()
         let isBlackAndWhite = library.selectedEdit?.recipe.blackAndWhite.isOn ?? false
-        InspectorCard(title: "Selective Color", isOn: library.isOnBinding(.selectiveColor), canSwitch: library.showsSwitch(.selectiveColor),
-                      canReset: !selective.isNeutral,
-                      reset: { library.changeEdit { $0.selectiveColor = SelectiveColor() } }) {
+        InspectorCard(title: "Selective Color") {
             HueGraph(hues: library.selectedHistogram?.hues ?? [], selected: $selected)
             RangePicker(selected: $selected, edited: Set(ColorRange.allCases.filter { !selective[$0].isNeutral }))
             // In black and white only Brightness shows; Hue and Saturation keep their values.

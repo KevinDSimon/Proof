@@ -271,15 +271,7 @@ struct PhoneEditor: View {
                 ToolbarSpacer(.flexible, placement: .bottomBar)
             }
         } else {
-            // Share and More as separate buttons, each on its own glass, rather than one group.
-            // Share is its own button, as in Photos, so More fits without scrolling.
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Share", systemImage: "square.and.arrow.up") {
-                    if let photo { library.requestExport(of: [photo]) }
-                }
-                .disabled(!isEditable || library.exports.isVisible)
-            }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            // Share is in More, so the bar has room for the photo's name (#605).
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
             if isEditable {
                 toolToolbar
@@ -361,6 +353,12 @@ struct PhoneEditor: View {
                     Button("Masks", systemImage: "circle.lefthalf.filled") { library.toggleMasks() }
                         .disabled(!isEditable || library.selectedEdit == nil)
                 }
+            }
+            Section {
+                Button("Share", systemImage: "square.and.arrow.up") {
+                    if let photo { library.requestExport(of: [photo]) }
+                }
+                .disabled(!isEditable || library.exports.isVisible)
             }
             Section {
                 Button("Undo", systemImage: "arrow.uturn.backward") { library.undoEdit() }

@@ -20,8 +20,8 @@ struct ExportSheet: View {
 }
 
 extension Library {
-    /// Whether the export sheet is up where `presents` says it is presented from: Browse, Edit,
-    /// or the inspector's sheet in Edit. Swiping a finished export's sheet away ends it, as Done does.
+    /// Whether the export sheet is up where `presents` says it is presented from: Browse or
+    /// Edit. Swiping a finished export's sheet away ends it, as Done does.
     func exportSheet(presentedWhere presents: @escaping () -> Bool) -> Binding<Bool> {
         Binding(get: { presents() && (!self.photosToExport.isEmpty || self.exports.isVisible) },
                 set: {

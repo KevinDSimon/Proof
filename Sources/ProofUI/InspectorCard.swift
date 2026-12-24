@@ -2,11 +2,9 @@ import ProofKit
 import SwiftUI
 
 /// One group of the inspector as a card, with its title just above it in the grouped style of
-/// Apple's lists (#470). Reset and an optional switch sit across from the title; turning the switch
-/// off closes the card, and what that means for the photo is up to the caller. Where
-/// `showsCardControls` is false, as in the Mac's adjustments, the card has neither and always shows
-/// its controls (#535). In a panel that sets
-/// `foldedCards`, or given `isExpanded`, a titled card also has a disclosure arrow that folds it.
+/// Apple's lists (#470). Reset, an optional switch and an `accessory` such as Auto sit across from
+/// the title; turning the switch off closes the card. Where `showsCardControls` is false, as in a
+/// mask's adjustments on the Mac, the card has no Reset or switch (#535).
 /// The cards are laid out by hand rather than as a grouped `Form`, which on macOS removes the
 /// filled background from pop-up buttons inside it.
 public struct InspectorCard<Content: View>: View {
@@ -29,40 +27,34 @@ public struct InspectorCard<Content: View>: View {
 
     var title: String?
     var isOn: Binding<Bool>?
-    /// Whether the switch can be used. It always shows, so the cards' switches stay in one column,
-    /// and is dimmed while the card has nothing to turn off (#473).
-    var canSwitch = true
     var canReset = false
     var reset: (() -> Void)?
-    /// Folds the card by this binding rather than by the panel's `foldedCards`.
-    var isExpanded: Binding<Bool>?
+    /// A control at the trailing end of the title's row.
+    var accessory: AnyView?
     @ViewBuilder var content: () -> Content
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isInspectorSheet) private var isInspectorSheet
-    @Environment(\.foldedCards) private var foldedCards
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.showsCardControls) private var showsCardControls
 
-    public init(title: String? = nil, isOn: Binding<Bool>? = nil, canSwitch: Bool = true, canReset: Bool = false,
-                reset: (() -> Void)? = nil, isExpanded: Binding<Bool>? = nil,
+    public init(title: String? = nil, isOn: Binding<Bool>? = nil, canReset: Bool = false,
+                reset: (() -> Void)? = nil, accessory: AnyView? = nil,
                 @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.isOn = isOn
-        self.canSwitch = canSwitch
         self.canReset = canReset
         self.reset = reset
-        self.isExpanded = isExpanded
+        self.accessory = accessory
         self.content = content
     }
 
     public var body: some View {
-        let expanded = expandedBinding
-        let showsContent = (expanded?.wrappedValue ?? true) && (!showsCardControls || isOn?.wrappedValue ?? true)
+        let showsContent = !showsCardControls || isOn?.wrappedValue ?? true
         VStack(alignment: .leading, spacing: GroupedStyle.headingSpacing) {
             if let title {
-                header(title, expanded: expanded)
+                header(title)
                     // Lined up with the controls inside the card, as a grouped list's headings are.
                     .padding(.horizontal, Self.padding)
             }
@@ -79,83 +71,37 @@ public struct InspectorCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Whether the card is open, for a titled card that folds; `nil` for one that doesn't.
-    private var expandedBinding: Binding<Bool>? {
-        #if os(macOS)
-        // On the Mac every card stays open; the inspector scrolls instead (#473).
-        return nil
-        #else
-        if let isExpanded { return isExpanded }
-        guard let title, let foldedCards else { return nil }
-        // It folds the card apart from the switch; unfolding a card that is off turns it on,
-        // since an off card shows nothing.
-        return Binding(
-            get: { foldedCards.wrappedValue.isExpanded(title, isOn: isOn?.wrappedValue ?? true) },
-            set: { expanded in
-                foldedCards.wrappedValue.setFolded(title, !expanded)
-                if expanded { isOn?.wrappedValue = true }
-            })
-        #endif
-    }
-
-    /// A click anywhere in the row but Reset and the switch folds a card that folds, so the title
-    /// and the space beside it fold the card as well as the small arrow does.
-    private func header(_ title: String, expanded: Binding<Bool>?) -> some View {
-        let fold = expanded.map { expanded in
-            { withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { expanded.wrappedValue.toggle() } }
-        }
-        return Group {
-            if !showsCardControls {
-                // The title alone, which may wrap at the larger text sizes with nothing beside it.
-                headerTitle(title, expanded: expanded, fold: fold)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if dynamicTypeSize.isAccessibilitySize {
-                // At the accessibility text sizes the title takes its own line, with Reset and the
-                // switch under it, since the three don't fit across the card.
-                VStack(alignment: .leading, spacing: 8) {
-                    headerTitle(title, expanded: expanded, fold: fold)
+    @ViewBuilder private func header(_ title: String) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // At the accessibility text sizes the title takes its own line, with the controls
+            // under it, since they don't fit across the card.
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).groupHeading()
+                if hasControls {
                     HStack(spacing: 8) {
                         Spacer()
                         headerControls(title)
                     }
                 }
-            } else {
-                HStack(spacing: Self.headerSpacing) {
-                    headerTitle(title, expanded: expanded, fold: fold)
-                        // One line, ahead of the buttons, so "White Balance" doesn't wrap beside Reset.
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
-                    headerControls(title)
-                }
+            }
+        } else {
+            HStack(spacing: Self.headerSpacing) {
+                Text(title)
+                    .groupHeading()
+                    .lineLimit(hasControls ? 1 : nil)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                headerControls(title)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { fold?() }
     }
 
-    private func headerTitle(_ title: String, expanded: Binding<Bool>?, fold: (() -> Void)?) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .groupHeading()
-            if let expanded, let fold {
-                // The disclosure arrow, after the title as in the Finder's sidebar sections.
-                Button(action: fold) {
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
-                        .minimumTouchTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(title)
-                .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
-                .accessibilityHint(expanded.wrappedValue ? "Hides these controls" : "Shows these controls")
-            }
-        }
+    private var hasControls: Bool {
+        accessory != nil || (showsCardControls && (reset != nil || isOn != nil))
     }
 
     @ViewBuilder private func headerControls(_ title: String) -> some View {
+        accessory
         if showsCardControls {
             switchAndReset(title)
         }
@@ -190,8 +136,6 @@ public struct InspectorCard<Content: View>: View {
                                         set: { value in
                                             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                                                 isOn.wrappedValue = value
-                                                // Turning a card on opens it, so its controls show.
-                                                if value { foldedCards?.wrappedValue.setFolded(title, false) }
                                             }
                                         }))
                 .toggleStyle(.switch)
@@ -199,10 +143,8 @@ public struct InspectorCard<Content: View>: View {
                 // to tell apart.
                 .tint(.highlight)
                 .labelsHidden()
-                .help(!canSwitch ? "Nothing to turn off until these settings change"
-                      : isOn.wrappedValue ? "Turn off to see the photo without these adjustments" : "Turn on")
+                .help(isOn.wrappedValue ? "Turn off" : "Turn on")
                 .accessibilityLabel(title)
-                .disabled(!canSwitch)
         }
     }
 
@@ -248,57 +190,92 @@ public struct InspectorField<Content: View, Status: View>: View {
     }
 }
 
+/// A switch at the card's trailing edge with its name ahead of it, and a spinner beside it while
+/// `isBusy`.
+struct InspectorSwitch: View {
+    let title: String
+    let isOn: Binding<Bool>
+    let isBusy: Bool
+    let help: String
+
+    init(_ title: String, isOn: Binding<Bool>, isBusy: Bool = false, help: String) {
+        self.title = title
+        self.isOn = isOn
+        self.isBusy = isBusy
+        self.help = help
+    }
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .inspectorLabelStyle()
+                .accessibilityHidden(true)
+            Spacer()
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Measuring")
+            }
+            Toggle(title, isOn: isOn)
+                .toggleStyle(.switch)
+                // The highlight, as every switch is.
+                .tint(.highlight)
+                .labelsHidden()
+        }
+        .help(help)
+    }
+}
+
 public extension EnvironmentValues {
-    /// Which cards are folded, for a panel whose titled cards can fold; `nil` where they can't.
-    @Entry var foldedCards: Binding<FoldedCards>? = nil
-    /// Whether cards show their switch and Reset. The Mac's adjustments have neither: a slider
-    /// resets with a double-click, the photo with Revert to Original, and a change to a card an
-    /// edit switched off switches it back on (#535).
+    /// Whether cards show their switch and Reset. The Mac's mask adjustments have neither: a
+    /// slider resets with a double-click (#535).
     @Entry var showsCardControls = true
 }
 
-public extension Library {
-    /// A card's switch for `group`.
-    func isOnBinding(_ group: AdjustmentGroup) -> Binding<Bool> {
-        Binding(get: { self.isOn(group) }, set: { self.setOn(group, $0) })
-    }
-
-    /// Whether the card of `groups` can use its switch: while any of them has changes or is off.
-    func showsSwitch(_ groups: AdjustmentGroup...) -> Bool {
-        guard let recipe = selectedEdit?.recipe else { return false }
-        return groups.contains { recipe.showsSwitch(for: $0) }
-    }
-}
-
 /// The inspector's cards in a scrolling column on the interface's dark gray, 16 pt from every edge,
-/// with the grouped style's space between them.
-public struct InspectorPanel<Content: View>: View {
+/// with the grouped style's space between them. A `header` stays in place above them as they scroll.
+public struct InspectorPanel<Header: View, Content: View>: View {
+    /// Says which content shows; a change starts the new content at its top.
+    var contentID: AnyHashable?
+    @ViewBuilder var header: () -> Header
     @ViewBuilder var content: () -> Content
     @Environment(\.isInspectorSheet) private var isInspectorSheet
 
-    public init(@ViewBuilder content: @escaping () -> Content) {
+    public init(contentID: AnyHashable? = nil, @ViewBuilder header: @escaping () -> Header,
+                @ViewBuilder content: @escaping () -> Content) {
+        self.contentID = contentID
+        self.header = header
         self.content = content
     }
 
+    private var hasHeader: Bool { Header.self != EmptyView.self }
+
     public var body: some View {
-        ScrollView {
-            VStack(spacing: InspectorCard<EmptyView>.spacing) {
-                content()
+        VStack(spacing: 0) {
+            if hasHeader {
+                header()
+                    .padding(.horizontal, 16)
+                    .padding(.top, headerTopPadding)
+                    .padding(.bottom, 12)
             }
-            .padding(16)
+            ScrollView {
+                VStack(spacing: InspectorCard<EmptyView>.spacing) {
+                    content()
+                }
+                .padding(16)
+                .padding(.top, contentTopPadding)
+            }
+            .id(contentID)
             #if !os(macOS)
-            .padding(.top, isInspectorSheet ? 0 : -16)
+            // On iPad the panel is one column of several under the toolbar, and only it scrolls, so
+            // the soft edge's blur of the cards showed over this column alone. The cards stop 16
+            // points below the bar instead, level with the photo's margin beside them; the gray
+            // behind them still runs under it (decision 0060).
+            .scrollEdgeEffectHidden(true, for: .top)
+            .clipped()
+            .padding(.top, isInspectorSheet || hasHeader ? 0 : 16)
             #endif
         }
-        #if !os(macOS)
-        // On iPad the panel is one column of several under the toolbar, and only it scrolls, so
-        // the soft edge's blur of the cards showed over this column alone. The cards stop 16
-        // points below the bar instead, level with the photo's margin beside them; the gray
-        // behind them still runs under it (decision 0060).
-        .scrollEdgeEffectHidden(true, for: .top)
-        .clipped()
-        .padding(.top, isInspectorSheet ? 0 : 16)
-        #endif
         .background((isInspectorSheet ? Color.sheetBackground : Color.interfaceBackground).ignoresSafeArea())
         #if !os(macOS)
         // iOS draws buttons, menus and the cards' headers in the app's accent color, the
@@ -307,6 +284,24 @@ public struct InspectorPanel<Content: View>: View {
         // black fill with unreadable text. The switches set their own.
         .tint(.white)
         #endif
+    }
+
+    private var headerTopPadding: CGFloat { isInspectorSheet ? 20 : 16 }
+
+    /// Less than the panel's margin where something above the cards already keeps them apart.
+    private var contentTopPadding: CGFloat {
+        if hasHeader { return -8 }
+        #if os(macOS)
+        return 0
+        #else
+        return isInspectorSheet ? 0 : -16
+        #endif
+    }
+}
+
+public extension InspectorPanel where Header == EmptyView {
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.init(header: { EmptyView() }, content: content)
     }
 }
 

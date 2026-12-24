@@ -1,4 +1,5 @@
-/// A group of adjustments that the inspector shows on one card with its own switch. The raw
+/// A group of adjustments that an edit can leave out of the photo. The inspector's cards had a
+/// switch for each until #535 and #605; edits saved with one off still render without it. The raw
 /// values are saved in `EditRecipe.switchedOff`.
 public enum AdjustmentGroup: String, Hashable, Sendable, CaseIterable {
     case film, whiteBalance, basic, selectiveColor, curve, detail, lens, transform, effects, look
@@ -18,23 +19,6 @@ public enum AdjustmentGroup: String, Hashable, Sendable, CaseIterable {
         case .look: "Look"
         }
     }
-
-    /// The groups whose switches start off when `recipe` opens, besides those it switched off:
-    /// Film, Selective Color, Curve, Detail, Transform, Effects and Looks, so their controls stay
-    /// closed, unless the recipe has a film, a selective color adjustment, a curve, changed detail,
-    /// a perspective correction, an effect or a look. Detail is judged at 100% zoom, so most photos never need it
-    /// open. These are at their defaults, so their switches change nothing that renders.
-    public static func initiallyOff(for recipe: EditRecipe?) -> Set<AdjustmentGroup> {
-        var off: Set<AdjustmentGroup> = []
-        if recipe?.selectiveColor.isNeutral ?? true { off.insert(.selectiveColor) }
-        if recipe?.curve.isIdentity ?? true { off.insert(.curve) }
-        if recipe?.detail.isNeutral ?? true { off.insert(.detail) }
-        if recipe?.transform.isNeutral ?? true { off.insert(.transform) }
-        if recipe?.hasNoEffects ?? true { off.insert(.effects) }
-        if recipe?.look == nil { off.insert(.look) }
-        if recipe?.film == nil { off.insert(.film) }
-        return off
-    }
 }
 
 extension EditRecipe {
@@ -44,24 +28,14 @@ extension EditRecipe {
         switchedOff.isEmpty ? self : without(switchedOff)
     }
 
-    /// Whether switching `group` off would change how the photo renders: false for a card at its
-    /// defaults, whose switch is then only a way to close it and isn't saved.
+    /// Whether switching `group` off would change how the photo renders: false for a group at its
+    /// defaults.
     public func rendersDifferently(without group: AdjustmentGroup) -> Bool {
         without([group]) != self
     }
 
-    /// Whether `group`'s card shows its switch: while the card has something away from its
-    /// defaults, or while it is switched off, so it can be switched back on (#450). A card at its
-    /// defaults has no switch, so a column of switches that are on doesn't suggest edits the
-    /// photo doesn't have. Lens Corrections at its defaults still renders the decoder's profile,
-    /// which switching it off would leave out, but that isn't a change of the person's.
-    public func showsSwitch(for group: AdjustmentGroup) -> Bool {
-        if switchedOff.contains(group) { return true }
-        return group == .lens ? !lens.isNeutral : rendersDifferently(without: group)
-    }
-
     /// The switched-off groups whose settings differ from `previous`'s while both have them off, so
-    /// a change made where the card has no switch switches the card back on (#535). The fields
+    /// a change to one switches it back on (#535). The fields
     /// compared for each group are the ones `without(_:)` leaves out.
     public func switchedOffGroupsChanged(from previous: EditRecipe) -> Set<AdjustmentGroup> {
         switchedOff.intersection(previous.switchedOff).filter { !hasSameSettings(as: previous, in: $0) }
@@ -163,28 +137,4 @@ extension EditRecipe {
     /// A LUT's name, Strength and Remove: LUTs can't be chosen since #467 (decision 0078), so
     /// they show only for an edit saved with one.
     public var offersLook: Bool { look != nil }
-}
-
-/// The inspector cards folded with their disclosure arrows, by title. Folding is apart from a
-/// card's switch: a card that is on can be folded out of the way and keep its adjustments, and it
-/// stays folded from photo to photo (decision 0034). A card that is off is closed either way.
-public struct FoldedCards: Hashable, Sendable {
-    public private(set) var titles: Set<String>
-
-    public init(_ titles: Set<String> = []) {
-        self.titles = titles
-    }
-
-    /// Whether the card titled `title` shows its controls.
-    public func isExpanded(_ title: String, isOn: Bool = true) -> Bool {
-        isOn && !titles.contains(title)
-    }
-
-    /// The cards folded until the person unfolds them: the ones for finishing touches, so the
-    /// inspector opens on the look, white balance, tone and curve (#445).
-    public static let initial = FoldedCards(["Selective Color", "Detail", "Lens & Transform", "Effects"])
-
-    public mutating func setFolded(_ title: String, _ isFolded: Bool) {
-        if isFolded { titles.insert(title) } else { titles.remove(title) }
-    }
 }
