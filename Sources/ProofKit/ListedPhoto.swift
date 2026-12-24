@@ -163,6 +163,16 @@ extension StackMark {
         }
     }
 
+    /// The JPEG and HEIC photos named like a RAW in `deleted` that the filter hides, so deleting the
+    /// RAW would leave them unseen (#607). `photos` are the photos before the filter, `visible`
+    /// those that pass it, whether or not their stack is collapsed.
+    public static func hiddenByFilter(besides deleted: [PhotoReference], in photos: [ListedPhoto],
+                                      visible: [ListedPhoto]) -> [PhotoReference] {
+        let stacks = Set(deleted.filter(\.isRAW).map(stackKey))
+        let kept = Set(visible.map(\.id)).union(deleted)
+        return photos.filter { $0.copy == nil && !$0.id.isRAW && !kept.contains($0.id) && stacks.contains(stackKey($0)) }.map(\.id)
+    }
+
     /// The first photo of the stack `photo` is in, `photo` itself if it is the first, or `nil`
     /// when it isn't in one. `marks` are `marks(in: photos)`.
     public static func first(of photo: PhotoReference, in photos: [ListedPhoto],
@@ -171,7 +181,9 @@ extension StackMark {
         return photos[...index].last { if case .first = marks[$0.id] { true } else { false } }?.id
     }
 
-    private static func stackKey(_ photo: ListedPhoto) -> PhotoReference {
+    private static func stackKey(_ photo: ListedPhoto) -> PhotoReference { stackKey(photo.id) }
+
+    private static func stackKey(_ photo: PhotoReference) -> PhotoReference {
         PhotoReference(folder: photo.folder, name: (photo.name as NSString).deletingPathExtension.lowercased())
     }
 }

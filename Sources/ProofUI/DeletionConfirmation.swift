@@ -1,3 +1,4 @@
+import Foundation
 import ProofKit
 import SwiftUI
 
@@ -13,6 +14,9 @@ public struct PendingDeletion: Equatable, Sendable {
     public var copyCount: Int
     /// The folders with no Trash, whose photos are deleted for good.
     public var permanentFolders: Set<FileReference>
+    /// The JPEG and HEIC photos of the RAW photos in `photos` that the filter hides. They aren't in
+    /// `photos`, and the person chooses whether they go too (#607).
+    public var filtered: [PhotoReference] = []
 
     var title: String {
         photos.count == 1 ? "Delete “\(name)”?" : "Delete \(photos.count) photos?"
@@ -33,6 +37,11 @@ public struct PendingDeletion: Equatable, Sendable {
         case (false, _): "Their edits, ratings and \(copies) go with them."
         }
         parts.append(companions)
+        if !filtered.isEmpty {
+            parts.append(filtered.count == 1 && isOne ? "Its \(filteredKind) is hidden by the filter."
+                         : filtered.count == 1 ? "1 matching \(filteredKind) is hidden by the filter."
+                         : "\(filtered.count) matching \(filteredKind)s are hidden by the filter.")
+        }
         let permanent = photos.count { permanentFolders.contains($0.folder) }
         switch permanent {
         case 0:
@@ -44,6 +53,23 @@ public struct PendingDeletion: Equatable, Sendable {
             parts.append("\(permanent) of them will be deleted permanently and can't be recovered, because their folder has no Trash. The others move to \(Self.trashName).")
         }
         return parts.joined(separator: " ")
+    }
+
+    /// The button that deletes `photos` and leaves `filtered`, which is only Delete without any.
+    var deleteLabel: String {
+        filtered.isEmpty ? "Delete" : photos.count == 1 ? "Delete RAW Only" : "Delete \(photos.count) Photos Only"
+    }
+
+    /// The button that deletes `filtered` too.
+    var deleteFilteredLabel: String {
+        photos.count == 1 && filtered.count == 1 ? "Delete RAW and \(filteredKind)"
+            : "Delete with Hidden \(filteredKind == "photo" ? "Photo" : filteredKind)\(filtered.count == 1 ? "" : "s")"
+    }
+
+    private var filteredKind: String {
+        let extensions = Set(filtered.map { ($0.name as NSString).pathExtension.lowercased() })
+        if extensions.isSubset(of: ["jpg", "jpeg"]) { return "JPEG" }
+        return extensions.isSubset(of: ["heic", "heif"]) ? "HEIC" : "photo"
     }
 
     /// What Proof says when photos, or sidecars of deleted photos, are still there; `nil` when none are.
@@ -81,7 +107,10 @@ private struct DeletionConfirmation: ViewModifier {
         content
             .confirmationDialog(library.pendingDeletion?.title ?? "", isPresented: $library.isConfirmingDeletion,
                                 titleVisibility: .visible, presenting: library.pendingDeletion) { pending in
-                Button("Delete", role: .destructive) { library.delete(pending) }
+                Button(pending.deleteLabel, role: .destructive) { library.delete(pending) }
+                if !pending.filtered.isEmpty {
+                    Button(pending.deleteFilteredLabel, role: .destructive) { library.delete(pending, includingFiltered: true) }
+                }
             } message: { pending in
                 Text(pending.message)
             }

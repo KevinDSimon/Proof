@@ -27,6 +27,25 @@ struct PendingDeletionTests {
         #expect(stack.message.hasPrefix("This includes 1 photo hidden in a collapsed stack. Their edits and ratings go with them."))
     }
 
+    @Test("A JPEG the filter hides is mentioned, with a button for each choice")
+    func filtered() {
+        var one = pending(["A.DNG"])
+        #expect(one.deleteLabel == "Delete")
+        one.filtered = [PhotoReference(folder: folder, name: "A.JPG")]
+        #expect(one.message.contains("Its JPEG is hidden by the filter."))
+        #expect(one.deleteLabel == "Delete RAW Only")
+        #expect(one.deleteFilteredLabel == "Delete RAW and JPEG")
+
+        var several = pending(["A.DNG", "B.DNG", "C.DNG"])
+        several.filtered = ["A.JPG", "B.jpeg"].map { PhotoReference(folder: folder, name: $0) }
+        #expect(several.message.contains("2 matching JPEGs are hidden by the filter."))
+        #expect(several.deleteLabel == "Delete 3 Photos Only")
+        #expect(several.deleteFilteredLabel == "Delete with Hidden JPEGs")
+        several.filtered.append(PhotoReference(folder: folder, name: "C.HEIC"))
+        #expect(several.message.contains("3 matching photos are hidden by the filter."))
+        #expect(several.deleteFilteredLabel == "Delete with Hidden Photos")
+    }
+
     @Test("Without a Trash the message says deletion is permanent, for all photos or for some")
     func permanent() {
         #expect(pending([], inShare: ["A.DNG"]).message.hasSuffix("It will be deleted permanently and can't be recovered."))
