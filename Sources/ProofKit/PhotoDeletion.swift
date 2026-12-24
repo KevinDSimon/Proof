@@ -33,11 +33,16 @@ public struct PhotoDeletion: Sendable {
         self.remove = remove
     }
 
-    /// Whether files in `folder` can be moved to a Trash, as far as the system says beforehand. A
-    /// drive that has never had one gets its hidden Trash folder here, since the system otherwise
-    /// says it has none. Blocks on file I/O.
+    /// Whether files in `folder` can be moved to a Trash, as far as the system says beforehand. On
+    /// the Mac, a drive that has never had one gets its hidden Trash folder here, since the system
+    /// otherwise says it has none. Blocks on file I/O.
     public static func hasTrash(for folder: URL) -> Bool {
-        (try? FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: folder, create: true)) != nil
+        #if os(macOS)
+        let create = true
+        #else
+        let create = false
+        #endif
+        return (try? FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: folder, create: create)) != nil
     }
 
     /// Deletes the photos named `names` in `folder` with their sidecars: into the Trash, or for
@@ -81,26 +86,36 @@ public struct PhotoDeletion: Sendable {
         return result
     }
 
-    /// Deletes one file with `NSFileCoordinator`. Returns why it is still there, or `nil` once it's
-    /// gone, also when something else removed it first.
+    /// Deletes one file. Returns why it is still there, or `nil` once it's gone, also when something
+    /// else removed it first.
     private func delete(_ url: URL, permanently: Bool) -> Reason? {
+        #if os(iOS)
+        // iOS moves a file to the Trash through its file provider, which coordinates the move
+        // itself: inside another coordinated write the two wait for each other forever.
+        if !permanently { return attempt(url, permanently: false) }
+        #endif
         var coordinationError: NSError?
         var reason: Reason?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forDeleting,
                                                          error: &coordinationError) { url in
-            do {
-                try permanently ? remove(url) : trash(url)
-            } catch {
-                guard FileManager.default.fileExists(atPath: url.path) else { return }
-                // iOS can report a missing file for one that is there, where the storage says it
-                // has a Trash but can't move files to it.
-                let hasNoTrash = switch (error as? CocoaError)?.code {
-                case .featureUnsupported, .fileNoSuchFile: true
-                default: false
-                }
-                reason = !permanently && hasNoTrash ? .noTrash : .failed(error.localizedDescription)
-            }
+            reason = attempt(url, permanently: permanently)
         }
         return reason ?? coordinationError.map { .failed($0.localizedDescription) }
+    }
+
+    private func attempt(_ url: URL, permanently: Bool) -> Reason? {
+        do {
+            try permanently ? remove(url) : trash(url)
+            return nil
+        } catch {
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            // iOS can report a missing file for one that is there, where the storage says it has a
+            // Trash but can't move files to it.
+            let hasNoTrash = switch (error as? CocoaError)?.code {
+            case .featureUnsupported, .fileNoSuchFile: true
+            default: false
+            }
+            return !permanently && hasNoTrash ? .noTrash : .failed(error.localizedDescription)
+        }
     }
 }

@@ -1549,10 +1549,10 @@ public final class Library {
         isConfirmingDeletion = true
     }
 
-    /// The confirmation's Delete button. Photos that couldn't be deleted stay, and stay selected. If
+    /// The confirmation's Delete button, given what it asked about, since `pendingDeletion` is
+    /// cleared as the confirmation closes. Photos that couldn't be deleted stay, and stay selected. If
     /// a folder turns out to have no Trash, its photos stay until the person confirms again.
-    public func deletePendingPhotos() {
-        guard let pending = pendingDeletion else { return }
+    public func delete(_ pending: PendingDeletion) {
         stepCommitter.cancel()
         let shownBefore = shownPhotos
         let batches = Dictionary(grouping: pending.photos, by: \.folder).compactMap { folder, photos in
@@ -1599,13 +1599,17 @@ public final class Library {
         browse.keep(only: shownPhotos)
         // While selecting on iPad and iPhone, a photo ticked by Proof could be deleted by a second tap.
         if isSelectionDeleted, browse.selectedPhotos.isEmpty, !isSelectingPhotos { browse.selectedPhoto = next }
+        for (folder, _) in results { await load(folder, force: true) }
+        guard !failures.isEmpty || !sidecarsLeft.isEmpty || !withoutTrash.isEmpty else { return }
+        // The confirmation is still closing when deleting fails at once, and iOS drops a dialog or
+        // an alert shown meanwhile.
+        try? await Task.sleep(for: .milliseconds(700))
         if let message = PendingDeletion.failureMessage(failures.map { (displayName(of: $0.photo), $0.reason) },
                                                         sidecarsLeft: sidecarsLeft) {
             errorMessage = message
         } else if !withoutTrash.isEmpty {
             await confirmDeletion(of: withoutTrash, hiddenCount: 0)
         }
-        for (folder, _) in results { await load(folder, force: true) }
     }
 
     /// Drops what Proof holds in memory of deleted photos and their copies, so a photo added later

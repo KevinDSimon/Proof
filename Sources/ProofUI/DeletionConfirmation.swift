@@ -80,8 +80,8 @@ private struct DeletionConfirmation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(library.pendingDeletion?.title ?? "", isPresented: $library.isConfirmingDeletion,
-                                titleVisibility: .visible, presenting: library.pendingDeletion) { _ in
-                Button("Delete", role: .destructive) { library.deletePendingPhotos() }
+                                titleVisibility: .visible, presenting: library.pendingDeletion) { pending in
+                Button("Delete", role: .destructive) { library.delete(pending) }
             } message: { pending in
                 Text(pending.message)
             }
